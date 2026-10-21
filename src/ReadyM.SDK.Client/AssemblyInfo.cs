@@ -1,5 +1,8 @@
 using System.Runtime.CompilerServices;
 
+// Moved to ReadyM.SDK, which the managed mod side shares; games built against this assembly still find it here.
+[assembly: TypeForwardedTo(typeof(ReadyM.SDK.Client.ReplicatedShapeRegistration))]
+
 // V1 SDK. Until mod loading discovers and registers the attributed declarations, the tests wire the
 // client services by hand and so need the implementations behind IEntityApi and IEntities.
 [assembly: InternalsVisibleTo("ReadyM.SDK.Tests")]

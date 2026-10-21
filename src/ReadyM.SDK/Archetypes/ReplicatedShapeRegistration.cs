@@ -6,12 +6,13 @@ using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Attributes;
 
+// Public client API that games register by this name, so it keeps the ReadyM.SDK.Client namespace in this assembly.
 namespace ReadyM.SDK.Client;
 
 /// <summary>
-/// Tells the client which components arrive over the wire, taken from the shapes mods declared.
-/// A game registers this after its own components, so the ids line up with the server, which
-/// numbers everything a mod declared after everything it registered itself.
+/// Registers the components the mods' shapes replicate, with their delivery methods, on a networked registry: the
+/// client's, and the managed mod side's networked twin. A game registers this after its own components, so the ids
+/// line up with the server, which numbers everything a mod declared after everything it registered itself.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistration
