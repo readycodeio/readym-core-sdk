@@ -11,13 +11,28 @@ using ReadyM.Api.Multiplayer.Interop;
 
 namespace ReadyM.Api.Multiplayer.ECS.Registry;
 
-internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations, ILogger logger)
-    : IdComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent>(registrations), INetworkedComponentRegistry
+/// <summary>
+/// What is networked about each component. Ids are the base's, in full name order, so the client and the server get the
+/// same ids from the same set of networked components whatever order their registrations ran in.
+/// </summary>
+internal sealed class NetworkedComponentRegistry : IdComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent>, INetworkedComponentRegistry
 {
-    private readonly ILogger _logger = logger;
-    private readonly Dictionary<string, (NetworkedComponentId Id, DeliveryMethod DeliveryMethod)> _componentIds = new();
-    private readonly Dictionary<NetworkedComponentId, Type> _netComponentTypes = new();
+    private readonly Dictionary<string, DeliveryMethod> _deliveryMethods = new();
+    private readonly Dictionary<string, Type> _types = new();   // typed components only
     private readonly Dictionary<string, NetworkedModComponentEntry> _modComponentEntries = new();
+
+    public NetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations, ILogger logger)
+        : base(registrations)
+    {
+        for (var id = 0; id < IdCount; id++)
+        {
+            // A typed component logs at debug, a mod one at information
+            var typeFullName = GetTypeFullName(id);
+            logger.Log(_types.ContainsKey(typeFullName) ? LogLevel.Debug : LogLevel.Information,
+                "Registered networked component {Id}: {ComponentFullName} delivery {DeliveryMethod}",
+                new NetworkedComponentId((byte)id), typeFullName, _deliveryMethods[typeFullName]);
+        }
+    }
 
     public INetworkedComponentRegistry RegisterComponent(Type componentType, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
     {
@@ -27,11 +42,8 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
         RequireDeltaSafe(deliveryMethod, componentType.FullName!);
         RequireInternedSafe(componentType, deliveryMethod);
 
-        var id = new NetworkedComponentId(GetNextComponentId());
-        _componentIds.Add(componentType.FullName!, (id, deliveryMethod));
-        _netComponentTypes.Add(id, componentType);
-
-        _logger.LogDebug("Registered networked component {Id}: {ComponentType} ({ComponentFullName}) delivery {DeliveryMethod}", id, componentType.Name, componentType.FullName, deliveryMethod);
+        _deliveryMethods.Add(componentType.FullName!, deliveryMethod);
+        _types.Add(componentType.FullName!, componentType);
         return base.RegisterComponentImpl(componentType);
     }
 
@@ -41,11 +53,8 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
         RequireDeltaSafe(deliveryMethod, typeof(T).FullName!);
         RequireInternedSafe(typeof(T), deliveryMethod);
 
-        var id = new NetworkedComponentId(GetNextComponentId());
-        _componentIds.Add(typeof(T).FullName!, (id, deliveryMethod));
-        _netComponentTypes.Add(id, typeof(T));
-
-        _logger.LogDebug("Registered networked component {Id}: {ComponentType} ({ComponentFullName}) delivery {DeliveryMethod}", id, typeof(T).Name, typeof(T).FullName, deliveryMethod);
+        _deliveryMethods.Add(typeof(T).FullName!, deliveryMethod);
+        _types.Add(typeof(T).FullName!, typeof(T));
         return RegisterComponentImpl(default(T));
     }
 
@@ -60,8 +69,7 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
     {
         RequireDeltaSafe(deliveryMethod, typeFullName);
 
-        var id = new NetworkedComponentId(GetNextComponentId());
-        _componentIds.Add(typeFullName, (id, deliveryMethod));
+        _deliveryMethods.Add(typeFullName, deliveryMethod);
         _modComponentEntries.Add(typeFullName, new NetworkedModComponentEntry
         {
             WriteSnapshot = ToDelegate<WriteSnapshotDelegate>(info.WriteSnapshot),
@@ -70,8 +78,6 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
             ReadDelta = ToDelegate<ReadDeltaDelegate>(info.ReadDelta),
             ChangedFromApi = ToDelegate<ChangedFromApiDelegate>(info.ChangedFromApi)
         });
-
-        _logger.LogInformation("Registered networked mod component {Id}: {ComponentFullName} delivery {DeliveryMethod}", id, typeFullName, deliveryMethod);
 
         // No networked acceptor reads the storage struct; the networked delegates are read through GetModComponentEntry
         return RegisterModComponentImpl(default, typeFullName);
@@ -88,30 +94,24 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
         => pointer == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<TDelegate>(pointer);
 
     public NetworkedComponentId GetNetworkedComponentId(Type type)
-        => GetIdAndDeliveryMethod(type.FullName!).Id;
+        => new(GetId(type.FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId<T>()
-        => GetIdAndDeliveryMethod(typeof(T).FullName!).Id;
+        => new(GetId(typeof(T).FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId(string typeFullName)
-        => GetIdAndDeliveryMethod(typeFullName).Id;
+        => new(GetId(typeFullName));
 
     public Type GetComponentType(NetworkedComponentId componentId)
-    {
-        ThrowIfNotSealed($"the type of {componentId}");
-        return _netComponentTypes[componentId];
-    }
+        => _types[GetTypeFullName(componentId.RawValue)];
 
     public DeliveryMethod GetNetworkedComponentDeliveryMethod<T>()
-        => GetIdAndDeliveryMethod(typeof(T).FullName!).DeliveryMethod;
+        => GetNetworkedComponentDeliveryMethod(typeof(T).FullName!);
 
     public DeliveryMethod GetNetworkedComponentDeliveryMethod(string typeFullName)
-        => GetIdAndDeliveryMethod(typeFullName).DeliveryMethod;
-
-    private (NetworkedComponentId Id, DeliveryMethod DeliveryMethod) GetIdAndDeliveryMethod(string typeFullName)
     {
         ThrowIfNotSealed(typeFullName);
-        return _componentIds[typeFullName];
+        return _deliveryMethods[typeFullName];
     }
 
     // A delta carries only the entities and fields that changed since the previous one, all of it on one channel,
