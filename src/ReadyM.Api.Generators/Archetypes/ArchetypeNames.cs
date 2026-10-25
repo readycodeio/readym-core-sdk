@@ -51,7 +51,6 @@ internal static class ArchetypeNames
     /// <summary>Matched against a symbol's ToDisplayString, which carries no global:: prefix.</summary>
     public const string ScopeMarker = "ReadyM.SDK.Archetypes.IScope";
     public const string Scope = "global::ReadyM.SDK.Archetypes.Scope";
-    public const string IndexRegistry = "global::ReadyM.SDK.Archetypes.IndexRegistry";
     public const string ReplicationRegistry = "global::ReadyM.SDK.Archetypes.ReplicationRegistry";
     public const string NativeInitRegistry = "global::ReadyM.SDK.Archetypes.NativeInitRegistry";
 
