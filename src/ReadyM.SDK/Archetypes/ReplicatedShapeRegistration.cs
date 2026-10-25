@@ -1,19 +1,24 @@
 ﻿using System.ComponentModel;
-using LiteNetLib;
+using System.Reflection;
+#if NET
+using System.Runtime.Loader;
+#endif
+using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Attributes;
 
 // Public client API that games register by this name, so it keeps the ReadyM.SDK.Client namespace in this assembly.
 namespace ReadyM.SDK.Client;
 
 /// <summary>
-/// Registers the components the mods' shapes replicate, with their delivery methods, on a networked registry: the
-/// client's, and the managed mod side's networked twin. A game registers this after its own components, so the ids
-/// line up with the server, which numbers everything a mod declared after everything it registered itself.
+/// Registers the components the mods' shapes replicate, with their delivery methods, on a game client's networked
+/// registry: the generated replication registrations of each assembly in this SDK copy's load context, run on that
+/// registry. The ids do not depend on the order, since the registry assigns them by full name when it seals.
 /// </summary>
+// FixMe(2026-10-19-twins-scan-sdk): the client reaches the generated replication by walking the loaded assemblies. The
+// client's own scan registers each assembly's generated registrations in the container, as the server's loader does.
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistration
 {
@@ -22,14 +27,44 @@ public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistratio
     void IComponentRegistrationBase<INetworkedComponentRegistry, INetworkedComponent>.Register(
         INetworkedComponentRegistry registry)
     {
-        foreach (var replicated in ReplicationRegistry.InWireOrder())
-            registry.RegisterComponent(replicated.Component, Wire(replicated.Delivery));
+        var collected = new Collected();
+
+        foreach (var assembly in OwnAssemblies())
+            GeneratedShapes.RegisterReplication(collected, assembly);
+
+        foreach (var registration in collected.Registrations)
+            registration.Register(registry);
     }
 
-    // Reliable means ordered as well, the same reading the relay gives it.
-    private static DeliveryMethod Wire(Delivery delivery) => delivery switch
+    // This SDK copy's load context only, since a managed reload leaves older copies loaded in contexts of their own
+    internal static IEnumerable<Assembly> OwnAssemblies()
     {
-        Delivery.Unreliable => DeliveryMethod.Unreliable,
-        _ => DeliveryMethod.ReliableOrdered
-    };
+#if NET
+        var context = AssemblyLoadContext.GetLoadContext(typeof(ReplicatedShapeRegistration).Assembly);
+        return (context ?? AssemblyLoadContext.Default).Assemblies;
+#else
+        return AppDomain.CurrentDomain.GetAssemblies();
+#endif
+    }
+
+    /// <summary>Takes the replication registrations the generated code hands a container, and nothing else.</summary>
+    private sealed class Collected : IDependencyContainer
+    {
+        public List<INetworkedComponentRegistration> Registrations { get; } = [];
+
+        public void RegisterSingleton<TService>(TService instance, bool replace = false)
+        {
+            if (instance is not INetworkedComponentRegistration registration)
+                throw new NotSupportedException($"Only replication registrations are collected, not {typeof(TService).FullName}.");
+
+            Registrations.Add(registration);
+        }
+
+        public void RegisterSingleton<TService>(bool replace = false) => throw new NotSupportedException();
+        public void RegisterSingleton<TService>(Type implementationType, bool replace = false) => throw new NotSupportedException();
+        public void RegisterSingleton<TService, TImplementation>(bool replace = false) where TImplementation : TService => throw new NotSupportedException();
+        public void RegisterSingleton<TService, TImplementation>(TImplementation instance, bool replace = false) where TImplementation : TService => throw new NotSupportedException();
+        public T Resolve<T>() => throw new NotSupportedException();
+        public IEnumerable<T> ResolveAll<T>() => throw new NotSupportedException();
+    }
 }

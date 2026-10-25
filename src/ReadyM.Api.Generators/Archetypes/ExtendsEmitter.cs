@@ -4,6 +4,8 @@ using Microsoft.CodeAnalysis;
 namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>Registers a shape against the archetypes it extends, so creating one carries it.</summary>
+// FixMe(2026-10-18-twins-archetypes): fills the static ArchetypeRegistry from a module initializer. It registers an
+// archetype registration in the container instead.
 internal static class ExtendsEmitter
 {
     public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)

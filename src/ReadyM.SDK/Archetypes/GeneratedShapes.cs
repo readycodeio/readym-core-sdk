@@ -1,13 +1,13 @@
 ﻿using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using ReadyM.Api.DI;
 
 namespace ReadyM.SDK.Archetypes;
 
 /// <summary>
-/// Applies the registrations generated for the shapes an assembly declares: what each mixin adds to
-/// an archetype, and which component holds an index. Called it for every assembly a host loads, before
-/// anything creates an entity.
+/// Calls the registrations generated for the shapes an assembly declares. Found by their well-known names, since an
+/// assembly has a concern's helper only when it declares shapes of that concern.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedShapes
@@ -17,6 +17,37 @@ public static class GeneratedShapes
 
     private const string Method = "RegisterAll";
 
+    private const string ComponentHelper = "ReadyM.SDK.Generated.GeneratedComponentRegistrationHelper";
+
+    private const string ReplicationHelper = "ReadyM.SDK.Generated.GeneratedReplicationRegistrationHelper";
+
+    /// <summary>
+    /// Registers what the assembly's shapes bring, each concern's helper it has, into the container.
+    /// </summary>
+    /// <returns>False when it has none.</returns>
+    public static bool Register(IDependencyContainer services, Assembly assembly)
+    {
+        var components = Invoke(ComponentHelper, services, assembly);
+        var replication = Invoke(ReplicationHelper, services, assembly);
+
+        return components || replication;
+    }
+
+    /// <summary>Registers only what the assembly's shapes replicate, for a client's networked registry.</summary>
+    internal static bool RegisterReplication(IDependencyContainer services, Assembly assembly)
+        => Invoke(ReplicationHelper, services, assembly);
+
+    private static bool Invoke(string helper, IDependencyContainer services, Assembly assembly)
+    {
+        if (assembly.GetType(helper, throwOnError: false)?.GetMethod("Register", BindingFlags.Public | BindingFlags.Static) is not { } register)
+            return false;
+
+        register.Invoke(null, [services]);
+        return true;
+    }
+
+    // FixMe(2026-10-19-twins-scan-sdk): ShapeRegistrations.RegisterAll fills the statics of the kinds not registered in
+    // the container yet. It goes with the last of them.
     public static int ApplyAll(IEnumerable<Assembly> assemblies, Action<Assembly>? onApplied = null, Action<Assembly, Exception>? onFailed = null)
     {
         var applied = 0;
@@ -40,6 +71,7 @@ public static class GeneratedShapes
         return applied;
     }
 
+    // FixMe(2026-10-19-twins-scan-sdk): see ApplyAll; it goes with it.
     public static bool Apply(Assembly assembly)
     {
         var entry = assembly.GetType(EntryPoint, throwOnError: false);
