@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Friflo.Engine.ECS;
 
@@ -30,4 +31,15 @@ public readonly struct SaveSerializationContext
     internal Entity? ServerScope { get; init; }
 
     internal ISaveDiagnosticCollector Diagnostics { get; init; }
+
+    /// <summary>The server's services; null where a save asks for none (metadata, tests).</summary>
+    internal IServiceProvider? Services { get; init; }
+
+    /// <summary>
+    /// A service the game registered for its save code, for a value the entities alone do not name across runs. A mod's
+    /// runtime item is saved by its key, and only the server knows which form holds the key.
+    /// </summary>
+    internal T GetRequiredService<T>() where T : class
+        => Services?.GetService(typeof(T)) as T
+            ?? throw new InvalidOperationException($"This save asks for a {typeof(T).Name}, and none is registered.");
 }
