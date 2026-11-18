@@ -12,4 +12,10 @@ public interface ISaveWriteContext
 
     /// <summary>Names dimensions across runs; null where no dimension is saved (metadata, tests).</summary>
     IDimensionSaveNames? DimensionNames { get; }
+
+    /// <summary>
+    /// A service the game registered for its save code, such as what names its runtime forms in a save.
+    /// </summary>
+    /// <exception cref="System.InvalidOperationException">The game registered no service of that type.</exception>
+    T GetRequiredService<T>() where T : class;
 }

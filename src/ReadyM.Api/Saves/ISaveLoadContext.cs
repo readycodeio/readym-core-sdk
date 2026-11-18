@@ -15,4 +15,7 @@ public interface ISaveLoadContext
 
     /// <summary>Names dimensions across runs; null where no dimension is saved (metadata, tests).</summary>
     IDimensionSaveNames? DimensionNames { get; }
+
+    /// <inheritdoc cref="ISaveWriteContext.GetRequiredService{T}"/>
+    T GetRequiredService<T>() where T : class;
 }
