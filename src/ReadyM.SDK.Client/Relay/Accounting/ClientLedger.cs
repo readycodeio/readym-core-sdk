@@ -291,9 +291,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     protected override void Collect()
     {
         _createScopes.Clear();
-        foreach (var entity in MarkedEntities())
+        foreach (var scope in MarkedGroups().Keys.Select(selection => selection.Scope))
         {
-            var scope = ScopeOf(entity);
             if (!_createsSent.Contains(scope) && !_createScopes.Contains(scope))
                 _createScopes.Add(scope);
         }

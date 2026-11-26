@@ -27,6 +27,10 @@ internal abstract class EntityLedgerBase : IDisposable
     private readonly EntityList _selected = new();
     private readonly List<Draft> _drafts = [];
     private readonly List<Entity> _scratch = [];
+
+    // The marked entities by what their marks say, as of the last time what is owed was worked out.
+    private readonly Dictionary<EntitySelection, List<Entity>> _groups = [];
+    private readonly Stack<List<Entity>> _spareGroups = new();
     private Dictionary<EntryKey, int> _entryIds = [];
     private List<LedgerEntry> _pending = [];
     private List<List<int>> _sources = [];
@@ -86,6 +90,7 @@ internal abstract class EntityLedgerBase : IDisposable
     /// </summary>
     public EntityList Entities(in LedgerEntry entry)
     {
+        Refresh();
         _entities.Clear();
         switch (entry.Kind)
         {
@@ -126,7 +131,13 @@ internal abstract class EntityLedgerBase : IDisposable
         _sending = true;
         foreach (var source in _sources[index])
             OnSent(_pending[index], source);
-        _dirty = true;
+
+        // Sending a scope's snapshot or leave changes who holds what, so what is owed is worked out again. Any other
+        // entry leaves the rest as they stand, until all are sent: the round ends when working it out finds nothing.
+        var membership = entry.Kind is LedgerEntryKind.EnterScope or LedgerEntryKind.LeaveScope;
+        _pending.RemoveAt(index);
+        _sources.RemoveAt(index);
+        _dirty |= membership || _pending.Count == 0;
     }
 
     /// <summary>Whether the entity carries any mark: unsent, moved, made by a client or owner changed.</summary>
@@ -206,19 +217,33 @@ internal abstract class EntityLedgerBase : IDisposable
     protected virtual Entity PlayerOf(Entity entity)
         => default;
 
-    /// <summary>Every entity carrying a mark, each once, for <see cref="Collect"/>.</summary>
-    protected List<Entity> MarkedEntities()
+    /// <summary>Every entity carrying a mark, each once, grouped by what its marks say, for <see cref="Collect"/>.</summary>
+    protected Dictionary<EntitySelection, List<Entity>> MarkedGroups()
     {
-        _scratch.Clear();
+        foreach (var group in _groups.Values)
+        {
+            group.Clear();
+            _spareGroups.Push(group);
+        }
+
+        _groups.Clear();
         foreach (var entity in _unsent.Entities)
-            _scratch.Add(entity);
+            AddToGroup(entity);
         foreach (var marked in _marks)
         {
             if ((marked.Value.Moved || marked.Value.OwnerChanged) && !marked.Key.Tags.Has<LocallyCreatedEntityTag>())
-                _scratch.Add(marked.Key);
+                AddToGroup(marked.Key);
         }
 
-        return _scratch;
+        return _groups;
+    }
+
+    private void AddToGroup(Entity entity)
+    {
+        var selection = SelectionOf(entity);
+        if (!_groups.TryGetValue(selection, out var group))
+            _groups.Add(selection, group = _spareGroups.Count > 0 ? _spareGroups.Pop() : []);
+        group.Add(entity);
     }
 
     protected void MarkUnsent(Entity entity, PlayerId holder)
@@ -305,41 +330,17 @@ internal abstract class EntityLedgerBase : IDisposable
     protected static NetworkId NetIdOf(Entity entity)
         => entity == default || entity.IsNull ? default : entity.GetComponent<MetadataComponent>().NetId;
 
-    /// <summary>Adds the entities a selection picks, looking only at the smallest set of marked entities it can be in.</summary>
+    /// <summary>Adds the marked entities a selection picks.</summary>
     private void AddSelected(EntityList list, in EntitySelection selection, bool ownerChangedOnly)
     {
-        if (selection.Player != default)
-        {
-            if (!selection.Player.IsNull)
-                AddIfSelected(list, selection.Player, selection, ownerChangedOnly);
-        }
-        else if (selection.Unsent)
-        {
-            foreach (var entity in _unsent.Entities)
-                AddIfSelected(list, entity, selection, ownerChangedOnly);
-        }
-        else if (selection.From != selection.Scope)
-        {
-            foreach (var marked in _marks)
-            {
-                if (marked.Value.Moved && marked.Value.LastSentIn == selection.From)
-                    AddIfSelected(list, marked.Key, selection, ownerChangedOnly);
-            }
-        }
-        else
-        {
-            foreach (var marked in _marks)
-            {
-                if (marked.Value.OwnerChanged)
-                    AddIfSelected(list, marked.Key, selection, ownerChangedOnly);
-            }
-        }
-    }
+        if (!_groups.TryGetValue(selection, out var group))
+            return;
 
-    private void AddIfSelected(EntityList list, Entity entity, in EntitySelection selection, bool ownerChangedOnly)
-    {
-        if (SelectionOf(entity) == selection && (!ownerChangedOnly || IsOwnerChanged(entity)))
-            Add(list, entity);
+        foreach (var entity in group)
+        {
+            if (!ownerChangedOnly || IsOwnerChanged(entity))
+                Add(list, entity);
+        }
     }
 
     private static void Add(EntityList list, Entity entity)
