@@ -13,17 +13,15 @@ namespace ReadyM.Api.Multiplayer.Accounting;
 
 /// <summary>
 /// Records every change to a networked entity that others must hear about, applying it at once, and hands the sending
-/// systems what is still owed as entries. What is owed about an entity is a set of marks on the entity: unsent, moved
-/// from the scope it was last sent in, made by a client, owner changed. An entry is the inputs that pick entities by
-/// those marks, and the players owed them. Once nothing is owed the marks go. ECS thread only.
+/// systems what is still owed as entries. What is owed about an entity is a set of marks: unsent, moved from the scope
+/// it was last sent in, made by a client, owner changed. Unsent is <see cref="LocallyCreatedEntityTag"/>, on the entity;
+/// the others are kept here, so marking an entity never moves it to another archetype. An entry is the inputs that pick
+/// entities by those marks, and the players owed them. Once nothing is owed the marks go. ECS thread only.
 /// </summary>
 internal abstract class EntityLedgerBase : IDisposable
 {
-    private readonly ComponentIndex<LastSentInComponent, RawEntity> _lastSentIn;
     private readonly ArchetypeQuery<MetadataComponent> _unsent;
-    private readonly ArchetypeQuery<MetadataComponent> _moved;
-    private readonly ArchetypeQuery<MetadataComponent> _ownerChanged;
-    private readonly ArchetypeQuery<MetadataComponent> _createdBy;
+    private readonly Dictionary<Entity, Marks> _marks = [];
     private readonly ArchetypeQuery<MetadataComponent> _globalContent;
     private readonly EntityList _entities = new();
     private readonly EntityList _selected = new();
@@ -42,11 +40,7 @@ internal abstract class EntityLedgerBase : IDisposable
         World = world;
         NetEntity = netEntity;
         Logger = logger;
-        _lastSentIn = world.ComponentIndex<LastSentInComponent, RawEntity>();
         _unsent = world.Query<MetadataComponent>(new QueryFilter().AllTags(Tags.Get<LocallyCreatedEntityTag>()));
-        _moved = world.Query<MetadataComponent>(new QueryFilter().AllComponents(ComponentTypes.Get<LastSentInComponent>()));
-        _ownerChanged = world.Query<MetadataComponent>(new QueryFilter().AllTags(Tags.Get<OwnerChangedTag>()));
-        _createdBy = world.Query<MetadataComponent>(new QueryFilter().AllComponents(ComponentTypes.Get<CreatedByComponent>()));
         _globalContent = world.Query<MetadataComponent>(new QueryFilter()
             .WithoutAnyComponents(ComponentTypes.Get<InScopeComponent>())
             .WithoutAnyTags(Tags.Get<ScopeEntityTag>()));
@@ -131,6 +125,10 @@ internal abstract class EntityLedgerBase : IDisposable
         _dirty = true;
     }
 
+    /// <summary>Whether the entity carries any mark: unsent, moved, made by a client or owner changed.</summary>
+    public bool IsMarked(Entity entity)
+        => entity.Tags.Has<LocallyCreatedEntityTag>() || _marks.ContainsKey(entity);
+
     /// <summary>The scope entity an entity is in, or a null entity for the global scope.</summary>
     public Entity ScopeOf(Entity entity)
         => entity.TryGetComponent<InScopeComponent>(out var inScope) ? inScope.ScopeEntity : default;
@@ -178,8 +176,9 @@ internal abstract class EntityLedgerBase : IDisposable
     protected EntitySelection SelectionOf(Entity entity)
     {
         var scope = ScopeOf(entity);
-        var from = entity.TryGetComponent<LastSentInComponent>(out var lastSentIn) ? lastSentIn.Scope : scope;
-        var creator = entity.TryGetComponent<CreatedByComponent>(out var createdBy) ? createdBy.Origin : PlayerId.Server;
+        _marks.TryGetValue(entity, out var marks);
+        var from = marks.Moved ? marks.LastSentIn : scope;
+        var creator = marks.HasCreator ? marks.Creator : PlayerId.Server;
         return (scope, from, entity.Tags.Has<LocallyCreatedEntityTag>(), creator, PlayerOf(entity));
     }
 
@@ -191,6 +190,14 @@ internal abstract class EntityLedgerBase : IDisposable
         return _selected;
     }
 
+    /// <summary>Whether a client made the entity, unsent, from a scope it was still sent: that client holds it.</summary>
+    protected bool IsHeldByCreator(Entity entity)
+        => _marks.TryGetValue(entity, out var marks) && marks.HasCreator;
+
+    /// <summary>Whether the entity changed owner since the last send.</summary>
+    protected bool IsOwnerChanged(Entity entity)
+        => _marks.TryGetValue(entity, out var marks) && marks.OwnerChanged;
+
     /// <summary>The entity itself when it must be picked on its own; a null entity otherwise.</summary>
     protected virtual Entity PlayerOf(Entity entity)
         => default;
@@ -201,16 +208,10 @@ internal abstract class EntityLedgerBase : IDisposable
         _scratch.Clear();
         foreach (var entity in _unsent.Entities)
             _scratch.Add(entity);
-        foreach (var entity in _moved.Entities)
+        foreach (var marked in _marks)
         {
-            if (!entity.Tags.Has<LocallyCreatedEntityTag>())
-                _scratch.Add(entity);
-        }
-
-        foreach (var entity in _ownerChanged.Entities)
-        {
-            if (!entity.Tags.Has<LocallyCreatedEntityTag>() && !entity.HasComponent<LastSentInComponent>())
-                _scratch.Add(entity);
+            if ((marked.Value.Moved || marked.Value.OwnerChanged) && !marked.Key.Tags.Has<LocallyCreatedEntityTag>())
+                _scratch.Add(marked.Key);
         }
 
         return _scratch;
@@ -221,30 +222,49 @@ internal abstract class EntityLedgerBase : IDisposable
         if (!entity.Tags.Has<LocallyCreatedEntityTag>())
             entity.AddTag<LocallyCreatedEntityTag>();
         if (holder != PlayerId.Server)
-            entity.AddComponent(new CreatedByComponent(holder));
+        {
+            _marks.TryGetValue(entity, out var marks);
+            marks.HasCreator = true;
+            marks.Creator = holder;
+            _marks[entity] = marks;
+        }
+
         _marked = true;
     }
 
     protected void MarkOwnerChanged(Entity entity)
     {
-        if (!entity.Tags.Has<OwnerChangedTag>())
-            entity.AddTag<OwnerChangedTag>();
+        _marks.TryGetValue(entity, out var marks);
+        marks.OwnerChanged = true;
+        _marks[entity] = marks;
         _marked = true;
     }
 
     /// <summary>Puts an entity in another scope, remembering where it was last sent if anyone holds it as it was.</summary>
     protected void MoveMarked(Entity entity, Entity scope)
     {
-        var heldAsSent = !entity.Tags.Has<LocallyCreatedEntityTag>() || entity.HasComponent<CreatedByComponent>();
-        if (heldAsSent && !entity.HasComponent<LastSentInComponent>())
+        _marks.TryGetValue(entity, out var marks);
+        var heldAsSent = !entity.Tags.Has<LocallyCreatedEntityTag>() || marks.HasCreator;
+        if (heldAsSent && !marks.Moved)
         {
-            entity.AddComponent(new LastSentInComponent(ScopeOf(entity)));
+            marks.Moved = true;
+            marks.LastSentIn = ScopeOf(entity);
             _marked = true;
         }
 
         PutInScope(entity, scope);
-        if (entity.TryGetComponent<LastSentInComponent>(out var lastSentIn) && lastSentIn.Scope == scope)
-            entity.RemoveComponent<LastSentInComponent>();
+
+        // Back where it was last sent: it did not move, as far as anyone holding it can tell.
+        if (marks.Moved && marks.LastSentIn == scope)
+        {
+            marks.Moved = false;
+            marks.LastSentIn = default;
+        }
+
+        if (marks.IsEmpty)
+            _marks.Remove(entity);
+        else
+            _marks[entity] = marks;
     }
 
     /// <summary>Deletes every entity in a scope; the scope entity itself stays.</summary>
@@ -293,19 +313,25 @@ internal abstract class EntityLedgerBase : IDisposable
         }
         else if (selection.From != selection.Scope)
         {
-            foreach (var entity in _lastSentIn[selection.From.RawEntity])
-                AddIfSelected(list, entity, selection, ownerChangedOnly);
+            foreach (var marked in _marks)
+            {
+                if (marked.Value.Moved && marked.Value.LastSentIn == selection.From)
+                    AddIfSelected(list, marked.Key, selection, ownerChangedOnly);
+            }
         }
         else
         {
-            foreach (var entity in _ownerChanged.Entities)
-                AddIfSelected(list, entity, selection, ownerChangedOnly);
+            foreach (var marked in _marks)
+            {
+                if (marked.Value.OwnerChanged)
+                    AddIfSelected(list, marked.Key, selection, ownerChangedOnly);
+            }
         }
     }
 
     private void AddIfSelected(EntityList list, Entity entity, in EntitySelection selection, bool ownerChangedOnly)
     {
-        if (SelectionOf(entity) == selection && (!ownerChangedOnly || entity.Tags.Has<OwnerChangedTag>()))
+        if (SelectionOf(entity) == selection && (!ownerChangedOnly || IsOwnerChanged(entity)))
             Add(list, entity);
     }
 
@@ -323,6 +349,7 @@ internal abstract class EntityLedgerBase : IDisposable
 
         Changing();
         OnDeleted(evt.Entity);
+        _marks.Remove(evt.Entity);
     }
 
     /// <summary>Rebuilds what is owed when anything changed, keeping the id of every entry that is still the same.</summary>
@@ -382,32 +409,37 @@ internal abstract class EntityLedgerBase : IDisposable
             _scratch.Clear();
             foreach (var entity in _unsent.Entities)
                 _scratch.Add(entity);
-            foreach (var entity in _moved.Entities)
-                _scratch.Add(entity);
-            foreach (var entity in _ownerChanged.Entities)
-                _scratch.Add(entity);
-            foreach (var entity in _createdBy.Entities)
-                _scratch.Add(entity);
 
             foreach (var entity in _scratch)
-            {
-                if (entity.Tags.Has<LocallyCreatedEntityTag>())
-                    entity.RemoveTag<LocallyCreatedEntityTag>();
-                if (entity.Tags.Has<OwnerChangedTag>())
-                    entity.RemoveTag<OwnerChangedTag>();
-                if (entity.HasComponent<LastSentInComponent>())
-                    entity.RemoveComponent<LastSentInComponent>();
-                if (entity.HasComponent<CreatedByComponent>())
-                    entity.RemoveComponent<CreatedByComponent>();
-            }
+                entity.RemoveTag<LocallyCreatedEntityTag>();
 
             _scratch.Clear();
+            _marks.Clear();
             _marked = false;
         }
 
         _entryIds.Clear();
         _sending = false;
         OnCommit();
+    }
+
+    /// <summary>What changed about one entity since it was last sent, apart from being unsent.</summary>
+    private struct Marks
+    {
+        /// <summary>Whether it moved since it was last sent, from <see cref="LastSentIn"/>.</summary>
+        public bool Moved;
+
+        /// <summary>The scope it was last sent in, a null entity for the global scope; it may be deleted by now.</summary>
+        public Entity LastSentIn;
+
+        /// <summary>Whether a client made it, unsent, from a scope it was still sent: <see cref="Creator"/> holds it.</summary>
+        public bool HasCreator;
+
+        public PlayerId Creator;
+
+        public bool OwnerChanged;
+
+        public readonly bool IsEmpty => !Moved && !HasCreator && !OwnerChanged;
     }
 
     private readonly struct EntryKey(LedgerEntryKind kind, EntitySelection selection, PlayerId excludedOrigin, PlayerSet players)
