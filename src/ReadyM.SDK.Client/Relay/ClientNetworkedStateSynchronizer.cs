@@ -144,6 +144,9 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         // When an ECS change scope message is received, the client moves an entity it already has into another scope. No response is sent to the server.
         RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsChangeScope, OnEcsChangeScopeMessageHandler);
 
+        // When the server says the player has left a scope, the client deletes what it still holds of it.
+        RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsLeaveScope, OnEcsLeaveScopeMessageHandler);
+
         // When interned strings are received, the client adds them to its copy of the server's index, in order with
         // the messages around them. No response is sent to the server.
         RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsInternedStrings, OnEcsInternedStringsMessageHandler);
@@ -183,6 +186,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsSnapshot, OnEcsSnapshotMessageHandler);
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsChangeOwnership, OnEcsChangeOwnershipMessageHandler);
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsChangeScope, OnEcsChangeScopeMessageHandler);
+        RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsLeaveScope, OnEcsLeaveScopeMessageHandler);
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsInternedStrings, OnEcsInternedStringsMessageHandler);
 
         NetEntity.OnEntityDelete -= OnEntityDeleteHandler;
@@ -310,6 +314,27 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
                 _skipEcsEventMessages--;
             }
         }, this, netId, scopeNetId);
+    }
+
+    // The area or cell the player is in is dropped by ClientState, when it processes the leave. What is left here is a
+    // scope whose snapshot arrived for a join or a change of cells that ClientState never took, being replaced first.
+    protected void OnEcsLeaveScopeMessageHandler(ServerEventHeader header, NetDataReader reader)
+    {
+        var scopeNetId = reader.Get<NetworkId>();
+        _receiveSystem.Scheduler.Schedule(static (_, self, scopeNetId0) =>
+        {
+            // A player's scope goes with its player, when ClientState processes the disconnect.
+            if (!self.NetEntity.TryGetEntityByNetworkId(scopeNetId0, out var scope)
+                || scope.Value.HasComponent<PlayerScopeComponent>()
+                || scope == self.State.CurrentAreaEntity
+                || self.State.ActiveCellEntries.Any(cell => cell.CellEntity == scope.Value))
+            {
+                return;
+            }
+
+            self.Logger.LogInformation("Dropping scope {Scope}, which the player left without ever being in it here", scopeNetId0);
+            self.NetEntity.DeleteEntitiesInScope(scope.Value, true, true);
+        }, this, scopeNetId);
     }
 
     protected void OnEcsInternedStringsMessageHandler(ServerEventHeader header, NetDataReader reader)
