@@ -311,9 +311,15 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             var newOwner = readerCopy.Get<PlayerId>();
             while (readerCopy.TryGetNetworkId(out var netId))
             {
+                // A move comes with its owner, changed or not.
+                if (!self.NetEntity.TryGetEntityByNetworkId(netId, out var entity)
+                    || entity.Value.GetComponent<MetadataComponent>().Owner == newOwner)
+                {
+                    continue;
+                }
+
                 self.Ledger.ApplyOwnerChange(netId, newOwner);
-                if (self.NetEntity.TryGetEntityByNetworkId(netId, out var entity))
-                    self.OnOwnershipChanged(entity.Value);
+                self.OnOwnershipChanged(entity.Value);
             }
         }, this, _receiveSystem.Scheduler.MakeSafe(reader));
     }
