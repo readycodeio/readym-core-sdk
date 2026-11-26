@@ -25,6 +25,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     // NOTE: This event will be fired on the ECS thread.
     public event Action<NetworkId, Entity>? OnEntityDelete;
 
+    /// <summary>A networked entity was created here, tagged <see cref="LocallyCreatedEntityTag"/>.</summary>
+    public event Action<Entity>? OnEntityCreated;
+
+    /// <summary>When set, moves an entity to another scope in place of <see cref="MoveToScope"/>'s own delete and create.</summary>
+    public Action<Entity, Entity?>? MoveOverride;
+
     public NetworkedEntityManager(
         Store world,
         IPlayerIdProvider playerIdProvider,
@@ -95,6 +101,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         });
 
         _logger.LogDebug("Network entity {Archetype} {NetId} created (locally)", meta.Archetype, meta.NetId);
+        OnEntityCreated?.Invoke(entity);
 
         return (entity, netId);
     }
@@ -125,6 +132,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         Entity? current = entity.TryGetComponent<InScopeComponent>(out var inScope) ? inScope.ScopeEntity : null;
         if (current == scopeEntity)
             return;
+
+        if (MoveOverride is { } move)
+        {
+            move(entity, scopeEntity);
+            return;
+        }
 
         var meta = entity.GetComponent<MetadataComponent>();
 

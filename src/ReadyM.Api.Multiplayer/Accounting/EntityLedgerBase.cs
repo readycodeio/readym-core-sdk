@@ -45,6 +45,7 @@ internal abstract class EntityLedgerBase : IDisposable
             .WithoutAnyComponents(ComponentTypes.Get<InScopeComponent>())
             .WithoutAnyTags(Tags.Get<ScopeEntityTag>()));
         world.OnEntityDelete += OnEntityDelete;
+        netEntity.OnEntityCreated += OnEntityCreated;
     }
 
     protected Store World { get; }
@@ -74,11 +75,14 @@ internal abstract class EntityLedgerBase : IDisposable
     }
 
     public void Dispose()
-        => World.OnEntityDelete -= OnEntityDelete;
+    {
+        World.OnEntityDelete -= OnEntityDelete;
+        NetEntity.OnEntityCreated -= OnEntityCreated;
+    }
 
     /// <summary>
     /// The entities an entry is about: every entity in the scope for a snapshot, the marked entities its inputs pick
-    /// for anything else, none for a leave or a delete. The list is reused: it holds until the next call.
+    /// for anything else, none for a leave or a deletion. The list is reused: it holds until the next call.
     /// </summary>
     public EntityList Entities(in LedgerEntry entry)
     {
@@ -340,6 +344,13 @@ internal abstract class EntityLedgerBase : IDisposable
         if (list.Count == 0)
             list.SetStore(entity.Store);
         list.Add(entity);
+    }
+
+    // A create from anywhere is owed: the entity carries LocallyCreatedEntityTag already.
+    private void OnEntityCreated(Entity entity)
+    {
+        Changing();
+        _marked = true;
     }
 
     private void OnEntityDelete(EntityDelete evt)
