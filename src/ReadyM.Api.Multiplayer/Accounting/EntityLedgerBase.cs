@@ -271,7 +271,7 @@ internal abstract class EntityLedgerBase : IDisposable
             _marks[entity] = marks;
     }
 
-    /// <summary>Deletes every entity in a scope; the scope entity itself stays.</summary>
+    /// <summary>Deletes every entity in a scope, and what those hold in turn; the scope entity itself stays.</summary>
     protected static void DeleteContents(Entity scope)
     {
         var contents = new List<Entity>();
@@ -280,8 +280,11 @@ internal abstract class EntityLedgerBase : IDisposable
 
         foreach (var entity in contents)
         {
-            if (!entity.IsNull)
-                entity.DeleteEntity();
+            if (entity.IsNull)
+                continue;
+
+            DeleteContents(entity);
+            entity.DeleteEntity();
         }
     }
 
