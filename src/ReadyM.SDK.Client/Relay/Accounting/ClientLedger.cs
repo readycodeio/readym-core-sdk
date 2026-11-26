@@ -37,7 +37,33 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     private int _areaChanges;
     private List<Entity>? _cellChange;
 
-    public PlayerId LocalPlayer => localPlayer;
+    /// <summary>The player this ledger runs for; known once the connection has its player id.</summary>
+    public PlayerId LocalPlayer
+    {
+        get => localPlayer;
+        set => localPlayer = value;
+    }
+
+    /// <summary>The connection ended: every networked entity goes, owed to nobody, and nothing is seen any more.</summary>
+    public void Reset()
+    {
+        Changing();
+        _applying++;
+        try
+        {
+            NetEntity.DeleteAllNetworkedEntities(true);
+        }
+        finally
+        {
+            _applying--;
+        }
+
+        _seen.Clear();
+        _deletes.Clear();
+        _unconfirmed.Clear();
+        _areaChanges = 0;
+        _cellChange = null;
+    }
 
     public override bool Sees(PlayerId player, Entity scope)
         => player == localPlayer && _seen.ContainsKey(scope);
@@ -293,7 +319,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         _createScopes.Clear();
         foreach (var scope in MarkedGroups().Keys.Select(selection => selection.Scope))
         {
-            if (!_createsSent.Contains(scope) && !_createScopes.Contains(scope))
+            // What was created in a scope the server has not let the player into is not the server's to hear of.
+            if (_seen.ContainsKey(scope) && !_createsSent.Contains(scope) && !_createScopes.Contains(scope))
                 _createScopes.Add(scope);
         }
 
