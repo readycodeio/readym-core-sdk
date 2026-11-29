@@ -16,7 +16,10 @@ public interface IServerEvents
     /// <summary>Fires when an area comes into use, as the first player enters it.</summary>
     event Action<Area>? OnAreaCreated;
 
-    /// <summary>Fires when the last player has left an area, unless the server keeps it while empty.</summary>
+    /// <summary>
+    /// Fires when the last player has left an area. A server that keeps empty areas, as one that saves its world does,
+    /// never deletes one, so it never raises this.
+    /// </summary>
     event Action<Area>? OnAreaDeleted;
 
     /// <summary>Fires when any player enters an area, the first one included.</summary>
@@ -28,7 +31,10 @@ public interface IServerEvents
     /// <summary>Fires when a cell comes into use, as the first player loads it.</summary>
     event Action<Cell>? OnCellCreated;
 
-    /// <summary>Fires when the last player has unloaded a cell, unless the server keeps it while empty.</summary>
+    /// <summary>
+    /// Fires when the last player has unloaded a cell. A server that keeps empty cells, as one that saves its world
+    /// does, never deletes one, so it never raises this.
+    /// </summary>
     event Action<Cell>? OnCellDeleted;
 
     /// <summary>Fires when any player loads a cell, the first one included.</summary>
