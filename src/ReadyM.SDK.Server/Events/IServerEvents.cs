@@ -17,8 +17,8 @@ public interface IServerEvents
     event Action<Area>? OnAreaCreated;
 
     /// <summary>
-    /// Fires when the last player has left an area. A server that keeps empty areas, as one that saves its world does,
-    /// never deletes one, so it never raises this.
+    /// Fires when the last player has left an area, but never on a server that keeps empty areas, as one that saves its
+    /// world does.
     /// </summary>
     event Action<Area>? OnAreaDeleted;
 
@@ -32,8 +32,8 @@ public interface IServerEvents
     event Action<Cell>? OnCellCreated;
 
     /// <summary>
-    /// Fires when the last player has unloaded a cell. A server that keeps empty cells, as one that saves its world
-    /// does, never deletes one, so it never raises this.
+    /// Fires when the last player has unloaded a cell, but never on a server that keeps empty cells, as one that saves
+    /// its world does.
     /// </summary>
     event Action<Cell>? OnCellDeleted;
 
