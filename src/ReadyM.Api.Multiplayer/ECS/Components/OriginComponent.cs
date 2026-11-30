@@ -5,7 +5,7 @@ namespace ReadyM.Api.Multiplayer.ECS.Components;
 
 /// <summary>
 /// The dimension an entity was created in. Server-only, not networked. Every server archetype carries it from
-/// registration, with no origin. The server's membership observer is its only writer.
+/// registration, with no origin. The server's dimension move observer is its only writer.
 /// </summary>
 internal struct OriginComponent : ISavableComponent
 {

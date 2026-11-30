@@ -357,7 +357,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
             ? CollectInDimension(inDimension, components)
             : CollectInScope(scope.Handle.RawEntity, components);
 
-    /// <summary>The entities of a dimension that carry the components, by the host's dimension index.</summary>
+    /// <summary>The entities of a dimension that carry the components, walked down the host's scope tree.</summary>
     private unsafe EntityBuffer CollectInDimension(DimensionId dimension, ComponentSet components)
     {
         var ids = ResolveIds(components);

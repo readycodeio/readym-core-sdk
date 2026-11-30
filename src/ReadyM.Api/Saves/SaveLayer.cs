@@ -26,4 +26,9 @@ public enum SaveLayer
     /// Cell segment of the world save: the cell scope and the entities in it.
     /// </summary>
     Cell = 3,
+
+    /// <summary>
+    /// Dimension segment of the world save: the dimension scope and the entities directly in it.
+    /// </summary>
+    Dimension = 4,
 }

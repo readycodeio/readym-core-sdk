@@ -354,8 +354,7 @@ public class ServerScopedQueryTests : ServerSdkTest
     }
 
     /// <summary>
-    /// A dimension holds what its DimensionComponent names, scopes included (the relay's HasValue); a shared entity is
-    /// in none.
+    /// A dimension holds its scopes and what they hold (the relay walks its scope tree); a shared entity is in none.
     /// </summary>
     [Fact]
     public void A_dimension_query_visits_only_what_the_dimension_holds()

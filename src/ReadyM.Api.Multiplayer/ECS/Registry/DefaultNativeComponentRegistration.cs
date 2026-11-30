@@ -11,6 +11,7 @@ internal class DefaultNativeComponentRegistration : INativeComponentRegistration
         registry.RegisterComponent<MetadataComponent>();
         registry.RegisterComponent<ScopeEntityTag>();
         registry.RegisterComponent<AreaScopeComponent>();
+        registry.RegisterComponent<DimensionScopeComponent>();
         registry.RegisterComponent<PlayerScopeComponent>();
     }
 }

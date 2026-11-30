@@ -24,6 +24,7 @@ internal class RelayClient : IRelayClient
 
         public bool IsConnected { get; set; }
         public PlayerId? PlayerId { get; set; }
+        public DimensionId? CurrentDimension { get; set; }
         public FullAreaId? CurrentAreaId { get; set; }
 
         ReadOnlyList<CellId> IRelayClientNetworkThreadContext.ActiveCells => new(ActiveCells);
@@ -98,7 +99,9 @@ internal class RelayClient : IRelayClient
     public event Action<IRelayClientNetworkThreadContext, PlayerId>? OnOtherPlayerDisconnected;
     public event Action<AreaId>? OnRequestedJoinArea;
     public event Action<ReadOnlyList<CellId>>? OnRequestedSetActiveCells;
-    public event Action<IRelayClientNetworkThreadContext, AreaId>? OnJoinedArea;
+    public event Action<IRelayClientNetworkThreadContext, FullAreaId>? OnJoinedArea;
+    public event Action<IRelayClientNetworkThreadContext, DimensionId>? OnJoinedDimension;
+    public event Action<IRelayClientNetworkThreadContext>? OnLeftDimension;
     public event Action? OnRequestedLeaveArea;
     public event Action<IRelayClientNetworkThreadContext>? OnLeftArea;
     public event Action<IRelayClientNetworkThreadContext>? OnActiveCellsSet;
@@ -621,6 +624,31 @@ internal class RelayClient : IRelayClient
                 OnConnected?.Invoke(_netThreadContext, playerId, nextId);
                 break;
             }
+            case RelayMessageCode.DimensionEvent:
+            {
+                var playerId = reader.Get<PlayerId>();
+                if (_netThreadContext.PlayerId == null || playerId != PlayerId)
+                {
+                    _logger.LogError("Received a dimension event for player {PlayerId} but expected {ExpectedPlayerId}", playerId, PlayerId);
+                    break;
+                }
+
+                if (reader.GetBool())
+                {
+                    var dimension = reader.Get<DimensionId>();
+                    _logger.LogInformation("NETWORK JOINING {Dimension} by player {PlayerId}", dimension, playerId);
+                    _netThreadContext.CurrentDimension = dimension;
+                    OnJoinedDimension?.Invoke(_netThreadContext, dimension);
+                }
+                else
+                {
+                    _logger.LogInformation("NETWORK LEAVING {Dimension} by player {PlayerId}", _netThreadContext.CurrentDimension, playerId);
+                    OnLeftDimension?.Invoke(_netThreadContext);
+                    _netThreadContext.CurrentDimension = null;
+                }
+
+                break;
+            }
             case RelayMessageCode.AreaEvent:
             {
                 var playerId = reader.Get<PlayerId>();
@@ -912,6 +940,7 @@ internal class RelayClient : IRelayClient
 
         _netThreadContext.ActiveCells.Clear();
         _netThreadContext.CurrentAreaId = null;
+        _netThreadContext.CurrentDimension = null;
         _netThreadContext.IsConnected = false;
         _netThreadContext.AllPlayers.Clear();
         _netThreadContext.AreaPlayers.Clear();

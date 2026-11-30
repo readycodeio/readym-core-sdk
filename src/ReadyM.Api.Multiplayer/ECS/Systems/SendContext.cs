@@ -4,7 +4,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 
 namespace ReadyM.Api.Multiplayer.ECS.Systems;
 
-/// <summary>The scope a send pass covers: global, or a player's, an area's or a cell's scope entity.</summary>
+/// <summary>The scope a send pass covers: global, or a player's, a dimension's, an area's or a cell's scope entity.</summary>
 internal readonly struct SendContext
 {
     private readonly SendScopeKind _kind;
@@ -25,6 +25,7 @@ internal readonly struct SendContext
     public bool IsArea => _kind == SendScopeKind.Area;
     public bool IsPlayer => _kind == SendScopeKind.Player;
     public bool IsCell => _kind == SendScopeKind.Cell;
+    public bool IsDimension => _kind == SendScopeKind.Dimension;
     public bool IsGlobal => _kind == SendScopeKind.Global;
 
     /// <summary>The area's id, read from its scope entity. Only valid when <see cref="IsArea"/>.</summary>
@@ -34,6 +35,10 @@ internal readonly struct SendContext
     /// <summary>The cell's id, read from its scope entity. Only valid when <see cref="IsCell"/>.</summary>
     public FullCellId CellId
         => ScopeEntity!.Value.GetComponent<CellScopeComponent>().FullCellId;
+
+    /// <summary>The dimension's id, read from its scope entity. Only valid when <see cref="IsDimension"/>.</summary>
+    public DimensionId DimensionId
+        => ScopeEntity!.Value.GetComponent<DimensionScopeComponent>().Id;
 
     /// <param name="areaEntity">The area's scope entity, which holds its <see cref="AreaScopeComponent"/>.</param>
     public static SendContext FromArea(Entity areaEntity)
@@ -46,6 +51,10 @@ internal readonly struct SendContext
     public static SendContext FromCell(Entity cellEntity)
         => new(SendScopeKind.Cell, default, cellEntity);
 
+    /// <param name="dimensionEntity">The dimension's scope entity, which holds its <see cref="DimensionScopeComponent"/>.</param>
+    public static SendContext FromDimension(Entity dimensionEntity)
+        => new(SendScopeKind.Dimension, default, dimensionEntity);
+
     public static SendContext Global
         => default;
 
@@ -55,5 +64,6 @@ internal readonly struct SendContext
         Player,
         Area,
         Cell,
+        Dimension,
     }
 }

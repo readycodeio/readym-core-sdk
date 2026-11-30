@@ -17,6 +17,8 @@ internal interface IRelayClientNetworkThreadContext
     PlayerId? PlayerId { get; }
     ReadOnlyList<PlayerId> AllPlayers { get; }
     
+    DimensionId? CurrentDimension { get; }
+
     FullAreaId? CurrentAreaId { get; }
     ReadOnlyList<CellId> ActiveCells { get; }
     ReadOnlyList<PlayerId> AreaPlayers { get; }

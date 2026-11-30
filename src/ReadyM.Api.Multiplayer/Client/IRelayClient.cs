@@ -119,6 +119,19 @@ internal interface IRelayClient : IRpcClient, IDisposable
     event Action<IRelayClientNetworkThreadContext, FullAreaId> OnJoinedArea;
 
     /// <summary>
+    /// Fired when the client has joined a dimension, the copy of the world its next area is in. Sent just before that
+    /// area's join, and only when it is another dimension than the one joined.
+    /// Always called from the same NETWORK thread.
+    /// </summary>
+    event Action<IRelayClientNetworkThreadContext, DimensionId>? OnJoinedDimension;
+
+    /// <summary>
+    /// Fired when the client has left its dimension: just before joining another, or when it is destroyed.
+    /// Always called from the same NETWORK thread.
+    /// </summary>
+    event Action<IRelayClientNetworkThreadContext>? OnLeftDimension;
+
+    /// <summary>
     /// Fired when the server has confirmed setting the active cells.
     /// Always called from the same NETWORK thread.
     /// </summary>

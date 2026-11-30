@@ -30,6 +30,7 @@ internal sealed class DefaultAreaArchetypeRegistration(IAreaComponentRegistry ar
         => AreaArchetype = registry.RegisterArchetype(CoreArchetypeNames.Area, new ArchetypeBuilder()
             .Add<MetadataComponent>()
             .Add<AreaScopeComponent>()
+            .Add<InParentDimensionScopeComponent>()
             .Add<EmptyScopeDeletionComponent>()
             .AddTag<ScopeEntityTag>()
             .With(b => areaComponentRegistry.Accept(new RegisterAreaComponentsCallback(b))));

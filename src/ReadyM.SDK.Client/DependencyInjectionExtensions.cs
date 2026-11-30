@@ -57,6 +57,7 @@ internal static class DependencyInjectionExtensions
             container.Resolve<DefaultAreaArchetypeRegistration>(),
             container.Resolve<DefaultPlayerArchetypeRegistration>(),
             container.Resolve<DefaultCellArchetypeRegistration>(),
+            container.Resolve<DefaultDimensionArchetypeRegistration>(),
             container.ResolveAll<IArchetypeShapeBindings>(),
             container.Resolve<ILogger>()
         ).Register(container.Resolve<Store>());

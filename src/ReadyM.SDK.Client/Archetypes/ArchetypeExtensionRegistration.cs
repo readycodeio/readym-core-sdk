@@ -9,13 +9,14 @@ namespace ReadyM.SDK.Client.Archetypes;
 
 /// <summary>
 /// Runs <see cref="IArchetypeRegistry.ModifyArchetype"/> to collect components of mixins
-/// that extend the built-in archetypes (World, Area, Cell, Player).
+/// that extend the built-in archetypes (World, Area, Cell, Player, Dimension).
 /// </summary>
 internal sealed class ArchetypeExtensionRegistration(
     DefaultWorldArchetypeRegistration world,
     DefaultAreaArchetypeRegistration area,
     DefaultPlayerArchetypeRegistration player,
     DefaultCellArchetypeRegistration cell,
+    DefaultDimensionArchetypeRegistration dimension,
     IEnumerable<IArchetypeShapeBindings> bindings,
     ILogger logger
 ) : IArchetypeRegistration
@@ -46,7 +47,8 @@ internal sealed class ArchetypeExtensionRegistration(
             [typeof(World).FullName!] = world.WorldArchetype,
             [typeof(Area).FullName!] = area.AreaArchetype,
             [typeof(Player).FullName!] = player.PlayerArchetype,
-            [typeof(Cell).FullName!] = cell.CellArchetype
+            [typeof(Cell).FullName!] = cell.CellArchetype,
+            [typeof(Dimension).FullName!] = dimension.DimensionArchetype
         };
 
         foreach (var binding in bindings)

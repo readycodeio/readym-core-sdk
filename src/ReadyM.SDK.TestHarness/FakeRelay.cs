@@ -628,10 +628,10 @@ internal sealed class FakeRelay
             *slot = heap.SlotAt(found.Row);
     }
 
-    // An entity no test placed is shared, as the host's DimensionComponent says by default.
+    // An entity no test placed is shared, as one in no dimension's scope is on the host.
     private readonly Dictionary<int, DimensionId> _dimensions = [];
 
-    /// <summary>Places an entity in a dimension: what the host's DimensionComponent would say of it.</summary>
+    /// <summary>Places an entity in a dimension: what its scope's key would say of it on the host.</summary>
     internal void SetDimension(RawEntity entity, DimensionId dimension) => _dimensions[entity.Id] = dimension;
 
     internal DimensionId DimensionOf(RawEntity entity)
