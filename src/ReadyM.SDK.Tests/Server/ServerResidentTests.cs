@@ -9,7 +9,7 @@ namespace ReadyM.SDK.Tests.Server;
 /// </summary>
 public class ServerResidentTests : ServerSdkTest
 {
-    private static readonly FullCellId Market = new(new AreaId("market"), new CellId("interior"));
+    private static readonly FullCellId Market = new(FullAreaId.InMain(new AreaId("market")), new CellId("interior"));
 
     private TestArea Area()
     {
