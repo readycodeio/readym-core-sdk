@@ -24,11 +24,12 @@ public interface IDimensions
     DimensionId Create(DimensionOptions options);
 
     /// <summary>
-    /// Destroys a dimension: its players go to its parent, and it is deleted once none of them is in one of its areas.
+    /// Deletes a dimension, not at once: its players go to its parent, and it goes once none of them is in one of its
+    /// areas.
     /// </summary>
     /// <exception cref="InvalidOperationException">It is the main dimension, or it has child dimensions.</exception>
     /// <exception cref="KeyNotFoundException">It is not live.</exception>
-    void Destroy(DimensionId id);
+    void Delete(DimensionId id);
 
     /// <summary>
     /// The dimension <see cref="SetPlayerDimension"/> gave the player: where their next area join resolves from.
@@ -63,6 +64,6 @@ public interface IDimensions
     /// from the new dimension.
     /// </summary>
     /// <exception cref="KeyNotFoundException">The dimension is not live, or the player is not connected.</exception>
-    /// <exception cref="InvalidOperationException">The dimension is being destroyed.</exception>
+    /// <exception cref="InvalidOperationException">The dimension is being deleted.</exception>
     void SetPlayerDimension(PlayerId player, DimensionId id);
 }

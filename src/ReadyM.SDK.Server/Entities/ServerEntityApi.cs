@@ -352,7 +352,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     }
 
     /// <summary>What a scoped query walks: the dimension's entities when it names one, else the scope's.</summary>
-    internal EntityBuffer Collect(Scope scope, DimensionId? dimension, ComponentSet components)
+    internal EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
         => dimension is { } inDimension
             ? CollectInDimension(inDimension, components)
             : CollectInScope(scope.Handle.RawEntity, components);

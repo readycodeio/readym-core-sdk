@@ -7,7 +7,7 @@ namespace ReadyM.Relay.Server.Sdk.Interop;
 public struct DimensionApiPointers
 {
     public required IntPtr Create;
-    public required IntPtr Destroy;
+    public required IntPtr Delete;
     public required IntPtr SetPlayerDimension;
     public required IntPtr Exists;
     public required IntPtr TryFind;

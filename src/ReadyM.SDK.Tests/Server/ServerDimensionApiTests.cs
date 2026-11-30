@@ -18,7 +18,7 @@ public class ServerDimensionApiTests
             *created = new DimensionId(7);
             return result;
         };
-        DestroyDimensionDelegate destroy = _ => result;
+        DeleteDimensionDelegate delete = _ => result;
         SetPlayerDimensionDelegate setPlayer = (_, _) => result;
         DimensionExistsDelegate exists = _ => 1;
         TryFindDimensionDelegate tryFind = (_, found) =>
@@ -32,12 +32,12 @@ public class ServerDimensionApiTests
         IsEntityOriginDimensionDelegate isOrigin = (_, dimension) => dimension == new DimensionId(7) ? (byte)1 : (byte)0;
         ResolveAreaDelegate resolveArea = (from, _) => from == new DimensionId(7) ? DimensionId.Main : from;
 
-        _rooted.AddRange([create, destroy, setPlayer, exists, tryFind, ofPlayer, currentDimension, ofEntity, isOrigin, resolveArea]);
+        _rooted.AddRange([create, delete, setPlayer, exists, tryFind, ofPlayer, currentDimension, ofEntity, isOrigin, resolveArea]);
 
         return new DimensionApi(new DimensionApiPointers
         {
             Create = Marshal.GetFunctionPointerForDelegate(create),
-            Destroy = Marshal.GetFunctionPointerForDelegate(destroy),
+            Delete = Marshal.GetFunctionPointerForDelegate(delete),
             SetPlayerDimension = Marshal.GetFunctionPointerForDelegate(setPlayer),
             Exists = Marshal.GetFunctionPointerForDelegate(exists),
             TryFind = Marshal.GetFunctionPointerForDelegate(tryFind),
@@ -59,7 +59,7 @@ public class ServerDimensionApiTests
         { (byte)DimensionCallResult.ParentNotLive, typeof(InvalidOperationException) },
         { (byte)DimensionCallResult.HasChildren, typeof(InvalidOperationException) },
         { (byte)DimensionCallResult.IsMain, typeof(InvalidOperationException) },
-        { (byte)DimensionCallResult.Destroying, typeof(InvalidOperationException) },
+        { (byte)DimensionCallResult.Deleting, typeof(InvalidOperationException) },
     };
 
     [Theory]
@@ -69,7 +69,7 @@ public class ServerDimensionApiTests
         var api = ApiAnswering((DimensionCallResult)result);
 
         Assert.IsType(exception, Record.Exception(() => api.Create(new DimensionOptions())));
-        Assert.IsType(exception, Record.Exception(() => api.Destroy(new DimensionId(7))));
+        Assert.IsType(exception, Record.Exception(() => api.Delete(new DimensionId(7))));
         Assert.IsType(exception, Record.Exception(() => api.SetPlayerDimension(new PlayerId(1), new DimensionId(7))));
     }
 
@@ -82,7 +82,7 @@ public class ServerDimensionApiTests
         api.SetPlayerDimension(new PlayerId(1), new DimensionId(7));
         Assert.True(api.TryFind("lobby", out var found));
         Assert.Equal(new DimensionId(7), found);
-        api.Destroy(new DimensionId(7));
+        api.Delete(new DimensionId(7));
     }
 
     [Fact]

@@ -20,6 +20,6 @@ public sealed record DimensionOptions
     /// <summary>Whether a new area or cell runs the registered seeders; off leaves it empty for a mod to fill.</summary>
     public bool Seed { get; init; } = true;
 
-    /// <summary>Destroyed when it becomes empty: no player in it, no child dimension, after a player has been in it.</summary>
-    public bool DestroyWhenEmpty { get; init; }
+    /// <summary>Deleted when it becomes empty: no player in it, no child dimension, after a player has been in it.</summary>
+    public bool DeleteWhenEmpty { get; init; }
 }

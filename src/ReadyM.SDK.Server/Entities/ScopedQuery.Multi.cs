@@ -53,7 +53,7 @@ public readonly ref struct ScopedQuery<T1, T2>
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, Components);
+            _buffer = api.CollectScoped(scope, dimension, Components);
 
             api.EnterQuery();
 
@@ -136,7 +136,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3>
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, Components);
+            _buffer = api.CollectScoped(scope, dimension, Components);
 
             api.EnterQuery();
 
@@ -221,7 +221,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4>
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, Components);
+            _buffer = api.CollectScoped(scope, dimension, Components);
 
             api.EnterQuery();
 
@@ -308,7 +308,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5>
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, Components);
+            _buffer = api.CollectScoped(scope, dimension, Components);
 
             api.EnterQuery();
 
@@ -397,7 +397,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5, T6>
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, Components);
+            _buffer = api.CollectScoped(scope, dimension, Components);
 
             api.EnterQuery();
 

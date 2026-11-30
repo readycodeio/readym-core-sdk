@@ -11,5 +11,5 @@ internal struct DimensionOptionsComponent : IComponent
 
     public bool Seed;
 
-    public bool DestroyWhenEmpty;
+    public bool DeleteWhenEmpty;
 }

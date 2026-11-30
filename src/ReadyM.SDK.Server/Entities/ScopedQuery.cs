@@ -48,7 +48,7 @@ public readonly ref struct ScopedQuery<T> where T : struct, IArchetypeQueryable
                 return;
             }
 
-            _buffer = api.Collect(scope, dimension, default(T).Components);
+            _buffer = api.CollectScoped(scope, dimension, default(T).Components);
 
             api.EnterQuery();
 

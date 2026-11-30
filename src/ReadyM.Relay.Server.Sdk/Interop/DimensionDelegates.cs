@@ -18,7 +18,7 @@ internal unsafe struct DimensionOptionsData
     public int AreaCount;
     public byte Persistent;
     public byte Seed;
-    public byte DestroyWhenEmpty;
+    public byte DeleteWhenEmpty;
 }
 
 /// <summary>What a dimension call answers; anything but <see cref="Done"/> is a refusal.</summary>
@@ -31,13 +31,13 @@ internal enum DimensionCallResult : byte
     ParentNotLive,
     HasChildren,
     IsMain,
-    Destroying,
+    Deleting,
     NotConnected,
 }
 
 internal unsafe delegate DimensionCallResult CreateDimensionDelegate(DimensionOptionsData* options, DimensionId* created);
 
-internal delegate DimensionCallResult DestroyDimensionDelegate(DimensionId dimension);
+internal delegate DimensionCallResult DeleteDimensionDelegate(DimensionId dimension);
 
 internal delegate DimensionCallResult SetPlayerDimensionDelegate(PlayerId player, DimensionId dimension);
 

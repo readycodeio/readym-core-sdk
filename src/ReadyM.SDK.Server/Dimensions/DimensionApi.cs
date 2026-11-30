@@ -10,7 +10,7 @@ namespace ReadyM.SDK.Server.Dimensions;
 internal sealed class DimensionApi : IDimensions
 {
     private readonly CreateDimensionDelegate _create;
-    private readonly DestroyDimensionDelegate _destroy;
+    private readonly DeleteDimensionDelegate _delete;
     private readonly SetPlayerDimensionDelegate _setPlayerDimension;
     private readonly DimensionExistsDelegate _exists;
     private readonly TryFindDimensionDelegate _tryFind;
@@ -23,7 +23,7 @@ internal sealed class DimensionApi : IDimensions
     internal DimensionApi(DimensionApiPointers pointers)
     {
         _create = Marshal.GetDelegateForFunctionPointer<CreateDimensionDelegate>(pointers.Create);
-        _destroy = Marshal.GetDelegateForFunctionPointer<DestroyDimensionDelegate>(pointers.Destroy);
+        _delete = Marshal.GetDelegateForFunctionPointer<DeleteDimensionDelegate>(pointers.Delete);
         _setPlayerDimension = Marshal.GetDelegateForFunctionPointer<SetPlayerDimensionDelegate>(pointers.SetPlayerDimension);
         _exists = Marshal.GetDelegateForFunctionPointer<DimensionExistsDelegate>(pointers.Exists);
         _tryFind = Marshal.GetDelegateForFunctionPointer<TryFindDimensionDelegate>(pointers.TryFind);
@@ -63,7 +63,7 @@ internal sealed class DimensionApi : IDimensions
                 AreaCount = areas?.Length ?? -1,
                 Persistent = options.Persistent ? (byte)1 : (byte)0,
                 Seed = options.Seed ? (byte)1 : (byte)0,
-                DestroyWhenEmpty = options.DestroyWhenEmpty ? (byte)1 : (byte)0,
+                DeleteWhenEmpty = options.DeleteWhenEmpty ? (byte)1 : (byte)0,
             };
 
             DimensionId created;
@@ -72,7 +72,7 @@ internal sealed class DimensionApi : IDimensions
         }
     }
 
-    public void Destroy(DimensionId id) => Check(_destroy(id), id.ToString());
+    public void Delete(DimensionId id) => Check(_delete(id), id.ToString());
 
     public DimensionId GetPlayerDimension(PlayerId player) => _playerDimension(player);
 
@@ -105,11 +105,11 @@ internal sealed class DimensionApi : IDimensions
             case DimensionCallResult.ParentNotLive:
                 throw new InvalidOperationException($"The parent dimension is not live ({what}).");
             case DimensionCallResult.HasChildren:
-                throw new InvalidOperationException($"The dimension has child dimensions; destroy them first ({what}).");
+                throw new InvalidOperationException($"The dimension has child dimensions; delete them first ({what}).");
             case DimensionCallResult.IsMain:
-                throw new InvalidOperationException($"The main dimension cannot be destroyed ({what}).");
-            case DimensionCallResult.Destroying:
-                throw new InvalidOperationException($"The dimension is being destroyed ({what}).");
+                throw new InvalidOperationException($"The main dimension cannot be deleted ({what}).");
+            case DimensionCallResult.Deleting:
+                throw new InvalidOperationException($"The dimension is being deleted ({what}).");
             default:
                 throw new ArgumentOutOfRangeException(nameof(result), result, "Unknown dimension call result.");
         }

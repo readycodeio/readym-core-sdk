@@ -16,7 +16,7 @@ public interface IDimensionSaveNames
 
     /// <summary>
     /// The id a persistent dimension of this name has in this run. One that is not live yet gets its id now, and keeps
-    /// it when a mod creates it, and when it is destroyed and created again.
+    /// it when a mod creates it, and when it is deleted and created again.
     /// </summary>
     DimensionId GetPersistentDimensionId(string name);
 }

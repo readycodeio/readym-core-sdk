@@ -76,7 +76,7 @@ internal sealed class FakeRelay
     // The dimension api binds every pointer too; only an entity's dimension is modelled, from SetDimension
     private readonly EntityDimensionDelegate _entityDimension;
     private readonly unsafe CreateDimensionDelegate _createDimension = static (_, _) => throw NotModelled();
-    private readonly DestroyDimensionDelegate _destroyDimension = static _ => throw NotModelled();
+    private readonly DeleteDimensionDelegate _deleteDimension = static _ => throw NotModelled();
     private readonly SetPlayerDimensionDelegate _setPlayerDimension = static (_, _) => throw NotModelled();
     private readonly DimensionExistsDelegate _dimensionExists = static _ => throw NotModelled();
     private readonly unsafe TryFindDimensionDelegate _tryFindDimension = static (_, _) => throw NotModelled();
@@ -173,7 +173,7 @@ internal sealed class FakeRelay
     internal DimensionApiPointers Dimensions => new()
     {
         Create = Marshal.GetFunctionPointerForDelegate(_createDimension),
-        Destroy = Marshal.GetFunctionPointerForDelegate(_destroyDimension),
+        Delete = Marshal.GetFunctionPointerForDelegate(_deleteDimension),
         SetPlayerDimension = Marshal.GetFunctionPointerForDelegate(_setPlayerDimension),
         Exists = Marshal.GetFunctionPointerForDelegate(_dimensionExists),
         TryFind = Marshal.GetFunctionPointerForDelegate(_tryFindDimension),

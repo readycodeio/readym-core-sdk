@@ -126,7 +126,7 @@ internal interface IRelayClient : IRpcClient, IDisposable
     event Action<IRelayClientNetworkThreadContext, DimensionId>? OnJoinedDimension;
 
     /// <summary>
-    /// Fired when the client has left its dimension: just before joining another, or when it is destroyed.
+    /// Fired when the client has left its dimension: just before joining another, or when it is deleted.
     /// Always called from the same NETWORK thread.
     /// </summary>
     event Action<IRelayClientNetworkThreadContext>? OnLeftDimension;
