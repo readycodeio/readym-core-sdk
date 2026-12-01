@@ -9,4 +9,5 @@ internal static class CoreArchetypeNames
     public const string Area = "Area";
     public const string Cell = "Cell";
     public const string Player = "Player";
+    public const string Dimension = "Dimension";
 }

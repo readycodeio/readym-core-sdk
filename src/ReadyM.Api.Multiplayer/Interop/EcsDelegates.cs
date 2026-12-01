@@ -214,4 +214,11 @@ internal unsafe delegate void EntityListCallback(IntPtr entities, int count);
 /// </remarks>
 internal unsafe delegate void QueryInScopeDelegate(int* componentIds, int n, RawEntity scope, EntityListCallback cb);
 
+/// <summary>
+/// The entities of a dimension that carry the <paramref name="n"/> components: its dimension scope, its area and
+/// cell scopes, and what each of them holds, walked down the host's scope tree.
+/// </summary>
+/// <remarks>One list, as a scoped query's: a dimension's entities are scattered through the archetypes.</remarks>
+internal unsafe delegate void QueryInDimensionDelegate(int* componentIds, int n, DimensionId dimension, EntityListCallback cb);
+
 internal delegate int RegisterModComponentDelegate(ModComponentInfo info, NativeString256 typeFullName);

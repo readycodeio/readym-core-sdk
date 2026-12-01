@@ -34,23 +34,33 @@ internal class ClientState : IDisposable
         OtherPlayerDeleted,
         OtherPlayerInsideArea,
         OtherPlayerOutsideArea,
-        SetActiveCells
+        SetActiveCells,
+        JoinedDimension,
+        LeftDimension,
     }
 
     private struct PendingEvent
     {
         public bool Invalidated;
         public PendingEventKind Kind;
-        public AreaId AreaId;
+        public FullAreaId AreaId;
+        public DimensionId Dimension;
         public PlayerId PlayerId;
         public bool IsNotify;
         public DisconnectedReason disconnectedReason;
         public CellId[]? CellIds;
     }
 
+    public struct DimensionEntry
+    {
+        public DimensionId Dimension { get; internal set; }
+        public Entity DimensionEntity { get; internal set; }
+        public NetworkId DimensionNetworkId { get; internal set; }
+    }
+
     public struct AreaEntry
     {
-        public AreaId AreaId { get; internal set; }
+        public FullAreaId AreaId { get; internal set; }
         public Entity AreaEntity { get; internal set; }
         public NetworkId AreaNetworkId { get; internal set; }
 
@@ -72,7 +82,7 @@ internal class ClientState : IDisposable
         public PlayerId PlayerId { get; internal set; }
         public Entity PlayerEntity { get; internal set; }
         public NetworkId PlayerNetworkId { get; internal set; }
-        public AreaId? CurrentAreaId { get; internal set; }
+        public FullAreaId? CurrentAreaId { get; internal set; }
     }
 
     private readonly Store _world;
@@ -85,6 +95,8 @@ internal class ClientState : IDisposable
 
     // NOTE: For performance. The same as _pendingPlayerEntries[_localPlayerId]
     private PlayerEntry? _localPlayerEntry;
+
+    private DimensionEntry? _currentDimensionEntry;
 
     private AreaEntry? _currentAreaEntry;
 
@@ -122,10 +134,16 @@ internal class ClientState : IDisposable
     public Api.Helpers.ReadOnlyList<PlayerId> OtherAreaPlayers => (_currentAreaEntry?.AreaPlayers.Where(p => p != LocalPlayerId).ToList()).NullableWrapReadOnly();
 
     public bool JoinedArea
-        => _currentAreaEntry is { } value && value.AreaId != AreaId.Invalid;
+        => _currentAreaEntry is { } value && value.AreaId.Area != AreaId.Invalid;
 
-    public AreaId? CurrentAreaId
+    public FullAreaId? CurrentAreaId
         => _currentAreaEntry?.AreaId;
+
+    public DimensionId? CurrentDimension
+        => _currentDimensionEntry?.Dimension;
+
+    public Entity? CurrentDimensionEntity
+        => _currentDimensionEntry?.DimensionEntity;
 
     public Api.Helpers.ReadOnlyList<CellId> ActiveCells
         => _currentCellEntries.Select(entry => entry.CellId).ToList().WrapReadOnly();
@@ -157,8 +175,14 @@ internal class ClientState : IDisposable
     public event Action<PlayerId, Entity, OtherPlayerCreatedReason>? OnOtherPlayerCreated;
     public event Action<PlayerId, Entity, OtherPlayerDeletedReason>? OnOtherPlayerDeleted;
 
-    public event Action<AreaId, Entity>? OnJoinedArea;
-    public event Action<AreaId, Entity>? OnLeftArea;
+    public event Action<FullAreaId, Entity>? OnJoinedArea;
+    public event Action<FullAreaId, Entity>? OnLeftArea;
+
+    /// <summary>Fired once the joined dimension's scope entity has arrived: the dimension and that entity.</summary>
+    public event Action<DimensionId, Entity>? OnJoinedDimension;
+
+    /// <summary>Fired before the dimension's scope entity and what it holds are deleted.</summary>
+    public event Action<DimensionId, Entity>? OnLeftDimension;
     /// <summary>
     /// Fired when a cell is activated for a player.
     /// FullCellId along with the Entity represents the cell, boolean indicates if the local player is the master of that cell.
@@ -169,8 +193,8 @@ internal class ClientState : IDisposable
     /// FullCellId along with the Entity represents the cell, boolean indicates if the local player was the master of that cell.
     /// </summary>
     public event Action<FullCellId, Entity, bool>? OnDeactivatedCell;
-    public event Action<PlayerId, AreaId, OtherPlayerInsideAreaReason>? OnOtherPlayerInsideArea;
-    public event Action<PlayerId, AreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
+    public event Action<PlayerId, FullAreaId, OtherPlayerInsideAreaReason>? OnOtherPlayerInsideArea;
+    public event Action<PlayerId, FullAreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
 
     public ArchetypeId AreaArchetype { get; }
     public ArchetypeId PlayerArchetype { get; }
@@ -200,6 +224,8 @@ internal class ClientState : IDisposable
         _relayClient.OnDisconnected += OnDisconnectedHandler;
         _relayClient.OnJoinedArea += OnJoinedAreaHandler;
         _relayClient.OnLeftArea += OnLeftAreaHandler;
+        _relayClient.OnJoinedDimension += OnJoinedDimensionHandler;
+        _relayClient.OnLeftDimension += OnLeftDimensionHandler;
         _relayClient.OnOtherPlayerConnected += OnOtherPlayerConnectedHandler;
         _relayClient.OnOtherPlayerDisconnected += OnOtherPlayerDisconnectedHandler;
         _relayClient.OnOtherPlayerJoinedArea += OnOtherPlayerJoinedAreaHandler;
@@ -214,6 +240,8 @@ internal class ClientState : IDisposable
         _relayClient.OnOtherPlayerJoinedArea -= OnOtherPlayerJoinedAreaHandler;
         _relayClient.OnOtherPlayerDisconnected -= OnOtherPlayerDisconnectedHandler;
         _relayClient.OnOtherPlayerConnected -= OnOtherPlayerConnectedHandler;
+        _relayClient.OnLeftDimension -= OnLeftDimensionHandler;
+        _relayClient.OnJoinedDimension -= OnJoinedDimensionHandler;
         _relayClient.OnLeftArea -= OnLeftAreaHandler;
         _relayClient.OnJoinedArea -= OnJoinedAreaHandler;
         _relayClient.OnDisconnected -= OnDisconnectedHandler;
@@ -258,7 +286,7 @@ internal class ClientState : IDisposable
         }
     }
 
-    private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, AreaId areaId)
+    private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, FullAreaId areaId)
     {
         lock (_lock)
         {
@@ -307,6 +335,39 @@ internal class ClientState : IDisposable
                 Kind = PendingEventKind.LeftArea,
                 AreaId = areaId.Value,
                 PlayerId = playerId.Value,
+            });
+        }
+    }
+
+    private void OnJoinedDimensionHandler(IRelayClientNetworkThreadContext context, DimensionId dimension)
+    {
+        lock (_lock)
+        {
+            _pendingEvents.Add(new PendingEvent
+            {
+                Kind = PendingEventKind.JoinedDimension,
+                Dimension = dimension,
+                PlayerId = context.PlayerId!.Value,
+            });
+        }
+    }
+
+    // Raised before the relay client forgets the dimension, so it still names it
+    private void OnLeftDimensionHandler(IRelayClientNetworkThreadContext context)
+    {
+        lock (_lock)
+        {
+            if (context.CurrentDimension is not { } dimension || context.PlayerId is not { } playerId)
+            {
+                _logger.LogError("LeftDimension event received, but no current dimension or player ID. This should not happen.");
+                return;
+            }
+
+            _pendingEvents.Add(new PendingEvent
+            {
+                Kind = PendingEventKind.LeftDimension,
+                Dimension = dimension,
+                PlayerId = playerId,
             });
         }
     }
@@ -416,7 +477,9 @@ internal class ClientState : IDisposable
                 PendingEventKind.Connected
                     or PendingEventKind.Disconnected
                     or PendingEventKind.OtherPlayerCreated
-                    or PendingEventKind.OtherPlayerDeleted => false,
+                    or PendingEventKind.OtherPlayerDeleted
+                    or PendingEventKind.JoinedDimension
+                    or PendingEventKind.LeftDimension => false,
                 PendingEventKind.JoinedArea
                     or PendingEventKind.SetActiveCells
                     or PendingEventKind.LeftArea
@@ -430,6 +493,7 @@ internal class ClientState : IDisposable
 
         int? lastJoinedAreaIndex = null;
         var areaId = _currentAreaEntry?.AreaId;
+        int? lastJoinedDimensionIndex = null;
         int? lastSetCellsIndex = null;
         var activeCells = _currentCellEntries.Select(entry =>entry.CellId).ToList();
 
@@ -538,6 +602,33 @@ internal class ClientState : IDisposable
                     areaPlayers.Clear();
                     lastSetCellsIndex = null;
                     activeCells = null;
+                    break;
+                }
+                case PendingEventKind.JoinedDimension:
+                {
+                    if (playerId == null)
+                    {
+                        pendingEvent.Invalidated = true;
+                        break;
+                    }
+
+                    lastJoinedDimensionIndex = i;
+                    break;
+                }
+                case PendingEventKind.LeftDimension:
+                {
+                    if (playerId == null)
+                    {
+                        pendingEvent.Invalidated = true;
+                        break;
+                    }
+
+                    // A join not processed yet may wait for a scope that never comes (the dimension went before its
+                    // snapshot was sent): the leave answers it. The leave stays, to drop a scope that did arrive.
+                    if (lastJoinedDimensionIndex is { } joined && _pendingEvents[joined].Dimension == pendingEvent.Dimension)
+                        InvalidateOne(joined);
+
+                    lastJoinedDimensionIndex = null;
                     break;
                 }
                 case PendingEventKind.OtherPlayerCreated:
@@ -711,6 +802,8 @@ internal class ClientState : IDisposable
                     case PendingEventKind.LeftArea:
                         cellIds = null;
                         break;
+                    case PendingEventKind.JoinedDimension:
+                    case PendingEventKind.LeftDimension:
                     case PendingEventKind.OtherPlayerCreated:
                     case PendingEventKind.OtherPlayerDeleted:
                     case PendingEventKind.OtherPlayerInsideArea:
@@ -869,12 +962,66 @@ internal class ClientState : IDisposable
                     _playerEntries.Remove(otherPlayerId);
                 }
 
+                if (_currentDimensionEntry is { } dimensionEntry)
+                {
+                    OnLeftDimension?.Invoke(dimensionEntry.Dimension, dimensionEntry.DimensionEntity);
+                    _currentDimensionEntry = null;
+                }
+
                 OnDisconnected?.Invoke(pendingEvent.PlayerId, _localPlayerEntry?.PlayerEntity, pendingEvent.disconnectedReason);
 
                 _allPlayers.Clear();
                 _playerEntries.Clear();
                 _netEntity.DeleteAllNetworkedEntities(true);
                 _localPlayerEntry = null;
+                break;
+            }
+            case PendingEventKind.JoinedDimension:
+            {
+                if (_localPlayerEntry == null)
+                {
+                    _logger.LogError("JoinedDimension event received, but no local player entry found. This should not happen.");
+                    break;
+                }
+
+                var dimension = pendingEvent.Dimension;
+                var dimensionQuery = _world.Query<DimensionScopeComponent, MetadataComponent>()
+                    .HasValue<DimensionScopeComponent, DimensionId>(dimension);
+
+                // Its snapshot follows the join
+                if (dimensionQuery.Count == 0)
+                    return false;
+
+                var dimensionEntity = dimensionQuery.Entities.First();
+                _currentDimensionEntry = new DimensionEntry
+                {
+                    Dimension = dimension,
+                    DimensionEntity = dimensionEntity,
+                    DimensionNetworkId = dimensionEntity.GetComponent<MetadataComponent>().NetId,
+                };
+
+                _logger.LogInformation("ECS JOINED {Dimension}", dimension);
+                OnJoinedDimension?.Invoke(dimension, dimensionEntity);
+                break;
+            }
+            case PendingEventKind.LeftDimension:
+            {
+                // A scope that arrived for a join the leave answered is dropped too
+                var held = _currentDimensionEntry is { } entry && entry.Dimension == pendingEvent.Dimension
+                    ? entry.DimensionEntity
+                    : _world.Query<DimensionScopeComponent>().HasValue<DimensionScopeComponent, DimensionId>(pendingEvent.Dimension)
+                        .Entities.FirstOrDefault();
+
+                if (held.IsNull)
+                    break;
+
+                _logger.LogInformation("ECS LEFT {Dimension}", pendingEvent.Dimension);
+                OnLeftDimension?.Invoke(pendingEvent.Dimension, held);
+
+                // NOTE: As for an area, the scope entity is deleted here and no deletion message is sent to the server.
+                _netEntity.DeleteEntitiesInScope(held, true, true);
+                if (_currentDimensionEntry?.Dimension == pendingEvent.Dimension)
+                    _currentDimensionEntry = null;
                 break;
             }
             case PendingEventKind.JoinedArea:
@@ -904,7 +1051,7 @@ internal class ClientState : IDisposable
                 _logger.LogInformation("ECS JOINING (before query) {AreaId} by player {PlayerId}", areaId, playerId);
 
                 var areaQuery = _world.Query<AreaScopeComponent, MetadataComponent>()
-                    .HasValue<AreaScopeComponent, AreaId>(areaId);
+                    .HasValue<AreaScopeComponent, FullAreaId>(areaId);
 
                 if (areaQuery.Count == 0)
                     return false;
@@ -1216,7 +1363,7 @@ internal class ClientState : IDisposable
                     return false; // exit loop
 
                 var areaQuery = _world.Query<AreaScopeComponent, MetadataComponent>()
-                    .HasValue<AreaScopeComponent, AreaId>(areaId);
+                    .HasValue<AreaScopeComponent, FullAreaId>(areaId);
 
                 if (areaQuery.Count == 0)
                     return false; // exit loop

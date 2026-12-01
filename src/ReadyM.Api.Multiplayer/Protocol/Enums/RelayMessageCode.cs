@@ -23,7 +23,8 @@ public enum RelayMessageCode : ushort
     RequestSetActiveCellsEvent = 10,
     EcsChangeScope = 11,
     EcsInternedStrings = 12,
+    DimensionEvent = 13,
 
-    MaxBuiltInEvent = EcsInternedStrings,
+    MaxBuiltInEvent = DimensionEvent,
     MinAnyCustomEvent = MaxBuiltInEvent + 1,
 }

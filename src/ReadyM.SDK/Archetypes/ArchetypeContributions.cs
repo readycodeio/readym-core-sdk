@@ -9,7 +9,7 @@ internal static class ArchetypeContributions
     /// extended them. An archetype with no values of its own still has a marker, and without it a
     /// query for the shape finds nothing.
     /// </summary>
-    private static readonly Type[] Core = [typeof(World), typeof(Area), typeof(Player), typeof(Cell)];
+    private static readonly Type[] Core = [typeof(World), typeof(Area), typeof(Player), typeof(Cell), typeof(Dimension)];
 
     public static IEnumerable<Type> Shapes()
         => Core.Concat(ArchetypeRegistry.Declared()).Concat(ArchetypeRegistry.Extended()).Distinct();

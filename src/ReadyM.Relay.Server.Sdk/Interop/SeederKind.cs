@@ -7,4 +7,5 @@ public enum SeederKind : byte
     World = 1,
     Area = 2,
     Cell = 3,
+    Dimension = 4,
 }

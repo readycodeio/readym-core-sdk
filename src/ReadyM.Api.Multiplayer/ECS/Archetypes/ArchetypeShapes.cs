@@ -9,6 +9,7 @@ internal static class ArchetypeShapes
     public const string Area = "ReadyM.SDK.Archetypes.Core.Area";
     public const string Player = "ReadyM.SDK.Archetypes.Core.Player";
     public const string Cell = "ReadyM.SDK.Archetypes.Core.Cell";
+    public const string Dimension = "ReadyM.SDK.Archetypes.Core.Dimension";
 
     public static string Of(WellKnownArchetype archetype) => archetype switch
     {

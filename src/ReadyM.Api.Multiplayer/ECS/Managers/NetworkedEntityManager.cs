@@ -228,7 +228,8 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     /// <summary>Whether anything is inside this entity's scope at all.</summary>
     private static bool Holds(Entity entity)
         => entity.GetIncomingLinks<InScopeComponent>().Count > 0
-           || entity.GetIncomingLinks<InParentAreaScopeComponent>().Count > 0;
+           || entity.GetIncomingLinks<InParentAreaScopeComponent>().Count > 0
+           || entity.GetIncomingLinks<InParentDimensionScopeComponent>().Count > 0;
 
     /// <summary>
     /// Everything in entity scope, appended deepest first.
@@ -239,6 +240,9 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
             Descend(link.Entity, into, seen);
 
         foreach (var link in holder.GetIncomingLinks<InParentAreaScopeComponent>())
+            Descend(link.Entity, into, seen);
+
+        foreach (var link in holder.GetIncomingLinks<InParentDimensionScopeComponent>())
             Descend(link.Entity, into, seen);
     }
 
