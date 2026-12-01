@@ -802,6 +802,8 @@ internal class ClientState : IDisposable
                     case PendingEventKind.LeftArea:
                         cellIds = null;
                         break;
+                    case PendingEventKind.JoinedDimension:
+                    case PendingEventKind.LeftDimension:
                     case PendingEventKind.OtherPlayerCreated:
                     case PendingEventKind.OtherPlayerDeleted:
                     case PendingEventKind.OtherPlayerInsideArea:
