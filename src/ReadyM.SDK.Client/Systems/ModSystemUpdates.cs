@@ -19,6 +19,8 @@ internal sealed class ModSystemUpdates : BaseSystem
 
     private List<PredictedRaiseRegistry>? _predictedRaises;
 
+    private ResourceMonitor? _monitor;
+
     public ModSystemUpdates(IDependencyContainer services)
     {
         if (!ServiceRegistry.RegisteredFor(services))
@@ -53,6 +55,14 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         foreach (var predictedRaises in _predictedRaises)
             predictedRaises.RollBackExpired(Tick.time);
+
+        _monitor ??= _services.Resolve<ResourceMonitor>();
+
+        if (_monitor.Enabled)
+        {
+            _monitor.UpdateMeasured(_updating, in moment, SystemRoot);
+            return;
+        }
 
         foreach (var service in _updating)
             service.Update(in moment);

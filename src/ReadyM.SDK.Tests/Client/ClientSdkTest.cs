@@ -45,6 +45,8 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
+        _container.RegisterSingleton<ResourceProbe>();
+        _container.RegisterSingleton<ResourceMonitor>();
         _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
 

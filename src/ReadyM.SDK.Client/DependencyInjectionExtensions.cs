@@ -85,6 +85,8 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
         container.RegisterSingleton<INetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterSingleton<ResourceProbe>();
+        container.RegisterSingleton<ResourceMonitor>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();
 #endif
