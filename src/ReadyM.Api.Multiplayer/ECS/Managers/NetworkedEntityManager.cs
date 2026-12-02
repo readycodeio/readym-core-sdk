@@ -67,8 +67,6 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
             if (_skipNetSync == 0)
                 OnEntityDelete?.Invoke(meta.NetId, evt.Entity);
-
-            _logger.LogDebug("Network entity {Archetype} {NetId} deleted", meta.Archetype, meta.NetId);
         }
     }
 
@@ -112,8 +110,6 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
                 b.Add(scope);
             }
         }, local: false);
-
-        _logger.LogDebug("Network entity {Archetype} {NetId} created (remote)", meta.Archetype, meta.NetId);
 
         return entity;
     }

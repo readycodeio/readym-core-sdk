@@ -265,7 +265,6 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
                 {
                     if (self.NetEntity.TryGetEntityByNetworkId(netId, out var entity))
                     {
-                        self.Logger.LogInformation("Ownership of entity {Id} changed from {OldOwner} to {Owner}", netId, entity.Value.GetComponent<MetadataComponent>().Owner, newOwner);
                         entity.Value.GetComponent<MetadataComponent>().Owner = newOwner;
                         self.OnOwnershipChanged(entity.Value);
                     }
