@@ -67,8 +67,6 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
             if (_skipNetSync == 0)
                 OnEntityDelete?.Invoke(meta.NetId, evt.Entity);
-
-            _logger.LogDebug("Network entity {Archetype} {NetId} deleted", meta.Archetype, meta.NetId);
         }
     }
 
@@ -113,8 +111,6 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
             }
         }, local: false);
 
-        _logger.LogDebug("Network entity {Archetype} {NetId} created (remote)", meta.Archetype, meta.NetId);
-
         return entity;
     }
 
@@ -145,9 +141,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         else
             entity.RemoveComponent<InScopeComponent>();
 
-        // The entity-created system sends it to the new scope's viewers on the next tick.
+        // The entity-created system sends it to the new scope's viewers on the next tick. Nothing in the server scope is
+        // ever sent, so an entity waiting there is not left marked as still to send.
         if (IsReplicated(scopeEntity))
             entity.AddTag<LocallyCreatedEntityTag>();
+        else
+            entity.RemoveTag<LocallyCreatedEntityTag>();
 
         _logger.LogDebug("Network entity {Archetype} moved to scope {Scope} as {NetId}", meta.Archetype, scopeEntity?.Id, meta.NetId);
     }
