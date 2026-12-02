@@ -1,58 +1,28 @@
 namespace ReadyM.SDK.Services;
 
 /// <summary>
-/// What <see cref="ResourceMonitor"/> measured over one interval. <see cref="ResourceTable"/> writes it out.
+/// What <see cref="ResourceMonitor"/> measured over one interval of at least one frame. The mods and the systems come
+/// the most expensive first; the systems leave out groups, and the whole update is the root of them, so everything
+/// the loop ran. <see cref="ResourceTable"/> writes it out.
 /// </summary>
-internal sealed class ResourceReport(
-    double seconds,
-    int frames,
-    double deltaSeconds,
-    IReadOnlyList<ResourceReport.Mod> mods,
-    IReadOnlyList<ResourceReport.Cost> systems,
-    ResourceReport.Cost wholeUpdate)
+internal sealed record ResourceReport(
+    double Seconds,
+    int Frames,
+    double DeltaSeconds,
+    IReadOnlyList<ResourceReport.Mod> Mods,
+    IReadOnlyList<ResourceReport.Cost> Systems,
+    ResourceReport.Total WholeUpdate)
 {
-    /// <summary>How long the interval took.</summary>
-    public double Seconds { get; } = seconds;
+    /// <summary>A service's or a system's updates; the most expensive single one is measured for services only.</summary>
+    internal readonly record struct Cost(string Name, int Calls, double Milliseconds, long Bytes, double? MaxMilliseconds = null);
 
-    /// <summary>How many updates of the loop the interval saw. At least one.</summary>
-    public int Frames { get; } = frames;
-
-    /// <summary>The frame deltas of those updates, added up.</summary>
-    public double DeltaSeconds { get; } = deltaSeconds;
-
-    /// <summary>The mods whose services the loop updates, the most expensive first.</summary>
-    public IReadOnlyList<Mod> Mods { get; } = mods;
-
-    /// <summary>Every system that ran in the interval, the most expensive first. Groups are not among them.</summary>
-    public IReadOnlyList<Cost> Systems { get; } = systems;
-
-    /// <summary>The root of the systems, so everything the loop ran, the mod services included.</summary>
-    public Cost WholeUpdate { get; } = wholeUpdate;
-
-    /// <summary>What the updates of one service or one system cost over the interval.</summary>
-    internal readonly struct Cost(string name, int calls, double milliseconds, long bytes, double? maxMilliseconds = null)
-    {
-        public string Name { get; } = name;
-
-        public int Calls { get; } = calls;
-
-        public double Milliseconds { get; } = milliseconds;
-
-        public long Bytes { get; } = bytes;
-
-        /// <summary>The most expensive single update, where that was measured.</summary>
-        public double? MaxMilliseconds { get; } = maxMilliseconds;
-    }
+    internal readonly record struct Total(double Milliseconds, long Bytes);
 
     /// <summary>The services of one mod, the most expensive first, and what they cost together.</summary>
-    internal sealed class Mod(string name, IReadOnlyList<Cost> services)
+    internal sealed record Mod(string Name, IReadOnlyList<Cost> Services)
     {
-        public string Name { get; } = name;
+        public double Milliseconds { get; } = Services.Sum(service => service.Milliseconds);
 
-        public IReadOnlyList<Cost> Services { get; } = services;
-
-        public double Milliseconds { get; } = services.Sum(service => service.Milliseconds);
-
-        public long Bytes { get; } = services.Sum(service => service.Bytes);
+        public long Bytes { get; } = Services.Sum(service => service.Bytes);
     }
 }

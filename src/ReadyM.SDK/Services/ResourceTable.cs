@@ -6,8 +6,10 @@ namespace ReadyM.SDK.Services;
 /// <summary>Writes a <see cref="ResourceReport"/> as the table the resource monitor logs.</summary>
 internal static class ResourceTable
 {
-    /// <summary>How many systems a table lists, the most expensive ones.</summary>
     private const int ListedSystems = 10;
+
+    /// <summary>Between two columns, the name's and the numbers'.</summary>
+    private const int Gap = 2;
 
     private const string Calls = "calls";
     private const string Average = "avg ms/frame";
@@ -22,11 +24,12 @@ internal static class ResourceTable
         var modMilliseconds = report.Mods.Sum(mod => mod.Milliseconds);
         var listed = report.Systems.Take(ListedSystems).ToList();
 
-        var rows = new List<Row> { new("mod services", Calls, Average, Max, Share, Bytes) };
+        // The name, the calls, the average, the max, the share and the bytes; a cell left out stays empty
+        var rows = new List<string[]> { Row("mod services", Calls, Average, Max, Share, Bytes) };
 
         foreach (var mod in report.Mods)
         {
-            rows.Add(new Row(
+            rows.Add(Row(
                 mod.Name,
                 average: FormatAverage(mod.Milliseconds),
                 share: FormatShare(mod.Milliseconds),
@@ -34,7 +37,7 @@ internal static class ResourceTable
 
             foreach (var service in mod.Services)
             {
-                rows.Add(new Row(
+                rows.Add(Row(
                     "  " + service.Name,
                     FormatCount(service.Calls),
                     FormatAverage(service.Milliseconds),
@@ -44,29 +47,28 @@ internal static class ResourceTable
             }
         }
 
-        rows.Add(new Row(
+        rows.Add(Row(
             "all mod services",
             average: FormatAverage(modMilliseconds),
             share: FormatShare(modMilliseconds),
             bytes: FormatCount(report.Mods.Sum(mod => mod.Bytes))));
 
-        rows.Add(new Row($"systems, top {listed.Count} of {report.Systems.Count}", Calls, Average, bytes: Bytes));
+        rows.Add(Row($"systems, top {listed.Count} of {report.Systems.Count}", Calls, Average, bytes: Bytes));
 
         foreach (var system in listed)
         {
-            rows.Add(new Row(
+            rows.Add(Row(
                 system.Name,
                 FormatCount(system.Calls),
                 FormatAverage(system.Milliseconds),
                 bytes: FormatCount(system.Bytes)));
         }
 
-        rows.Add(new Row(
+        rows.Add(Row(
             "whole update, mod services included",
             average: FormatAverage(report.WholeUpdate.Milliseconds),
             bytes: FormatCount(report.WholeUpdate.Bytes)));
 
-        var nameWidth = rows.Max(row => row.Name.Length) + 2;
         var table = new StringBuilder();
 
         table.AppendFormat(
@@ -76,12 +78,7 @@ internal static class ResourceTable
             report.Frames,
             1000d * report.DeltaSeconds / report.Frames);
 
-        foreach (var row in rows)
-        {
-            table.Append('\n');
-            row.AppendTo(table, nameWidth);
-        }
-
+        AppendRows(table, rows);
         return table.ToString();
 
         string FormatAverage(double milliseconds) => FormatMilliseconds(milliseconds / report.Frames);
@@ -90,28 +87,30 @@ internal static class ResourceTable
             => (modMilliseconds == 0 ? 0d : 100d * milliseconds / modMilliseconds).ToString("F1", Invariant) + "%";
     }
 
-    private static string FormatMilliseconds(double milliseconds) => milliseconds.ToString("F4", Invariant);
-
-    private static string FormatCount(long value) => value.ToString("N0", Invariant);
-
-    /// <summary>One line of the table. A cell that is left out stays empty.</summary>
-    private readonly struct Row(
+    private static string[] Row(
         string name,
         string calls = "",
         string average = "",
         string max = "",
         string share = "",
         string bytes = "")
-    {
-        public string Name { get; } = name;
+        => [name, calls, average, max, share, bytes];
 
-        public void AppendTo(StringBuilder table, int nameWidth)
-            => table
-                .Append(Name.PadRight(nameWidth))
-                .Append(calls.PadLeft(7))
-                .Append(average.PadLeft(14))
-                .Append(max.PadLeft(10))
-                .Append(share.PadLeft(8))
-                .Append(bytes.PadLeft(13));
+    /// <summary>Each column as wide as its widest cell: the names to the left, the numbers to the right.</summary>
+    private static void AppendRows(StringBuilder table, List<string[]> rows)
+    {
+        var widths = rows[0].Select((_, column) => rows.Max(row => row[column].Length) + Gap).ToArray();
+
+        foreach (var row in rows)
+        {
+            table.Append('\n').Append(row[0].PadRight(widths[0]));
+
+            for (var column = 1; column < row.Length; column++)
+                table.Append(row[column].PadLeft(widths[column]));
+        }
     }
+
+    private static string FormatMilliseconds(double milliseconds) => milliseconds.ToString("F4", Invariant);
+
+    private static string FormatCount(long value) => value.ToString("N0", Invariant);
 }

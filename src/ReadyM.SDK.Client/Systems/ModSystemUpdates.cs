@@ -39,7 +39,12 @@ internal sealed class ModSystemUpdates : BaseSystem
     protected internal override void OnUpdateGroup()
     {
         if (!ModSystems.Running)
+        {
+            // Friflo goes on timing the other systems, and a table after the gap would share their time out over the
+            // frames counted before it
+            _monitor?.StopMeasuring();
             return;
+        }
 
         _updating ??= ServiceRegistry.Resolve(_services);
 
@@ -60,7 +65,7 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         if (_monitor.Enabled)
         {
-            _monitor.UpdateMeasured(_updating, in moment, SystemRoot);
+            _monitor.UpdateMeasured(_updating, in moment, this);
             return;
         }
 

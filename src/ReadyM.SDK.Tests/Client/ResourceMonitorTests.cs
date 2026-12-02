@@ -1,10 +1,10 @@
 using System.Diagnostics;
-using System.Globalization;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
 using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Client.Systems;
+using ReadyM.SDK.Entities;
 using ReadyM.SDK.Services;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using ReadyM.SDK.Tests.ExternalMod;
@@ -16,8 +16,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// with it as without.
 /// </summary>
 /// <remarks>
-/// On a clock and an allocation count the test moves, so the numbers in a table are exact. Friflo times its systems
-/// on the real clock, so a test with systems in it checks their order and their counts, and of their times a bound.
+/// On a clock, an allocation count and system times the test moves, so the numbers in a table are exact. How many
+/// times a system ran is Friflo's own count.
 /// </remarks>
 public class ResourceMonitorTests : ClientSdkTest
 {
@@ -26,30 +26,36 @@ public class ResourceMonitorTests : ClientSdkTest
     /// <summary>50 frames a second.</summary>
     private const long TicksPerFrame = 200;
 
-    private readonly Readings _readings = new();
-    private readonly Tables _tables = new();
+    private readonly FakeProbe _probe = new();
+    private readonly FakeLogger _logger = new();
     private readonly SystemRoot _systems = new();
+    private World _world;
     private int _frame;
 
-    private ResourceMonitor CreateMonitor() => new(_tables, _readings) { Enabled = true };
+    private ResourceMonitor CreateMonitor() => new(_logger, _probe) { Enabled = true };
 
-    private ResourceMonitor CreateMonitor(TimeSpan interval)
-        => new(_tables, _readings) { Enabled = true, Interval = interval };
+    private ResourceMonitor CreateMonitor(TimeSpan interval) => new(_logger, _probe) { Enabled = true, Interval = interval };
 
     /// <summary>One frame of a loop that starts each on time, whatever the one before it cost.</summary>
     private void RunFrame(ResourceMonitor monitor, IReadOnlyList<IUpdatingService> services)
     {
-        _readings.Now = _frame++ * TicksPerFrame;
+        _probe.Now = _frame++ * TicksPerFrame;
         monitor.UpdateMeasured(services, new UpdateTime(0.02f, _frame * 0.02f), _systems);
+    }
+
+    private void UpdateSystems(int frames)
+    {
+        for (var frame = 0; frame < frames; frame++)
+            _systems.Update(new UpdateTick(0.02f, 0f));
     }
 
     /// <summary>The client's own loop over the services this assembly declared, reading the test's clock.</summary>
     private SystemRoot CreateLoop()
     {
-        Container.RegisterSingleton<ILogger>(_tables, replace: true);
-        Container.RegisterSingleton<ResourceProbe>(_readings, replace: true);
+        Container.RegisterSingleton<ILogger>(_logger, replace: true);
+        Container.RegisterSingleton<ResourceProbe>(_probe, replace: true);
 
-        Entities.Create<World>();
+        _world = Entities.Create<World>();
         ModSystems.Refresh(Entities);
 
         var root = new SystemRoot(Store);
@@ -66,15 +72,15 @@ public class ResourceMonitorTests : ClientSdkTest
     [Fact]
     public void A_table_lists_each_service_under_its_mod_with_the_most_expensive_first()
     {
-        var slow = new Slow(_readings);
+        var slow = new Slow(_probe);
         IUpdatingService[] services =
         [
-            new Quick(_readings),
+            new Quick(_probe),
             slow,
             new Shopkeeping(() =>
             {
-                _readings.Now += 2;
-                _readings.Allocated += 64;
+                _probe.Now += 2;
+                _probe.Allocated += 64;
             }),
         ];
         var monitor = CreateMonitor();
@@ -89,36 +95,36 @@ public class ResourceMonitorTests : ClientSdkTest
 
         var expected = """
             Resource monitor: 5.00 s, 251 frames, average frame delta 20.00 ms
-            mod services                           calls  avg ms/frame    max ms   share  alloc bytes
-            ReadyM.SDK.Tests                                    0.4187             67.7%        4,096
-              Slow                                   251        0.3187    5.0000   51.5%        4,096
-              Quick                                  251        0.1000    0.1000   16.2%            0
-            ReadyM.SDK.Tests.ExternalMod                        0.2000             32.3%       16,064
-              Shopkeeping                            251        0.2000    0.2000   32.3%       16,064
-            all mod services                                    0.6187            100.0%       20,160
-            systems, top 0 of 0                    calls  avg ms/frame                    alloc bytes
-            whole update, mod services included                 0.0000                              0
+            mod services                           calls  avg ms/frame  max ms   share  alloc bytes
+            ReadyM.SDK.Tests                                    0.4187           67.7%        4,096
+              Slow                                   251        0.3187  5.0000   51.5%        4,096
+              Quick                                  251        0.1000  0.1000   16.2%            0
+            ReadyM.SDK.Tests.ExternalMod                        0.2000           32.3%       16,064
+              Shopkeeping                            251        0.2000  0.2000   32.3%       16,064
+            all mod services                                    0.6187          100.0%       20,160
+            systems, top 0 of 0                    calls  avg ms/frame                  alloc bytes
+            whole update, mod services included                 0.0000                            0
             """;
 
-        Assert.Equal(expected.ReplaceLineEndings("\n"), Assert.Single(_tables.Logged));
+        Assert.Equal(expected.ReplaceLineEndings("\n"), Assert.Single(_logger.Logged));
     }
 
     [Fact]
     public void Nothing_is_logged_before_the_interval_is_over()
     {
-        IUpdatingService[] services = [new Quick(_readings)];
+        IUpdatingService[] services = [new Quick(_probe)];
         var monitor = CreateMonitor();
 
         for (var frame = 0; frame < 250; frame++)
             RunFrame(monitor, services);
 
-        Assert.Empty(_tables.Logged);
+        Assert.Empty(_logger.Logged);
     }
 
     [Fact]
     public void The_next_table_counts_from_the_one_before_it()
     {
-        var slow = new Slow(_readings);
+        var slow = new Slow(_probe);
         IUpdatingService[] services = [slow];
         var monitor = CreateMonitor();
 
@@ -130,21 +136,37 @@ public class ResourceMonitorTests : ClientSdkTest
             RunFrame(monitor, services);
         }
 
-        Assert.Equal(2, _tables.Logged.Count);
-        Assert.StartsWith("Resource monitor: 5.00 s, 250 frames, average frame delta 20.00 ms\n", _tables.Logged[1]);
-        Assert.Equal("Slow 250 0.3000 0.3000 100.0% 0", string.Join(' ', SplitCells(_tables.Logged[1], "  Slow")));
+        Assert.Equal(2, _logger.Logged.Count);
+        Assert.StartsWith("Resource monitor: 5.00 s, 250 frames, average frame delta 20.00 ms\n", _logger.Logged[1]);
+        Assert.Equal("Slow 250 0.3000 0.3000 100.0% 0", string.Join(' ', SplitCells(_logger.Logged[1], "  Slow")));
     }
 
     [Fact]
     public void The_interval_can_be_set()
     {
-        IUpdatingService[] services = [new Quick(_readings)];
+        IUpdatingService[] services = [new Quick(_probe)];
         var monitor = CreateMonitor(TimeSpan.FromSeconds(1));
 
         for (var frame = 0; frame <= 50; frame++)
             RunFrame(monitor, services);
 
-        Assert.StartsWith("Resource monitor: 1.00 s, 51 frames", Assert.Single(_tables.Logged));
+        Assert.StartsWith("Resource monitor: 1.00 s, 51 frames", Assert.Single(_logger.Logged));
+    }
+
+    /// <summary>Its update returns at once, so the table counts no call of it.</summary>
+    [Fact]
+    public void A_service_switched_off_is_neither_updated_nor_counted()
+    {
+        var off = new Quick(_probe);
+        off.Switch.Set(false);
+        IUpdatingService[] services = [new Slow(_probe), off];
+        var monitor = CreateMonitor();
+
+        for (var frame = 0; frame <= 250; frame++)
+            RunFrame(monitor, services);
+
+        Assert.Equal(0, off.Updates);
+        Assert.Equal("Quick 0 0.0000 0.0000 0.0% 0", string.Join(' ', SplitCells(Assert.Single(_logger.Logged), "  Quick")));
     }
 
     // -- the systems -------------------------------------------------------------------------------
@@ -158,31 +180,73 @@ public class ResourceMonitorTests : ClientSdkTest
     {
         var nested = new SystemGroup("Nested");
 
-        _systems.Add(new Typed<int>(1));
-        _systems.Add(new Busy(5));
+        _systems.Add(new Typed<int>(_probe, 1));
+        _systems.Add(new Busy(_probe, 5));
         _systems.Add(nested);
         _systems.Add(new Monitoring(CreateMonitor()));
 
         for (var system = 0; system < 12; system++)
             nested.Add(new Idle());
 
-        for (var frame = 0; frame < 3; frame++)
-            _systems.Update(new UpdateTick(0.02f, 0f));
+        UpdateSystems(3);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(1);
 
-        _readings.Now += 5 * TicksPerSecond;
-        _systems.Update(new UpdateTick(0.02f, 0f));
-
-        var lines = Assert.Single(_tables.Logged).Split('\n');
+        var lines = Assert.Single(_logger.Logged).Split('\n');
         var header = Array.FindIndex(lines, line => line.StartsWith("systems, top 10 of 15 "));
 
         Assert.NotEqual(-1, header);
-        Assert.Equal("Busy 3", string.Join(' ', SplitCells(lines[header + 1])[..2]));
 
-        // Three updates of at least 5 ms each, over the four frames the monitor saw
-        Assert.InRange(double.Parse(SplitCells(lines[header + 1])[2], CultureInfo.InvariantCulture), 3.75, 1000);
-        Assert.Equal("Typed<Int32> 3", string.Join(' ', SplitCells(lines[header + 2])[..2]));
+        // Three updates of 5 ms each, over the four frames the monitor saw
+        Assert.Equal("Busy 3 3.7500 0", string.Join(' ', SplitCells(lines[header + 1])));
+        Assert.Equal("Typed<Int32> 3 0.7500 0", string.Join(' ', SplitCells(lines[header + 2])));
         Assert.StartsWith("whole update, mod services included ", lines[header + 11]);
         Assert.Equal(header + 12, lines.Length);
+    }
+
+    [Fact]
+    public void The_next_table_counts_the_systems_from_the_one_before_it()
+    {
+        _systems.Add(new Busy(_probe, 5));
+        _systems.Add(new Monitoring(CreateMonitor()));
+
+        UpdateSystems(3);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(5);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(1);
+
+        Assert.Equal(2, _logger.Logged.Count);
+        Assert.StartsWith("Resource monitor: 5.00 s, 5 frames,", _logger.Logged[1]);
+        Assert.Equal("Busy 5 5.0000 0", string.Join(' ', SplitCells(_logger.Logged[1], "Busy")));
+    }
+
+    /// <summary>
+    /// The table is made and written inside the system that calls the monitor, and Friflo counts that under it and
+    /// every group over it, in the frame the next table starts with.
+    /// </summary>
+    [Fact]
+    public void The_next_table_leaves_out_what_writing_the_one_before_it_cost()
+    {
+        var monitoring = new Monitoring(CreateMonitor());
+        _systems.Add(monitoring);
+        _logger.Logging = () =>
+        {
+            _probe.Now += 1000;
+            _probe.Allocated += 4096;
+            _probe.Spend(monitoring, 1000, 4096);
+            _probe.Spend(_systems, 1000, 4096);
+        };
+
+        UpdateSystems(3);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(5);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(1);
+
+        Assert.Equal(2, _logger.Logged.Count);
+        Assert.Equal("Monitoring 5 0.0000 0", string.Join(' ', SplitCells(_logger.Logged[1], "Monitoring")));
+        Assert.Equal("0.0000 0", string.Join(' ', SplitCells(_logger.Logged[1], "whole update, mod services included")[5..]));
     }
 
     /// <summary>A class nested in a generic one is generic too, and its own name carries no arity to cut off.</summary>
@@ -192,14 +256,12 @@ public class ResourceMonitorTests : ClientSdkTest
         _systems.Add(new Holding<int>.Held());
         _systems.Add(new Monitoring(CreateMonitor()));
 
-        for (var frame = 0; frame < 3; frame++)
-            _systems.Update(new UpdateTick(0.02f, 0f));
+        UpdateSystems(3);
+        _probe.Now += 5 * TicksPerSecond;
+        UpdateSystems(1);
 
-        _readings.Now += 5 * TicksPerSecond;
-        _systems.Update(new UpdateTick(0.02f, 0f));
-
-        Assert.Empty(_tables.Errors);
-        Assert.Equal("Held<Int32> 3", string.Join(' ', SplitCells(Assert.Single(_tables.Logged), "Held<Int32>")[..2]));
+        Assert.Empty(_logger.Errors);
+        Assert.Equal("Held<Int32> 3", string.Join(' ', SplitCells(Assert.Single(_logger.Logged), "Held<Int32>")[..2]));
     }
 
     [Fact]
@@ -286,8 +348,8 @@ public class ResourceMonitorTests : ClientSdkTest
         root.Update(new UpdateTick(0.25f, 10.25f));
 
         Assert.Equal(2, Container.Resolve<Counting>().Ticks);
-        Assert.Equal(0, _readings.Taken);
-        Assert.Empty(_tables.Logged);
+        Assert.Equal(0, _probe.ReadCount);
+        Assert.Empty(_logger.Logged);
     }
 
     [Fact]
@@ -298,7 +360,7 @@ public class ResourceMonitorTests : ClientSdkTest
 
         root.Update(new UpdateTick(0.5f, 10f));
         root.Update(new UpdateTick(0.25f, 10.25f));
-        _readings.Now += 5 * TicksPerSecond;
+        _probe.Now += 5 * TicksPerSecond;
         root.Update(new UpdateTick(0.25f, 10.5f));
 
         var recording = Container.Resolve<Recording>();
@@ -308,19 +370,48 @@ public class ResourceMonitorTests : ClientSdkTest
         Assert.Equal(10.5f, recording.Last.Elapsed);
         Assert.Equal(2ul, recording.Last.Ticks);
 
-        var table = Assert.Single(_tables.Logged);
+        var table = Assert.Single(_logger.Logged);
 
         Assert.StartsWith("Resource monitor: 5.00 s, 3 frames, average frame delta 333.33 ms\n", table);
         Assert.Equal("Counting 3", string.Join(' ', SplitCells(table, "  Counting")[..2]));
         Assert.Equal("Mod systems 1", string.Join(' ', SplitCells(table, "Mod systems")[..3]));
     }
 
+    /// <summary>
+    /// Outside a world Friflo goes on timing the other systems while no service is updated: a table after it would
+    /// share that time out over the frames before it.
+    /// </summary>
+    [Fact]
+    public void A_loop_starts_measuring_anew_after_mod_systems_stopped()
+    {
+        var root = CreateLoop();
+        var monitor = Container.Resolve<ResourceMonitor>();
+        monitor.Enabled = true;
+
+        root.Update(new UpdateTick(0.02f, 1f));
+        root.Update(new UpdateTick(0.02f, 1.02f));
+        Store.GetEntityByRawEntity(EntityHandle.Of(_world).RawEntity).DeleteEntity();
+        ModSystems.Refresh(Entities);
+        _probe.Now += 60 * TicksPerSecond;
+        root.Update(new UpdateTick(0.02f, 61f));
+
+        Assert.False(root.MonitorPerf);
+
+        Entities.Create<World>();
+        ModSystems.Refresh(Entities);
+        root.Update(new UpdateTick(0.02f, 61.02f));
+        _probe.Now += 5 * TicksPerSecond;
+        root.Update(new UpdateTick(0.02f, 66f));
+
+        Assert.StartsWith("Resource monitor: 5.00 s, 2 frames,", Assert.Single(_logger.Logged));
+    }
+
     /// <summary>The services before it have run, the ones after it have not, and the caller gets the exception itself.</summary>
     [Fact]
     public void A_service_that_throws_ends_the_frame_as_it_does_without_the_monitor()
     {
-        var before = new Quick(_readings);
-        var after = new Quick(_readings);
+        var before = new Quick(_probe);
+        var after = new Quick(_probe);
         var failure = new InvalidOperationException("broken");
         IUpdatingService[] services = [before, new Failing(failure), after];
         var monitor = CreateMonitor();
@@ -339,26 +430,27 @@ public class ResourceMonitorTests : ClientSdkTest
     [Fact]
     public void A_table_that_cannot_be_written_turns_the_monitor_off()
     {
-        var quick = new Quick(_readings);
+        var quick = new Quick(_probe);
         IUpdatingService[] services = [quick];
         var monitor = CreateMonitor();
-        _tables.Failure = new InvalidOperationException("no room for a table");
+        _logger.Failure = new InvalidOperationException("no room for a table");
 
         for (var frame = 0; frame <= 250; frame++)
             RunFrame(monitor, services);
 
         Assert.False(monitor.Enabled);
         Assert.Equal(251, quick.Updates);
-        Assert.Same(_tables.Failure, Assert.Single(_tables.Errors));
-        Assert.Empty(_tables.Logged);
+        Assert.Same(_logger.Failure, Assert.Single(_logger.Errors));
+        Assert.Empty(_logger.Logged);
         Assert.False(_systems.MonitorPerf);
     }
 
+    /// <summary>On the game's own readings and the list the client's loop hands over.</summary>
     [Fact]
     public void Measuring_a_frame_allocates_nothing()
     {
-        IUpdatingService[] services = [new Quick(_readings), new Slow(_readings)];
-        var monitor = CreateMonitor();
+        List<IUpdatingService> services = [new Quick(_probe), new Slow(_probe)];
+        var monitor = new ResourceMonitor(_logger, new ResourceProbe()) { Enabled = true };
         var moment = new UpdateTime(0.02f, 1f);
 
         for (var frame = 0; frame < 100; frame++)
@@ -370,21 +462,26 @@ public class ResourceMonitorTests : ClientSdkTest
             monitor.UpdateMeasured(services, in moment, _systems);
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        Assert.Empty(_tables.Logged);
+        Assert.Empty(_logger.Logged);
     }
 
     [Fact]
-    public void The_readings_of_a_game_are_the_stopwatch_and_what_the_thread_allocated()
+    public void The_readings_of_a_game_are_the_stopwatch_what_the_thread_allocated_and_what_friflo_counted()
     {
         var probe = new ResourceProbe();
+        var system = new Idle();
+        _systems.Add(system);
+        _systems.SetMonitorPerf(true);
 
         var allocated = probe.GetAllocatedBytes();
         var timestamp = probe.GetTimestamp();
         var bytes = new byte[100_000];
+        UpdateSystems(2);
 
         Assert.True(probe.GetAllocatedBytes() - allocated >= bytes.Length);
         Assert.True(probe.GetTimestamp() >= timestamp);
         Assert.Equal(Stopwatch.Frequency, probe.TimestampFrequency);
+        Assert.Equal(2, probe.ReadSystem(system).Calls);
     }
 
     /// <summary>The cells of the table's row that starts with <paramref name="start"/>.</summary>
@@ -393,30 +490,42 @@ public class ResourceMonitorTests : ClientSdkTest
 
     private static string[] SplitCells(string row) => row.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>A clock and an allocation count that only move when a test moves them.</summary>
-    private sealed class Readings : ResourceProbe
+    /// <summary>A clock, an allocation count and system times that only move when a test moves them.</summary>
+    private sealed class FakeProbe : ResourceProbe
     {
+        private readonly Dictionary<BaseSystem, SystemReading> _systems = [];
+
         public long Now;
         public long Allocated;
-        public int Taken;
+        public int ReadCount;
 
         public override long TimestampFrequency => TicksPerSecond;
 
         public override long GetTimestamp()
         {
-            Taken++;
+            ReadCount++;
             return Now;
         }
 
         public override long GetAllocatedBytes()
         {
-            Taken++;
+            ReadCount++;
             return Allocated;
+        }
+
+        /// <summary>What the test said each system spent, and Friflo's count of its updates.</summary>
+        public override SystemReading ReadSystem(BaseSystem system)
+            => _systems.GetValueOrDefault(system) with { Calls = system.Perf.UpdateCount };
+
+        public void Spend(BaseSystem system, long ticks, long bytes = 0)
+        {
+            var spent = _systems.GetValueOrDefault(system);
+            _systems[system] = spent with { Ticks = spent.Ticks + ticks, Bytes = spent.Bytes + bytes };
         }
     }
 
     /// <summary>A service whose update costs what the test says, a tenth of a millisecond a tick.</summary>
-    private abstract class Costing(Readings readings) : IUpdatingService
+    private abstract class Costing(FakeProbe probe) : IUpdatingService
     {
         public long Ticks = 1;
         public long Bytes;
@@ -431,14 +540,14 @@ public class ResourceMonitorTests : ClientSdkTest
         public void Update(in UpdateTime time)
         {
             Updates++;
-            readings.Now += Ticks;
-            readings.Allocated += Bytes;
+            probe.Now += Ticks;
+            probe.Allocated += Bytes;
         }
     }
 
-    private sealed class Quick(Readings readings) : Costing(readings);
+    private sealed class Quick(FakeProbe probe) : Costing(probe);
 
-    private sealed class Slow(Readings readings) : Costing(readings);
+    private sealed class Slow(FakeProbe probe) : Costing(probe);
 
     private sealed class Failing(Exception failure) : IUpdatingService
     {
@@ -456,25 +565,18 @@ public class ResourceMonitorTests : ClientSdkTest
     {
         private readonly IUpdatingService[] _services = [];
 
-        protected override void OnUpdateGroup()
-            => monitor.UpdateMeasured(_services, new UpdateTime(Tick.deltaTime, Tick.time), SystemRoot);
+        protected override void OnUpdateGroup() => monitor.UpdateMeasured(_services, new UpdateTime(Tick.deltaTime, Tick.time), this);
     }
 
     private sealed class Idle : BaseSystem;
 
-    private class Busy(int milliseconds) : BaseSystem
+    /// <summary>A system that spends what the test says on each update, in milliseconds.</summary>
+    private class Busy(FakeProbe probe, int milliseconds) : BaseSystem
     {
-        protected override void OnUpdateGroup()
-        {
-            var until = Stopwatch.GetTimestamp() + milliseconds * Stopwatch.Frequency / 1000;
-
-            while (Stopwatch.GetTimestamp() < until)
-            {
-            }
-        }
+        protected override void OnUpdateGroup() => probe.Spend(this, milliseconds * TicksPerSecond / 1000);
     }
 
-    private sealed class Typed<T>(int milliseconds) : Busy(milliseconds);
+    private sealed class Typed<T>(FakeProbe probe, int milliseconds) : Busy(probe, milliseconds);
 
     private static class Holding<T>
     {
@@ -482,7 +584,7 @@ public class ResourceMonitorTests : ClientSdkTest
     }
 
     /// <summary>The log the monitor writes to: its tables, and what it reports as gone wrong.</summary>
-    private sealed class Tables : ILogger
+    private sealed class FakeLogger : ILogger
     {
         public List<string> Logged { get; } = [];
 
@@ -490,6 +592,9 @@ public class ResourceMonitorTests : ClientSdkTest
 
         /// <summary>Set to have the writing of a table fail with it.</summary>
         public Exception? Failure { get; set; }
+
+        /// <summary>Runs as a table is written, as its cost would.</summary>
+        public Action? Logging { get; set; }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -511,6 +616,7 @@ public class ResourceMonitorTests : ClientSdkTest
             if (Failure is not null)
                 throw Failure;
 
+            Logging?.Invoke();
             Logged.Add(formatter(state, exception));
         }
     }

@@ -1,11 +1,14 @@
 using System.Diagnostics;
+using Friflo.Engine.ECS.Systems;
 
 namespace ReadyM.SDK.Services;
 
-/// <summary>The readings <see cref="ResourceMonitor"/> takes before and after an update.</summary>
+/// <summary>What Friflo has counted for one system since it first ran, in the probe's timestamps.</summary>
+internal readonly record struct SystemReading(long Ticks, long Bytes, int Calls);
+
+/// <summary>The readings <see cref="ResourceMonitor"/> takes, replaced in tests.</summary>
 internal class ResourceProbe
 {
-    /// <summary>How many timestamps make a second.</summary>
     public virtual long TimestampFrequency => Stopwatch.Frequency;
 
     public virtual long GetTimestamp() => Stopwatch.GetTimestamp();
@@ -17,4 +20,8 @@ internal class ResourceProbe
 #else
         0;
 #endif
+
+    /// <summary>Friflo times a system on the stopwatch, the clock <see cref="GetTimestamp"/> reads.</summary>
+    public virtual SystemReading ReadSystem(BaseSystem system)
+        => new(system.Perf.SumTicks, system.Perf.SumMemory, system.Perf.UpdateCount);
 }
