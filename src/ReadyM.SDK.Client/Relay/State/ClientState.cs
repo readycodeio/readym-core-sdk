@@ -19,12 +19,22 @@ internal class ClientState : IDisposable
     private class ReconcileSystem(ClientState owner) : BaseSystem
     {
         protected internal override void OnUpdateGroup()
-            => owner.ReconcileAreaPlayers(OtherPlayerInsideAreaReason.OtherJoined);
+        {
+            owner.ReconcileAreaPlayers(OtherPlayerInsideAreaReason.OtherJoined);
+            owner.CapturePendingActiveCells();
+        }
+    }
+
+    public struct DimensionEntry
+    {
+        public DimensionId Dimension { get; internal set; }
+        public Entity DimensionEntity { get; internal set; }
+        public NetworkId DimensionNetworkId { get; internal set; }
     }
 
     public struct AreaEntry
     {
-        public AreaId AreaId { get; internal set; }
+        public FullAreaId AreaId { get; internal set; }
         public Entity AreaEntity { get; internal set; }
         public NetworkId AreaNetworkId { get; internal set; }
 
@@ -46,7 +56,7 @@ internal class ClientState : IDisposable
         public PlayerId PlayerId { get; internal set; }
         public Entity PlayerEntity { get; internal set; }
         public NetworkId PlayerNetworkId { get; internal set; }
-        public AreaId? CurrentAreaId { get; internal set; }
+        public FullAreaId? CurrentAreaId { get; internal set; }
     }
 
     private readonly Store _world;
@@ -60,7 +70,12 @@ internal class ClientState : IDisposable
     // NOTE: For performance. The same as _pendingPlayerEntries[_localPlayerId]
     private PlayerEntry? _localPlayerEntry;
 
+    private DimensionEntry? _currentDimensionEntry;
+
     private AreaEntry? _currentAreaEntry;
+
+    // Game thread only: captured once per frame.
+    private CellId[]? _pendingActiveCells;
 
     private readonly List<CellEntry> _currentCellEntries = new();
 
@@ -71,6 +86,10 @@ internal class ClientState : IDisposable
     // its changed flag together.
     private readonly HashSet<PlayerId> _netAreaPlayers = [];
     private bool _netAreaPlayersChanged;
+
+    // The active cells the server last confirmed, null outside an area. Written on the net thread, read on the ECS
+    // thread, both under the lock.
+    private CellId[]? _netActiveCells;
 
     private readonly ReconcileSystem _system;
 
@@ -98,13 +117,23 @@ internal class ClientState : IDisposable
     public Api.Helpers.ReadOnlyList<PlayerId> OtherAreaPlayers => (_currentAreaEntry?.AreaPlayers.Where(p => p != LocalPlayerId).ToList()).NullableWrapReadOnly();
 
     public bool JoinedArea
-        => _currentAreaEntry is { } value && value.AreaId != AreaId.Invalid;
+        => _currentAreaEntry is { } value && value.AreaId.Area != AreaId.Invalid;
 
-    public AreaId? CurrentAreaId
+    public FullAreaId? CurrentAreaId
         => _currentAreaEntry?.AreaId;
+
+    public DimensionId? CurrentDimension
+        => _currentDimensionEntry?.Dimension;
+
+    public Entity? CurrentDimensionEntity
+        => _currentDimensionEntry?.DimensionEntity;
 
     public Api.Helpers.ReadOnlyList<CellId> ActiveCells
         => _currentCellEntries.Select(entry => entry.CellId).ToList().WrapReadOnly();
+
+    /// <summary>The active cells the local player is changing to and that are not applied yet, or null when none are.</summary>
+    public Api.Helpers.ReadOnlyList<CellId>? PendingActiveCells
+        => _pendingActiveCells?.ToList().WrapReadOnly();
 
     public Api.Helpers.ReadOnlyList<CellEntry> ActiveCellEntries
         => _currentCellEntries.WrapReadOnly();
@@ -129,8 +158,14 @@ internal class ClientState : IDisposable
     public event Action<PlayerId, Entity, OtherPlayerCreatedReason>? OnOtherPlayerCreated;
     public event Action<PlayerId, Entity, OtherPlayerDeletedReason>? OnOtherPlayerDeleted;
 
-    public event Action<AreaId, Entity>? OnJoinedArea;
-    public event Action<AreaId, Entity>? OnLeftArea;
+    public event Action<FullAreaId, Entity>? OnJoinedArea;
+    public event Action<FullAreaId, Entity>? OnLeftArea;
+
+    /// <summary>Fired once the joined dimension's scope entity has arrived: the dimension and that entity.</summary>
+    public event Action<DimensionId, Entity>? OnJoinedDimension;
+
+    /// <summary>Fired before the dimension's scope entity and what it holds are deleted.</summary>
+    public event Action<DimensionId, Entity>? OnLeftDimension;
     /// <summary>
     /// Fired when a cell is activated for a player.
     /// FullCellId along with the Entity represents the cell, boolean indicates if the local player is the master of that cell.
@@ -141,8 +176,8 @@ internal class ClientState : IDisposable
     /// FullCellId along with the Entity represents the cell, boolean indicates if the local player was the master of that cell.
     /// </summary>
     public event Action<FullCellId, Entity, bool>? OnDeactivatedCell;
-    public event Action<PlayerId, AreaId, OtherPlayerInsideAreaReason>? OnOtherPlayerInsideArea;
-    public event Action<PlayerId, AreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
+    public event Action<PlayerId, FullAreaId, OtherPlayerInsideAreaReason>? OnOtherPlayerInsideArea;
+    public event Action<PlayerId, FullAreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
 
     public ArchetypeId AreaArchetype { get; }
     public ArchetypeId PlayerArchetype { get; }
@@ -171,6 +206,7 @@ internal class ClientState : IDisposable
         _relayClient.OnConnected += OnConnectedHandler;
         _relayClient.OnJoinedArea += OnJoinedAreaHandler;
         _relayClient.OnLeftArea += OnLeftAreaHandler;
+        _relayClient.OnActiveCellsSet += OnActiveCellsSetHandler;
         _relayClient.OnOtherPlayerDisconnected += OnOtherPlayerDisconnectedHandler;
         _relayClient.OnOtherPlayerJoinedArea += OnOtherPlayerJoinedAreaHandler;
         _relayClient.OnOtherPlayerLeftArea += OnOtherPlayerLeftAreaHandler;
@@ -181,6 +217,7 @@ internal class ClientState : IDisposable
         _relayClient.OnOtherPlayerLeftArea -= OnOtherPlayerLeftAreaHandler;
         _relayClient.OnOtherPlayerJoinedArea -= OnOtherPlayerJoinedAreaHandler;
         _relayClient.OnOtherPlayerDisconnected -= OnOtherPlayerDisconnectedHandler;
+        _relayClient.OnActiveCellsSet -= OnActiveCellsSetHandler;
         _relayClient.OnLeftArea -= OnLeftAreaHandler;
         _relayClient.OnJoinedArea -= OnJoinedAreaHandler;
         _relayClient.OnConnected -= OnConnectedHandler;
@@ -189,16 +226,48 @@ internal class ClientState : IDisposable
     private void OnConnectedHandler(IRelayClientNetworkThreadContext context, PlayerId playerId, uint nextId)
         => _netEntity.SetNextNetworkedId(nextId);
 
-    private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, AreaId areaId)
+    private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, FullAreaId areaId)
         => ChangeNetAreaPlayers(players =>
         {
+            _netActiveCells = null;
             players.Clear();
             foreach (var player in context.AreaPlayers)
                 players.Add(player);
         });
 
     private void OnLeftAreaHandler(IRelayClientNetworkThreadContext context)
-        => ChangeNetAreaPlayers(players => players.Clear());
+        => ChangeNetAreaPlayers(players =>
+        {
+            _netActiveCells = null;
+            players.Clear();
+        });
+
+    private void OnActiveCellsSetHandler(IRelayClientNetworkThreadContext context)
+    {
+        lock (_lock)
+        {
+            _netActiveCells = [.. context.ActiveCells];
+        }
+    }
+
+    // The requested set, else the confirmed one while a cell scope of it has not arrived.
+    private void CapturePendingActiveCells()
+    {
+        // Read before the confirmed set: RelayClient takes in the server's answer before it clears its request.
+        var requested = _relayClient.RequestedActiveCells;
+        CellId[]? confirmed;
+        lock (_lock)
+        {
+            confirmed = _netActiveCells;
+        }
+
+        if (requested is { } cells)
+            _pendingActiveCells = [.. cells];
+        else if (confirmed != null && (confirmed.Length != _currentCellEntries.Count || !confirmed.All(id => _currentCellEntries.Exists(e => e.CellId == id))))
+            _pendingActiveCells = confirmed;
+        else
+            _pendingActiveCells = null;
+    }
 
     private void OnOtherPlayerJoinedAreaHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
         => ChangeNetAreaPlayers(players => players.Add(playerId));
@@ -232,6 +301,25 @@ internal class ClientState : IDisposable
         {
             _logger.LogError("Scope {Scope} arrived before the local player's entity", scope.GetComponent<MetadataComponent>().NetId);
         }
+        else if (scope.TryGetComponent<DimensionScopeComponent>(out var dimension))
+        {
+            if (_currentDimensionEntry is { } current)
+            {
+                if (current.DimensionEntity == scope)
+                    return;
+
+                ScopeLeaving(current.DimensionEntity);
+            }
+
+            _currentDimensionEntry = new DimensionEntry
+            {
+                Dimension = dimension.Id,
+                DimensionEntity = scope,
+                DimensionNetworkId = scope.GetComponent<MetadataComponent>().NetId,
+            };
+            _logger.LogInformation("ECS JOINED {Dimension}", dimension.Id);
+            OnJoinedDimension?.Invoke(dimension.Id, scope);
+        }
         else if (scope.TryGetComponent<AreaScopeComponent>(out var area))
         {
             if (_currentAreaEntry is { } current)
@@ -244,19 +332,19 @@ internal class ClientState : IDisposable
 
             _currentAreaEntry = new AreaEntry
             {
-                AreaId = area.AreaId,
+                AreaId = area.FullAreaId,
                 AreaEntity = scope,
                 AreaNetworkId = scope.GetComponent<MetadataComponent>().NetId,
                 AreaPlayers = [local.PlayerId],
             };
-            SetAreaOf(local.PlayerId, area.AreaId);
-            _logger.LogInformation("ECS JOINING {AreaId} by player {PlayerId}", area.AreaId, local.PlayerId);
-            OnJoinedArea?.Invoke(area.AreaId, scope);
+            SetAreaOf(local.PlayerId, area.FullAreaId);
+            _logger.LogInformation("ECS JOINING {AreaId} by player {PlayerId}", area.FullAreaId, local.PlayerId);
+            OnJoinedArea?.Invoke(area.FullAreaId, scope);
             ReconcileAreaPlayers(OtherPlayerInsideAreaReason.NotifyAfterSelfJoined, force: true);
         }
         else if (scope.TryGetComponent<CellScopeComponent>(out var cell))
         {
-            if (_currentAreaEntry?.AreaId != cell.FullCellId.AreaId || _currentCellEntries.Exists(e => e.CellEntity == scope))
+            if (_currentAreaEntry?.AreaId != cell.FullCellId.Area || _currentCellEntries.Exists(e => e.CellEntity == scope))
                 return;
 
             _currentCellEntries.Add(new CellEntry
@@ -332,6 +420,12 @@ internal class ClientState : IDisposable
         {
             LeaveArea(area, OtherPlayerOutsideAreaReason.NotifyBeforeSelfLeft);
         }
+        else if (_currentDimensionEntry is { } dimension && dimension.DimensionEntity == scope)
+        {
+            _logger.LogInformation("ECS LEFT {Dimension}", dimension.Dimension);
+            OnLeftDimension?.Invoke(dimension.Dimension, scope);
+            _currentDimensionEntry = null;
+        }
         else if (_currentCellEntries.FindIndex(e => e.CellEntity == scope) is var index and >= 0)
         {
             DeactivateCell(index);
@@ -355,8 +449,10 @@ internal class ClientState : IDisposable
         {
             _netAreaPlayers.Clear();
             _netAreaPlayersChanged = false;
+            _netActiveCells = null;
         }
 
+        _pendingActiveCells = null;
         if (_localPlayerEntry is not { } local)
             return;
 
@@ -365,6 +461,12 @@ internal class ClientState : IDisposable
 
         foreach (var other in _allPlayers.Where(p => p != local.PlayerId).ToList())
             OnOtherPlayerDeleted?.Invoke(other, _playerEntries[other].PlayerEntity, OtherPlayerDeletedReason.NotifyBeforeSelfDisconnected);
+
+        if (_currentDimensionEntry is { } dimension)
+        {
+            OnLeftDimension?.Invoke(dimension.Dimension, dimension.DimensionEntity);
+            _currentDimensionEntry = null;
+        }
 
         OnDisconnected?.Invoke(local.PlayerId, local.PlayerEntity, reason);
         _allPlayers.Clear();
@@ -398,7 +500,7 @@ internal class ClientState : IDisposable
         OnDeactivatedCell?.Invoke(new FullCellId(_currentAreaEntry!.Value.AreaId, cell.CellId), cell.CellEntity, wasMaster);
     }
 
-    private void SetAreaOf(PlayerId playerId, AreaId? areaId)
+    private void SetAreaOf(PlayerId playerId, FullAreaId? areaId)
     {
         if (!_playerEntries.TryGetValue(playerId, out var entry))
             return;
