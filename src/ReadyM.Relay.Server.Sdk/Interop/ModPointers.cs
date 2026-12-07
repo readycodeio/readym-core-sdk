@@ -20,4 +20,7 @@ public struct ModPointers
 
     /// <summary><c>SeedScopeDelegate</c> over the indexes of <see cref="Seeders"/>; zero when there are none.</summary>
     public IntPtr SeedScope;
+
+    /// <summary><see cref="ReadRuntimeCountersDelegate"/> for the runtime the mods run in. Callable from any thread.</summary>
+    public IntPtr ReadRuntimeCounters;
 }
