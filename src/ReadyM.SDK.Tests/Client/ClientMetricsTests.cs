@@ -263,6 +263,24 @@ public class ClientMetricsTests
     }
 
     [Fact]
+    public void Systems_that_share_a_name_are_one_entry_with_their_costs_added_up()
+    {
+        var group = new SystemGroup("Group");
+        group.Add(new Spinning("Delta", spinMs: 2));
+        _systems.Add(new Spinning("Delta", spinMs: 2));
+        _systems.Add(new Spinning("Alone", spinMs: 3));
+        _systems.Add(group);
+        var heard = new List<ClientMetricsSample>();
+        _metrics.Subscribe(heard.Add);
+
+        Windows(2);
+
+        // Neither Delta outweighs Alone by itself: only added up do they come first
+        Assert.Equal(["Delta", "Alone"], heard[1].Systems.Select(system => system.Name));
+        Assert.InRange(heard[1].Systems[0].MeanMs, 4.0, 40.0);
+    }
+
+    [Fact]
     public void The_breakdown_names_the_costliest_first_from_the_second_window_somebody_hears()
     {
         var group = new SystemGroup("Group");

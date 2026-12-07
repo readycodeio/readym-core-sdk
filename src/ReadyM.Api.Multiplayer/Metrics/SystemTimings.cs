@@ -17,6 +17,9 @@ internal sealed class SystemTimings(SystemRoot root, int named, Func<BaseSystem,
     private readonly Dictionary<BaseSystem, Reading> _baselines = [];
     private readonly List<SystemSample> _window = [];
 
+    /// <summary>Where each name sits in the window, for the systems that share one.</summary>
+    private readonly Dictionary<string, int> _named = [];
+
     /// <summary>Each group's own timing switch as it was before all were on, a parent before its children.</summary>
     private readonly List<(SystemGroup Group, bool Monitored)> _monitoredBefore = [];
     private readonly HashSet<SystemGroup> _monitored = [];
@@ -24,6 +27,8 @@ internal sealed class SystemTimings(SystemRoot root, int named, Func<BaseSystem,
     /// <summary>
     /// The costliest systems since the last take, costliest first, as time per update over
     /// <paramref name="updates"/>. The first take after a stop only reads the totals the next is measured from.
+    /// Systems that share a name are one entry with their costs added up: one generic system made once for each
+    /// component type is one thing to whoever reads the list.
     /// </summary>
     public SystemSample[] Take(int updates)
     {
@@ -32,6 +37,7 @@ internal sealed class SystemTimings(SystemRoot root, int named, Func<BaseSystem,
         root.SetMonitorPerf(true);
 
         _window.Clear();
+        _named.Clear();
         Add(root, updates);
         _window.Sort(static (a, b) => b.MeanMs.CompareTo(a.MeanMs));
 
@@ -87,7 +93,18 @@ internal sealed class SystemTimings(SystemRoot root, int named, Func<BaseSystem,
             if (!known || now.Ticks == last.Ticks)
                 continue;
 
-            _window.Add(new SystemSample(system.Name, (now.Ticks - last.Ticks) * 1000.0 / Stopwatch.Frequency / updates, now.Memory - last.Memory));
+            var name = system.Name;
+            var meanMs = (now.Ticks - last.Ticks) * 1000.0 / Stopwatch.Frequency / updates;
+            var allocated = now.Memory - last.Memory;
+            if (_named.TryGetValue(name, out var index))
+            {
+                var same = _window[index];
+                _window[index] = new SystemSample(name, same.MeanMs + meanMs, same.AllocatedBytes + allocated);
+                continue;
+            }
+
+            _named[name] = _window.Count;
+            _window.Add(new SystemSample(name, meanMs, allocated));
         }
     }
 
