@@ -17,8 +17,8 @@ internal sealed class ClientMetrics : IClientMetrics
 {
     public const int HistoryCapacity = 60;
 
-    /// <summary>Systems and services a sample names. The tail is small change, and a list that long is not read.</summary>
-    public const int NamedSystems = 12;
+    /// <summary>Systems a sample names. The tail is small change, and a list that long is not read.</summary>
+    public const int NamedSystems = 8;
 
     /// <summary>Frames a window keeps for its percentile. Past it a frame still counts toward the mean and the maximum.</summary>
     private const int FrameCapacity = 1024;
@@ -53,6 +53,10 @@ internal sealed class ClientMetrics : IClientMetrics
     private readonly Dictionary<BaseSystem, SystemReading> _systemBaselines = [];
     private readonly List<ClientSystemSample> _breakdown = [];
     private ModSystemUpdates? _serviceHost;
+
+    /// <summary>Each group's own timing switch as it was before a subscriber had them all on, a parent before its children.</summary>
+    private readonly List<(SystemGroup Group, bool Monitored)> _monitoredBefore = [];
+    private readonly HashSet<SystemGroup> _monitored = [];
 
     private readonly ClientMetricsSample[] _history = new ClientMetricsSample[HistoryCapacity];
     private int _historyCount;
@@ -91,8 +95,18 @@ internal sealed class ClientMetrics : IClientMetrics
     private void Unsubscribe(Action<ClientMetricsSample> onSample)
     {
         _subscribers = [.. _subscribers.Where(subscriber => subscriber != onSample)];
-        if (_subscribers.Length == 0 && _serviceHost is { } host)
+        if (_subscribers.Length > 0)
+            return;
+
+        if (_serviceHost is { } host)
             host.Timings.Wanted = false;
+
+        // Timing is the ECS's own switch and was somebody's choice before us. Setting a group sets every group under
+        // it, so a child is put back after its parent, to what the child itself had.
+        foreach (var (group, monitored) in _monitoredBefore)
+            group.SetMonitorPerf(monitored);
+        _monitoredBefore.Clear();
+        _monitored.Clear();
     }
 
     /// <summary>NETWORK THREAD. The connection measured a round trip.</summary>
@@ -135,6 +149,8 @@ internal sealed class ClientMetrics : IClientMetrics
         var window = now - _windowStarted;
         var seconds = (double)window / Stopwatch.Frequency;
 
+        var heard = _subscribers.Length > 0;
+        var systems = heard ? TakeSystems(_frames) : [];
         var sample = new ClientMetricsSample(
             seconds,
             new ClientFrameSample(_frames, _frames / seconds, Ms(_frameSum) / _frames, Ms(Percentile99(_frameTicks, _frames)), Ms(_frameMax)),
@@ -142,7 +158,8 @@ internal sealed class ClientMetrics : IClientMetrics
             TakeRtt(),
             TakeRuntime(),
             _entities(),
-            _subscribers.Length > 0 ? TakeBreakdown(_frames) : []);
+            heard && _serviceHost is { } host ? host.Timings.Take(_frames) : [],
+            systems);
 
         _windowStarted = now;
         _frames = 0;
@@ -206,25 +223,36 @@ internal sealed class ClientMetrics : IClientMetrics
             now.Collections - last.Collections);
     }
 
-    private ClientSystemSample[] TakeBreakdown(int frames)
+    /// <summary>Also finds the system that runs the mods' services, and has it time them from here on.</summary>
+    private ClientSystemSample[] TakeSystems(int frames)
     {
         // Every time, because a group added since would otherwise go untimed. It only sets a flag on each group.
+        RememberMonitoring(_systems);
         _systems.SetMonitorPerf(true);
 
         _breakdown.Clear();
         _serviceHost = null;
         AddSystems(_systems, frames);
         if (_serviceHost is { } host)
-        {
             host.Timings.Wanted = true;
-            host.Timings.TakeInto(_breakdown, frames);
-        }
 
         _breakdown.Sort(static (a, b) => b.MeanMs.CompareTo(a.MeanMs));
         var named = Math.Min(_breakdown.Count, NamedSystems);
         var result = new ClientSystemSample[named];
         _breakdown.CopyTo(0, result, 0, named);
         return result;
+    }
+
+    private void RememberMonitoring(SystemGroup group)
+    {
+        if (_monitored.Add(group))
+            _monitoredBefore.Add((group, group.MonitorPerf));
+
+        foreach (var system in group.ChildSystems)
+        {
+            if (system is SystemGroup child)
+                RememberMonitoring(child);
+        }
     }
 
     private void AddSystems(SystemGroup group, int frames)
@@ -249,7 +277,7 @@ internal sealed class ClientMetrics : IClientMetrics
             if (!known || now.Ticks == last.Ticks)
                 continue;
 
-            _breakdown.Add(new ClientSystemSample(system.Name, ClientSystemKind.System, Ms(now.Ticks - last.Ticks) / frames, now.Memory - last.Memory));
+            _breakdown.Add(new ClientSystemSample(system.Name, Ms(now.Ticks - last.Ticks) / frames, now.Memory - last.Memory));
         }
     }
 

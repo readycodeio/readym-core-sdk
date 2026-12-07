@@ -8,6 +8,7 @@ public sealed class ClientMetricsSample(
     ClientRttSample rtt,
     ClientRuntimeSample runtime,
     int entities,
+    ClientModSample[] mods,
     ClientSystemSample[] systems)
 {
     public double DurationSeconds { get; } = durationSeconds;
@@ -20,8 +21,14 @@ public sealed class ClientMetricsSample(
     public int Entities { get; } = entities;
 
     /// <summary>
-    /// The costliest systems and services of the window, costliest first. Empty while nobody subscribes: the
-    /// breakdown is only worked out for somebody.
+    /// What each mod's services cost during the window, the costliest mod first. Empty while nobody subscribes:
+    /// a service is only timed for somebody.
+    /// </summary>
+    public ClientModSample[] Mods { get; } = mods;
+
+    /// <summary>
+    /// The costliest ECS systems of the window, costliest first. They are the engine's and the SDK's own, which
+    /// a mod does not write. Empty while nobody subscribes.
     /// </summary>
     public ClientSystemSample[] Systems { get; } = systems;
 }
@@ -74,24 +81,39 @@ public readonly struct ClientRuntimeSample(long heapBytes, long allocatedBytes, 
     public int Collections { get; } = collections;
 }
 
-public enum ClientSystemKind
+/// <summary>The services of one mod that updated during the window, and what they cost together.</summary>
+public readonly struct ClientModSample(string name, double meanMs, ClientServiceSample[] services)
 {
-    /// <summary>An ECS system.</summary>
-    System = 0,
+    /// <summary>The mod's assembly.</summary>
+    public string Name { get; } = name;
 
-    /// <summary>A mod's service that declared an update.</summary>
-    Service = 1,
+    /// <summary>Its services' time per frame, added up.</summary>
+    public double MeanMs { get; } = meanMs;
+
+    /// <summary>Costliest first.</summary>
+    public ClientServiceSample[] Services { get; } = services;
 }
 
-/// <summary>What one system or service cost during the window.</summary>
-public readonly struct ClientSystemSample(string name, ClientSystemKind kind, double meanMs, long allocatedBytes)
+/// <summary>What the updates of one [Service] cost during the window.</summary>
+public readonly struct ClientServiceSample(string name, double meanMs, double maxMs)
 {
     public string Name { get; } = name;
-    public ClientSystemKind Kind { get; } = kind;
 
     /// <summary>Its time per frame, averaged over the window's frames.</summary>
     public double MeanMs { get; } = meanMs;
 
-    /// <summary>Bytes it allocated during the window. Not measured for a service.</summary>
+    /// <summary>Its longest single update, which is what a hitch shows up in and a mean hides.</summary>
+    public double MaxMs { get; } = maxMs;
+}
+
+/// <summary>What one ECS system cost during the window.</summary>
+public readonly struct ClientSystemSample(string name, double meanMs, long allocatedBytes)
+{
+    public string Name { get; } = name;
+
+    /// <summary>Its time per frame, averaged over the window's frames.</summary>
+    public double MeanMs { get; } = meanMs;
+
+    /// <summary>Bytes it allocated during the window.</summary>
     public long AllocatedBytes { get; } = allocatedBytes;
 }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Friflo.Engine.ECS.Systems;
 using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -277,8 +278,6 @@ public class ClientMetricsTests
         foreach (var sample in heard.Skip(1))
         {
             Assert.Equal(["Slow", "Quick"], sample.Systems.Select(system => system.Name));
-            Assert.All(sample.Systems, system => Assert.Equal(ClientSystemKind.System, system.Kind));
-
             // Per frame, of the window's four, with a system that spins for at least as long as it says
             Assert.InRange(sample.Systems[0].MeanMs, 4.0, 40.0);
             Assert.InRange(sample.Systems[1].MeanMs, 1.0, 3.9);
@@ -319,39 +318,126 @@ public class ClientMetricsTests
     }
 
     [Fact]
-    public void Service_timings_name_each_service_per_frame_and_start_over_once_taken()
+    public void Timing_is_switched_back_as_each_group_had_it_once_nobody_listens()
+    {
+        var timedBefore = new SystemGroup("TimedBefore");
+        var untimedBefore = new SystemGroup("UntimedBefore");
+        _systems.Add(timedBefore);
+        _systems.Add(untimedBefore);
+        timedBefore.SetMonitorPerf(true);
+        var first = _metrics.Subscribe(_ => { });
+        var second = _metrics.Subscribe(_ => { });
+
+        Windows(1);
+        Assert.True(_systems.MonitorPerf);
+        Assert.True(untimedBefore.MonitorPerf);
+
+        // One still listens, so the timing stays
+        first.Dispose();
+        Assert.True(untimedBefore.MonitorPerf);
+
+        second.Dispose();
+        Assert.False(_systems.MonitorPerf);
+        Assert.False(untimedBefore.MonitorPerf);
+        Assert.True(timedBefore.MonitorPerf);
+    }
+
+    [Fact]
+    public void A_group_added_while_somebody_listens_is_timed_too_and_switched_back_with_the_rest()
+    {
+        var subscription = _metrics.Subscribe(_ => { });
+        Windows(1);
+        var late = new SystemGroup("Late");
+        _systems.Add(late);
+        Assert.False(late.MonitorPerf);
+
+        Windows(1);
+        Assert.True(late.MonitorPerf);
+
+        subscription.Dispose();
+        Assert.False(late.MonitorPerf);
+    }
+
+    [Fact]
+    public void Service_timings_list_each_mod_with_its_services_the_costliest_first()
     {
         var timings = new ServiceTimings();
-        IUpdatingService[] services = [new SpinningService(3), new IdleService()];
-        var breakdown = new List<ClientSystemSample>();
+        IUpdatingService[] services = [new SpinningService(1), new BusyService(2), new IdleService(), new BusyService(5)];
 
         for (var frame = 0; frame < 4; frame++)
             timings.UpdateTimed(services, new UpdateTime(0.25f, frame));
-        timings.TakeInto(breakdown, frames: 4);
+        var mods = timings.Take(frames: 4);
 
-        var spinning = Assert.Single(breakdown, sample => sample.Name == nameof(SpinningService));
-        Assert.Equal(ClientSystemKind.Service, spinning.Kind);
-        Assert.InRange(spinning.MeanMs, 3.0, 30.0);
-        Assert.All(breakdown, sample => Assert.Equal(0, sample.AllocatedBytes));
+        // The other assembly's two services cost seven a frame to this one's one
+        Assert.Equal(["ReadyM.SDK.Tests.ExternalMod", "ReadyM.SDK.Tests"], mods.Select(mod => mod.Name));
+        Assert.Equal([nameof(BusyService), nameof(BusyService)], mods[0].Services.Select(service => service.Name));
+        Assert.InRange(mods[0].Services[0].MeanMs, 5.0, 20.0);
+        Assert.InRange(mods[0].Services[1].MeanMs, 2.0, 4.9);
+        Assert.Equal(mods[0].Services.Sum(service => service.MeanMs), mods[0].MeanMs, 9);
 
-        breakdown.Clear();
-        timings.TakeInto(breakdown, frames: 4);
-        Assert.Empty(breakdown);
+        // A service that ran is listed however little it took: it is there, and that it is cheap is worth seeing
+        Assert.Equal([nameof(SpinningService), nameof(IdleService)], mods[1].Services.Select(service => service.Name));
+        Assert.InRange(mods[1].Services[1].MeanMs, 0.0, 0.1);
+    }
+
+    [Fact]
+    public void Service_timings_keep_the_longest_single_update_apart_from_the_mean()
+    {
+        var timings = new ServiceTimings();
+        var hitching = new HitchingService(hitchOnUpdate: 3, hitchMs: 12);
+        IUpdatingService[] services = [hitching];
+
+        for (var frame = 0; frame < 8; frame++)
+            timings.UpdateTimed(services, new UpdateTime(0.125f, frame));
+        var service = Assert.Single(Assert.Single(timings.Take(frames: 8)).Services);
+
+        // One update of twelve in eight: the mean barely moves, the longest says it
+        Assert.InRange(service.MaxMs, 12.0, 60.0);
+        Assert.InRange(service.MeanMs, 12.0 / 8, 12.0 / 8 + 1.0);
+    }
+
+    [Fact]
+    public void Service_timings_start_over_once_taken()
+    {
+        var timings = new ServiceTimings();
+        IUpdatingService[] services = [new HitchingService(hitchOnUpdate: 1, hitchMs: 8)];
+        timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
+        Assert.InRange(Assert.Single(Assert.Single(timings.Take(frames: 1)).Services).MaxMs, 8.0, 40.0);
+
+        Assert.Empty(timings.Take(frames: 1));
+
+        // The longest is the window's own too, and not the longest ever: the hitch was in the window before
+        timings.UpdateTimed(services, new UpdateTime(0.25f, 1));
+        Assert.InRange(Assert.Single(Assert.Single(timings.Take(frames: 1)).Services).MaxMs, 0.0, 1.0);
+    }
+
+    [Fact]
+    public void A_service_switched_off_is_neither_updated_nor_listed()
+    {
+        var timings = new ServiceTimings();
+        var off = new BusyService(2);
+        off.Switch.Set(false);
+        var on = new BusyService(1);
+
+        timings.UpdateTimed([off, on], new UpdateTime(0.25f, 0));
+        var mod = Assert.Single(timings.Take(frames: 1));
+
+        Assert.Equal(0, off.Updates);
+        Assert.Equal(1, on.Updates);
+        Assert.InRange(Assert.Single(mod.Services).MeanMs, 1.0, 1.9);
     }
 
     [Fact]
     public void Service_timings_nobody_wants_any_more_forget_the_part_window_they_held()
     {
         var timings = new ServiceTimings { Wanted = true };
-        IUpdatingService[] services = [new SpinningService(1)];
-        var breakdown = new List<ClientSystemSample>();
+        IUpdatingService[] services = [new BusyService(1)];
 
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
         timings.Wanted = false;
         timings.Wanted = true;
-        timings.TakeInto(breakdown, frames: 1);
 
-        Assert.Empty(breakdown);
+        Assert.Empty(timings.Take(frames: 1));
     }
 
     [Fact]
@@ -411,17 +497,52 @@ public class ClientMetricsTests
 
         var sample = JsonDocument.Parse(live!).RootElement[0];
         Assert.Equal(
-            ["DurationSeconds", "Frames", "Ecs", "Rtt", "Runtime", "Entities", "Systems"],
+            ["DurationSeconds", "Frames", "Ecs", "Rtt", "Runtime", "Entities", "Mods", "Systems"],
             sample.EnumerateObject().Select(property => property.Name));
         Assert.Equal(["Count", "PerSecond", "MeanMs", "P99Ms", "MaxMs"], Names(sample.GetProperty("Frames")));
         Assert.Equal(["Count", "MeanMs", "P99Ms", "MaxMs", "BusyPercent"], Names(sample.GetProperty("Ecs")));
         Assert.Equal(["Known", "LatestMs", "MeanMs", "P99Ms", "PacketLossPercent"], Names(sample.GetProperty("Rtt")));
         Assert.Equal(["HeapBytes", "AllocatedBytes", "GcPauseMs", "Collections"], Names(sample.GetProperty("Runtime")));
-        Assert.Equal(["Name", "Kind", "MeanMs", "AllocatedBytes"], Names(sample.GetProperty("Systems")[0]));
-        Assert.Equal(0, sample.GetProperty("Systems")[0].GetProperty("Kind").GetInt32());
+        Assert.Equal(["Name", "MeanMs", "AllocatedBytes"], Names(sample.GetProperty("Systems")[0]));
         Assert.Equal(4.0, sample.GetProperty("Frames").GetProperty("PerSecond").GetDouble(), 9);
 
         static IEnumerable<string> Names(JsonElement element) => element.EnumerateObject().Select(property => property.Name);
+    }
+
+    /// <summary>The mods' part of a sample only comes from a running client's loop, so this one is made by hand.</summary>
+    [Fact]
+    public void The_feed_json_carries_the_mods_and_their_services_by_the_names_the_page_reads()
+    {
+        var sample = new ClientMetricsSample(
+            1.0, default, default, default, default, entities: 0,
+            mods: [new ClientModSample("SomeMod", 0.75, [new ClientServiceSample("Shop", 0.5, 4.0), new ClientServiceSample("Guards", 0.25, 0.3)])],
+            systems: []);
+        string? history = null;
+
+        new ClientMetricsFeed(new KeptMetrics(sample)).Open((json, _) => history = json);
+
+        var mod = JsonDocument.Parse(history!).RootElement[0].GetProperty("Mods")[0];
+        Assert.Equal(["Name", "MeanMs", "Services"], mod.EnumerateObject().Select(property => property.Name));
+        Assert.Equal("SomeMod", mod.GetProperty("Name").GetString());
+        Assert.Equal(0.75, mod.GetProperty("MeanMs").GetDouble());
+        var service = mod.GetProperty("Services")[0];
+        Assert.Equal(["Name", "MeanMs", "MaxMs"], service.EnumerateObject().Select(property => property.Name));
+        Assert.Equal("Shop", service.GetProperty("Name").GetString());
+        Assert.Equal(4.0, service.GetProperty("MaxMs").GetDouble());
+    }
+
+    private sealed class KeptMetrics(params ClientMetricsSample[] history) : IClientMetrics
+    {
+        public ClientMetricsSample[] History() => history;
+
+        public IDisposable Subscribe(Action<ClientMetricsSample> onSample) => new Nothing();
+
+        private sealed class Nothing : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private static void Spin(int ms)
@@ -441,7 +562,7 @@ public class ClientMetricsTests
 
     private sealed class SpinningService(int spinMs) : IUpdatingService
     {
-        public ServiceSwitch Switch => null!;
+        public ServiceSwitch Switch { get; } = new();
 
         public void Switched(bool enabled)
         {
@@ -450,9 +571,27 @@ public class ClientMetricsTests
         public void Update(in UpdateTime time) => Spin(spinMs);
     }
 
+    /// <summary>Quick but for one update, which takes <paramref name="hitchMs"/>.</summary>
+    private sealed class HitchingService(int hitchOnUpdate, int hitchMs) : IUpdatingService
+    {
+        private int _updates;
+
+        public ServiceSwitch Switch { get; } = new();
+
+        public void Switched(bool enabled)
+        {
+        }
+
+        public void Update(in UpdateTime time)
+        {
+            if (++_updates == hitchOnUpdate)
+                Spin(hitchMs);
+        }
+    }
+
     private sealed class IdleService : IUpdatingService
     {
-        public ServiceSwitch Switch => null!;
+        public ServiceSwitch Switch { get; } = new();
 
         public void Switched(bool enabled)
         {
