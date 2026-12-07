@@ -144,6 +144,9 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     // comes from the same counter, and the two sides load different mod sets, so a server-only mod's
     // archetypes sit on ids the client will hand to something else. Nothing checks this at connect. Needs
     // name-derived ids, or a per-side id space plus a handshake.
+    /// <summary>How many entities the store holds.</summary>
+    public int EntityCount => _wrapped.Count;
+
     public Store(EntityStore wrapped, ILogger logger, IEnumerable<IArchetypeRegistration> registrations)
     {
         _wrapped = wrapped;
