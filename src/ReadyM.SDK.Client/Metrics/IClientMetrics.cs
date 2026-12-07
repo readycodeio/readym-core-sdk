@@ -5,7 +5,7 @@ namespace ReadyM.SDK.Client.Metrics;
 /// mods' runtime. Collected whether or not anybody listens, so a subscriber starts with the last minute.
 /// </summary>
 /// <remarks>GAME THREAD. Samples are delivered on it, between two frames.</remarks>
-public interface IClientMetrics
+internal interface IClientMetrics
 {
     /// <summary>The kept samples, oldest first.</summary>
     ClientMetricsSample[] History();

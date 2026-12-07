@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Friflo.Engine.ECS.Systems;
+using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Services;
 using ReadyM.SDK.Tests.ExternalMod;
@@ -245,7 +246,7 @@ public class ClientMetricsTests
         var history = _metrics.History();
 
         Assert.Equal(0, history[0].Runtime.AllocatedBytes);
-        Assert.Equal(0, history[0].Runtime.Collections);
+        Assert.Equal(0, history[0].Runtime.Gen0Collections);
         Assert.Equal(0.0, history[0].Runtime.GcPauseMs);
         Assert.InRange(history[1].Runtime.AllocatedBytes, kept.Length, kept.Length + 16 * 1024 * 1024);
         Assert.True(history[1].Runtime.HeapBytes >= kept.Length);
@@ -366,7 +367,7 @@ public class ClientMetricsTests
 
         for (var frame = 0; frame < 4; frame++)
             timings.UpdateTimed(services, new UpdateTime(0.25f, frame));
-        var mods = timings.Take(frames: 4);
+        var mods = timings.Take(updates: 4);
 
         // The other assembly's two services cost seven a frame to this one's one
         Assert.Equal(["ReadyM.SDK.Tests.ExternalMod", "ReadyM.SDK.Tests"], mods.Select(mod => mod.Name));
@@ -389,7 +390,7 @@ public class ClientMetricsTests
 
         for (var frame = 0; frame < 8; frame++)
             timings.UpdateTimed(services, new UpdateTime(0.125f, frame));
-        var service = Assert.Single(Assert.Single(timings.Take(frames: 8)).Services);
+        var service = Assert.Single(Assert.Single(timings.Take(updates: 8)).Services);
 
         // One update of twelve in eight: the mean barely moves, the longest says it
         Assert.InRange(service.MaxMs, 12.0, 60.0);
@@ -402,13 +403,13 @@ public class ClientMetricsTests
         var timings = new ServiceTimings();
         IUpdatingService[] services = [new HitchingService(hitchOnUpdate: 1, hitchMs: 8)];
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
-        Assert.InRange(Assert.Single(Assert.Single(timings.Take(frames: 1)).Services).MaxMs, 8.0, 40.0);
+        Assert.InRange(Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 8.0, 40.0);
 
-        Assert.Empty(timings.Take(frames: 1));
+        Assert.Empty(timings.Take(updates: 1));
 
         // The longest is the window's own too, and not the longest ever: the hitch was in the window before
         timings.UpdateTimed(services, new UpdateTime(0.25f, 1));
-        Assert.InRange(Assert.Single(Assert.Single(timings.Take(frames: 1)).Services).MaxMs, 0.0, 1.0);
+        Assert.InRange(Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 0.0, 1.0);
     }
 
     [Fact]
@@ -420,7 +421,7 @@ public class ClientMetricsTests
         var on = new BusyService(1);
 
         timings.UpdateTimed([off, on], new UpdateTime(0.25f, 0));
-        var mod = Assert.Single(timings.Take(frames: 1));
+        var mod = Assert.Single(timings.Take(updates: 1));
 
         Assert.Equal(0, off.Updates);
         Assert.Equal(1, on.Updates);
@@ -437,7 +438,7 @@ public class ClientMetricsTests
         timings.Wanted = false;
         timings.Wanted = true;
 
-        Assert.Empty(timings.Take(frames: 1));
+        Assert.Empty(timings.Take(updates: 1));
     }
 
     [Fact]
@@ -502,7 +503,7 @@ public class ClientMetricsTests
         Assert.Equal(["Count", "PerSecond", "MeanMs", "P99Ms", "MaxMs"], Names(sample.GetProperty("Frames")));
         Assert.Equal(["Count", "MeanMs", "P99Ms", "MaxMs", "BusyPercent"], Names(sample.GetProperty("Ecs")));
         Assert.Equal(["Known", "LatestMs", "MeanMs", "P99Ms", "PacketLossPercent"], Names(sample.GetProperty("Rtt")));
-        Assert.Equal(["HeapBytes", "AllocatedBytes", "GcPauseMs", "Collections"], Names(sample.GetProperty("Runtime")));
+        Assert.Equal(["HeapBytes", "AllocatedBytes", "GcPauseMs", "Gen0Collections", "Gen1Collections", "Gen2Collections"], Names(sample.GetProperty("Runtime")));
         Assert.Equal(["Name", "MeanMs", "AllocatedBytes"], Names(sample.GetProperty("Systems")[0]));
         Assert.Equal(4.0, sample.GetProperty("Frames").GetProperty("PerSecond").GetDouble(), 9);
 
@@ -515,7 +516,7 @@ public class ClientMetricsTests
     {
         var sample = new ClientMetricsSample(
             1.0, default, default, default, default, entities: 0,
-            mods: [new ClientModSample("SomeMod", 0.75, [new ClientServiceSample("Shop", 0.5, 4.0), new ClientServiceSample("Guards", 0.25, 0.3)])],
+            mods: [new ModSample("SomeMod", 0.75, [new ServiceSample("Shop", 0.5, 4.0), new ServiceSample("Guards", 0.25, 0.3)])],
             systems: []);
         string? history = null;
 

@@ -11,7 +11,7 @@ namespace ReadyM.SDK.Client.Metrics;
 /// GAME THREAD. Open only while something is looking: a closed feed serializes nothing, and with no other
 /// subscriber the metrics stop working out which systems the time went to.
 /// </remarks>
-public sealed class ClientMetricsFeed(IClientMetrics metrics)
+internal sealed class ClientMetricsFeed(IClientMetrics metrics)
 {
     private IDisposable? _subscription;
 
@@ -39,7 +39,7 @@ public sealed class ClientMetricsFeed(IClientMetrics metrics)
         => JsonSerializer.Serialize(samples, ClientMetricsJson.Default.ClientMetricsSampleArray);
 }
 
-public enum ClientMetricsBatch
+internal enum ClientMetricsBatch
 {
     /// <summary>Everything kept so far, oldest first. Replaces whatever the display held.</summary>
     History = 0,

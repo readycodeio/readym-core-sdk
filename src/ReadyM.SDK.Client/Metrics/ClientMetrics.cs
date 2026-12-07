@@ -1,42 +1,41 @@
 using System.Diagnostics;
 using Friflo.Engine.ECS.Systems;
+using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Systems;
 
 namespace ReadyM.SDK.Client.Metrics;
 
 /// <summary>
 /// Collects <see cref="IClientMetrics"/>. A frame costs it two array writes and a few additions; everything else
-/// happens once a second, when a window closes, and the per-system breakdown only while somebody subscribes.
+/// happens once a second, when a window closes, and the breakdown by service and system only while somebody
+/// subscribes.
 /// </summary>
 /// <remarks>
 /// GAME THREAD, except <see cref="RecordPing"/>, which the network thread calls. It reads no clock and holds no
 /// game object: whoever owns the loop and the connection tells it of each frame and each ping, which is
 /// <see cref="LiveClientMetrics"/> in a running client.
+/// <para>
+/// WHAT IS THE CLIENT'S ALONE IS HERE: frames and the round trip. The timing of services and systems, the windows
+/// and the runtime's counters are the ones the server measures itself with.
+/// </para>
 /// </remarks>
 internal sealed class ClientMetrics : IClientMetrics
 {
     public const int HistoryCapacity = 60;
 
-    /// <summary>Systems a sample names. The tail is small change, and a list that long is not read.</summary>
+    /// <summary>Systems a sample names.</summary>
     public const int NamedSystems = 8;
 
-    /// <summary>Frames a window keeps for its percentile. Past it a frame still counts toward the mean and the maximum.</summary>
+    /// <summary>Frames a window keeps for its percentile.</summary>
     private const int FrameCapacity = 1024;
 
     private const int RttUnknown = -1;
 
-    private readonly SystemRoot _systems;
     private readonly Func<int> _entities;
     private readonly Func<int> _packetLossPercent;
 
-    private readonly long[] _frameTicks = new long[FrameCapacity];
-    private readonly long[] _updateTicks = new long[FrameCapacity];
-    private int _frames;
-    private int _updates;
-    private long _frameSum;
-    private long _frameMax;
-    private long _updateSum;
-    private long _updateMax;
+    private readonly DurationWindow _frames = new(FrameCapacity);
+    private readonly DurationWindow _updates = new(FrameCapacity);
     private long _windowStarted;
     private long _lastFrameStarted;
     private bool _started;
@@ -50,13 +49,8 @@ internal sealed class ClientMetrics : IClientMetrics
     private RuntimeReading _lastRuntime;
     private bool _hasRuntimeBaseline;
 
-    private readonly Dictionary<BaseSystem, SystemReading> _systemBaselines = [];
-    private readonly List<ClientSystemSample> _breakdown = [];
+    private readonly SystemTimings _systems;
     private ModSystemUpdates? _serviceHost;
-
-    /// <summary>Each group's own timing switch as it was before a subscriber had them all on, a parent before its children.</summary>
-    private readonly List<(SystemGroup Group, bool Monitored)> _monitoredBefore = [];
-    private readonly HashSet<SystemGroup> _monitored = [];
 
     private readonly ClientMetricsSample[] _history = new ClientMetricsSample[HistoryCapacity];
     private int _historyCount;
@@ -66,9 +60,18 @@ internal sealed class ClientMetrics : IClientMetrics
 
     public ClientMetrics(SystemRoot systems, Func<int> entities, Func<int> packetLossPercent)
     {
-        _systems = systems;
         _entities = entities;
         _packetLossPercent = packetLossPercent;
+
+        // The system that runs the mods' services is left out: its services are named one by one instead
+        _systems = new SystemTimings(systems, NamedSystems, system =>
+        {
+            if (system is not ModSystemUpdates services)
+                return false;
+
+            _serviceHost = services;
+            return true;
+        });
     }
 
     public ClientMetricsSample[] History()
@@ -83,11 +86,6 @@ internal sealed class ClientMetrics : IClientMetrics
 
     public IDisposable Subscribe(Action<ClientMetricsSample> onSample)
     {
-        // The first window somebody hears only takes the systems' totals, to measure the next from. Totals kept
-        // from an earlier listener would count everything that ran unheard since.
-        if (_subscribers.Length == 0)
-            _systemBaselines.Clear();
-
         _subscribers = [.. _subscribers, onSample];
         return new Subscription(this, onSample);
     }
@@ -98,15 +96,10 @@ internal sealed class ClientMetrics : IClientMetrics
         if (_subscribers.Length > 0)
             return;
 
+        // What ran unheard is nobody's window: the next listener starts its own
+        _systems.Stop();
         if (_serviceHost is { } host)
             host.Timings.Wanted = false;
-
-        // Timing is the ECS's own switch and was somebody's choice before us. Setting a group sets every group under
-        // it, so a child is put back after its parent, to what the child itself had.
-        foreach (var (group, monitored) in _monitoredBefore)
-            group.SetMonitorPerf(monitored);
-        _monitoredBefore.Clear();
-        _monitored.Clear();
     }
 
     /// <summary>NETWORK THREAD. The connection measured a round trip.</summary>
@@ -119,28 +112,16 @@ internal sealed class ClientMetrics : IClientMetrics
         {
             _started = true;
             _windowStarted = started;
-            _lastFrameStarted = started;
         }
         else
         {
-            var frame = started - _lastFrameStarted;
-            _lastFrameStarted = started;
-            if (_frames < FrameCapacity)
-                _frameTicks[_frames] = frame;
-            _frames++;
-            _frameSum += frame;
-            if (frame > _frameMax)
-                _frameMax = frame;
+            _frames.Add(started - _lastFrameStarted);
         }
 
-        if (_updates < FrameCapacity)
-            _updateTicks[_updates] = updateTicks;
-        _updates++;
-        _updateSum += updateTicks;
-        if (updateTicks > _updateMax)
-            _updateMax = updateTicks;
+        _lastFrameStarted = started;
+        _updates.Add(updateTicks);
 
-        if (_frames > 0 && started - _windowStarted >= Stopwatch.Frequency)
+        if (_frames.Count > 0 && started - _windowStarted >= Stopwatch.Frequency)
             Close(started);
     }
 
@@ -148,26 +129,25 @@ internal sealed class ClientMetrics : IClientMetrics
     {
         var window = now - _windowStarted;
         var seconds = (double)window / Stopwatch.Frequency;
+        var frames = _frames.Take();
+        var updates = _updates.Take();
 
+        // The systems first: reading them is what finds the system that runs the services
         var heard = _subscribers.Length > 0;
-        var systems = heard ? TakeSystems(_frames) : [];
+        var systems = heard ? _systems.Take(frames.Count) : [];
+        var mods = heard && _serviceHost is { } host ? TakeServices(host, frames.Count) : [];
+
         var sample = new ClientMetricsSample(
             seconds,
-            new ClientFrameSample(_frames, _frames / seconds, Ms(_frameSum) / _frames, Ms(Percentile99(_frameTicks, _frames)), Ms(_frameMax)),
-            new ClientUpdateSample(_updates, Ms(_updateSum) / _updates, Ms(Percentile99(_updateTicks, _updates)), Ms(_updateMax), 100.0 * _updateSum / window),
+            new ClientFrameSample(frames.Count, frames.Count / seconds, frames.MeanMs, frames.P99Ms, frames.MaxMs),
+            new ClientUpdateSample(updates.Count, updates.MeanMs, updates.P99Ms, updates.MaxMs, 100.0 * updates.SumTicks / window),
             TakeRtt(),
             TakeRuntime(),
             _entities(),
-            heard && _serviceHost is { } host ? host.Timings.Take(_frames) : [],
+            mods,
             systems);
 
         _windowStarted = now;
-        _frames = 0;
-        _updates = 0;
-        _frameSum = 0;
-        _frameMax = 0;
-        _updateSum = 0;
-        _updateMax = 0;
 
         _history[_historyNext] = sample;
         _historyNext = (_historyNext + 1) % HistoryCapacity;
@@ -179,14 +159,11 @@ internal sealed class ClientMetrics : IClientMetrics
             subscriber(sample);
     }
 
-    private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
-
-    /// <summary>Nearest rank, over the frames the window kept. Sorts them where they lie: the window is over.</summary>
-    private static long Percentile99(long[] ticks, int recorded)
+    /// <summary>Has the services timed from here on, so the first window somebody hears has none to report.</summary>
+    private static ModSample[] TakeServices(ModSystemUpdates host, int frames)
     {
-        var kept = Math.Min(recorded, ticks.Length);
-        Array.Sort(ticks, 0, kept);
-        return ticks[(int)Math.Ceiling(0.99 * kept) - 1];
+        host.Timings.Wanted = true;
+        return host.Timings.Take(frames);
     }
 
     private ClientRttSample TakeRtt()
@@ -209,104 +186,26 @@ internal sealed class ClientMetrics : IClientMetrics
         return new ClientRttSample(true, latest, (double)sum / _rttCount, _rttSorted[(int)Math.Ceiling(0.99 * _rttCount) - 1], _packetLossPercent());
     }
 
-    private ClientRuntimeSample TakeRuntime()
+    private RuntimeUse TakeRuntime()
     {
-        var now = RuntimeReading.Take();
+        var now = ReadRuntime();
         var last = _hasRuntimeBaseline ? _lastRuntime : now;
         _lastRuntime = now;
         _hasRuntimeBaseline = true;
 
-        return new ClientRuntimeSample(
-            now.HeapBytes,
-            now.AllocatedBytes - last.AllocatedBytes,
-            (now.GcPauseTicks - last.GcPauseTicks) / (double)TimeSpan.TicksPerMillisecond,
-            now.Collections - last.Collections);
+        return now.Since(last);
     }
 
-    /// <summary>Also finds the system that runs the mods' services, and has it time them from here on.</summary>
-    private ClientSystemSample[] TakeSystems(int frames)
+    private static RuntimeReading ReadRuntime()
     {
-        // Every time, because a group added since would otherwise go untimed. It only sets a flag on each group.
-        RememberMonitoring(_systems);
-        _systems.SetMonitorPerf(true);
-
-        _breakdown.Clear();
-        _serviceHost = null;
-        AddSystems(_systems, frames);
-        if (_serviceHost is { } host)
-            host.Timings.Wanted = true;
-
-        _breakdown.Sort(static (a, b) => b.MeanMs.CompareTo(a.MeanMs));
-        var named = Math.Min(_breakdown.Count, NamedSystems);
-        var result = new ClientSystemSample[named];
-        _breakdown.CopyTo(0, result, 0, named);
-        return result;
-    }
-
-    private void RememberMonitoring(SystemGroup group)
-    {
-        if (_monitored.Add(group))
-            _monitoredBefore.Add((group, group.MonitorPerf));
-
-        foreach (var system in group.ChildSystems)
-        {
-            if (system is SystemGroup child)
-                RememberMonitoring(child);
-        }
-    }
-
-    private void AddSystems(SystemGroup group, int frames)
-    {
-        foreach (var system in group.ChildSystems)
-        {
-            switch (system)
-            {
-                case SystemGroup child:
-                    AddSystems(child, frames);
-                    continue;
-                // Its services are named one by one instead, and its own time is theirs added up
-                case ModSystemUpdates services:
-                    _serviceHost = services;
-                    continue;
-            }
-
-            ref readonly var perf = ref system.Perf;
-            var now = new SystemReading(perf.SumTicks, perf.SumMemory);
-            var known = _systemBaselines.TryGetValue(system, out var last);
-            _systemBaselines[system] = now;
-            if (!known || now.Ticks == last.Ticks)
-                continue;
-
-            _breakdown.Add(new ClientSystemSample(system.Name, Ms(now.Ticks - last.Ticks) / frames, now.Memory - last.Memory));
-        }
-    }
-
-    private readonly struct SystemReading(long ticks, long memory)
-    {
-        public readonly long Ticks = ticks;
-        public readonly long Memory = memory;
-    }
-
-    private readonly struct RuntimeReading(long heapBytes, long allocatedBytes, long gcPauseTicks, int collections)
-    {
-        public readonly long HeapBytes = heapBytes;
-        public readonly long AllocatedBytes = allocatedBytes;
-        public readonly long GcPauseTicks = gcPauseTicks;
-        public readonly int Collections = collections;
-
-        public static RuntimeReading Take()
-        {
-            var collections = 0;
-            for (var generation = 0; generation <= GC.MaxGeneration; generation++)
-                collections += GC.CollectionCount(generation);
-
 #if NET
-            return new RuntimeReading(GC.GetTotalMemory(false), GC.GetTotalAllocatedBytes(false), GC.GetTotalPauseDuration().Ticks, collections);
+        return new RuntimeReading(
+            GC.GetTotalMemory(false), GC.GetTotalAllocatedBytes(false), GC.GetTotalPauseDuration().Ticks,
+            GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
 #else
-            // An older runtime counts neither what it allocated nor how long its collector paused
-            return new RuntimeReading(GC.GetTotalMemory(false), 0, 0, collections);
+        // An older runtime counts neither what it allocated nor how long its collector paused
+        return new RuntimeReading(GC.GetTotalMemory(false), 0, 0, GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
 #endif
-        }
     }
 
     private sealed class Subscription(ClientMetrics metrics, Action<ClientMetricsSample> onSample) : IDisposable
