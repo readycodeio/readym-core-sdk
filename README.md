@@ -41,6 +41,16 @@ no changes to it.
 `src/` has its own `Directory.Build.props` and does not inherit from anything above it, so the
 projects build the same standalone as they do inside a game SDK checkout.
 
+## In-game bug reports
+
+`ReadyM.BugReports` is the game-agnostic half of an in-game "Report a bug" window: the player's draft and its
+rules (details up to 1000 characters, attach logs, attach the screenshot, blocks progression), a capture of the
+game's window through Windows (`WindowScreenshotCapture`), the report written to an outbox folder as
+`report.json`, `screenshot.png` and a `logs.zip` of the tails of the log files the game names
+(`BugReportBundleWriter`), and its upload as one multipart POST (`BugReportSubmitter`). A game hands in a
+`BugReportSettings`: the endpoint, the outbox and the log files. With no endpoint, a report stays in the outbox
+(`SavedLocally`). The window itself, which needs a browser, is the game SDK's.
+
 ## SDK attributes and generated code
 
 This is a short overview of the attributes and what they do.
