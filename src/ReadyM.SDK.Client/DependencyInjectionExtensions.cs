@@ -9,6 +9,7 @@ using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Client.Mapping;
+using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Services;
@@ -85,6 +86,7 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
         container.RegisterSingleton<INetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterSingleton<IClientMetrics, LiveClientMetrics>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();
 #endif

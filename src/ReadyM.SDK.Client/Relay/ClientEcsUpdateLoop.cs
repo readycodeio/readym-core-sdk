@@ -17,6 +17,12 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
     public event Action? OnStarted;
     public event Action? OnStopped;
 
+    /// <summary>
+    /// A frame's update ran: when it started and how long it took, in <see cref="Stopwatch"/> ticks. Not raised
+    /// for the updates <see cref="Wait(Task)"/> runs while it blocks, which are no frames of the game.
+    /// </summary>
+    internal event Action<long, long>? Updated;
+
     public bool IsRunning { get; private set; }
     private float _applicationTime;
 
@@ -41,16 +47,24 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
 
     public void Tick(float deltaTime)
     {
+        var started = Stopwatch.GetTimestamp();
+        if (Update(deltaTime))
+            Updated?.Invoke(started, Stopwatch.GetTimestamp() - started);
+    }
+
+    private bool Update(float deltaTime)
+    {
         if (!IsRunning)
         {
             logger.LogError("ECS update loop is not running. Call `Start()` first.");
-            return;
+            return false;
         }
 
         _applicationTime += deltaTime;
 
         using var internedStrings = InternedStrings.Enter(InternedStringIndex);
         world.SystemRoot.Update(new UpdateTick(deltaTime, _applicationTime));
+        return true;
     }
 
     public void Wait(Task task)
@@ -61,7 +75,7 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
             if (task.IsCompleted || task.IsFaulted || task.IsCanceled)
                 break;
 
-            Tick(stopwatch.ElapsedMilliseconds);
+            Update(stopwatch.ElapsedMilliseconds);
             stopwatch.Restart();
 
             // FIXME: This is very ugly
@@ -82,7 +96,7 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
             if (task.IsFaulted || task.IsCanceled)
                 break;
 
-            Tick(stopwatch.ElapsedMilliseconds);
+            Update(stopwatch.ElapsedMilliseconds);
             stopwatch.Restart();
 
             // FIXME: This is very ugly

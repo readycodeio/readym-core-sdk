@@ -1,6 +1,7 @@
 ﻿using Friflo.Engine.ECS.Systems;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Client.Events;
+using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Services;
 
@@ -18,6 +19,9 @@ internal sealed class ModSystemUpdates : BaseSystem
     private List<ClientNetworkedEvents>? _events;
 
     private List<PredictedRaiseRegistry>? _predictedRaises;
+
+    /// <summary>What each service's update cost, while the client's metrics want it.</summary>
+    internal ServiceTimings Timings { get; } = new();
 
     public ModSystemUpdates(IDependencyContainer services)
     {
@@ -53,6 +57,12 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         foreach (var predictedRaises in _predictedRaises)
             predictedRaises.RollBackExpired(Tick.time);
+
+        if (Timings.Wanted)
+        {
+            Timings.UpdateTimed(_updating, in moment);
+            return;
+        }
 
         foreach (var service in _updating)
             service.Update(in moment);
