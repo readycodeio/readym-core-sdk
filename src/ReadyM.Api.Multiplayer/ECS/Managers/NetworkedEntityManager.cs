@@ -31,6 +31,9 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     /// <summary>When set, moves an entity to another scope in place of <see cref="MoveToScope"/>'s own delete and create.</summary>
     public Action<Entity, Entity?>? MoveOverride;
 
+    /// <summary>When set, says whether this side may delete a networked entity; a refused one is left as it is.</summary>
+    public Func<Entity, bool>? DeleteGuard;
+
     public NetworkedEntityManager(
         Store world,
         IPlayerIdProvider playerIdProvider,
@@ -306,6 +309,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         if (entity.Tags.Has<ScopeEntityTag>())
         {
             _logger.LogError("Attempted to delete scope entity {EntityId}. Scope entities are owned by the server.", entityId);
+            return false;
+        }
+
+        if (DeleteGuard is { } mayDelete && entity.HasComponent<MetadataComponent>() && !mayDelete(entity))
+        {
+            _logger.LogWarning("Refused to delete {NetId}: it is not this side's to delete now.", entity.GetComponent<MetadataComponent>().NetId);
             return false;
         }
 

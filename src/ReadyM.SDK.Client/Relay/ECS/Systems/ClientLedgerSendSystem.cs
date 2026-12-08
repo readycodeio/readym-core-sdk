@@ -2,6 +2,7 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.Accounting;
 using ReadyM.Api.Multiplayer.Client;
@@ -14,7 +15,7 @@ using ReadyM.SDK.Client.Relay.Accounting;
 namespace ReadyM.SDK.Client.Relay.ECS.Systems;
 
 /// <summary>Sends the server what the client's ledger owes it: the player's creates, by scope, and its deletes. ECS thread only.</summary>
-internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, NetworkedComponentJobRegistry jobs, IRelayClient relay) : BaseSystem
+internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, NetworkedComponentJobRegistry jobs, IRelayClient relay, ILogger logger) : BaseSystem
 {
     private readonly List<LedgerEntry> _batch = [];
     private readonly NetDataWriter _writer = new();
@@ -35,8 +36,10 @@ internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, N
             ledger.Sent(entry);
         }
 
-        // Ends the round here, so that what is created next starts a new one.
-        _ = ledger.IsSettled;
+        // Ends the round here, so that what is created next starts a new one. Nothing is owed by now; what is held
+        // back for the server's answer is not owed yet.
+        if (ledger.Pending.Count > 0)
+            logger.LogError("The entity ledger still owes the server {Count} entries after every send", ledger.Pending.Count);
     }
 
     // An entry's entities are every unsent one in its scope, which is what the filter picks for the components.

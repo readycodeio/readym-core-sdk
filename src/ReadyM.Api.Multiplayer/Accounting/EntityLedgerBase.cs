@@ -163,6 +163,12 @@ internal abstract class EntityLedgerBase : IDisposable
     /// <summary>A networked entity is being deleted, by anyone; it can still be read.</summary>
     protected abstract void OnDeleted(Entity entity);
 
+    /// <summary>
+    /// Whether an unsent entity stays unsent for now, with nothing owed for it: its side may not tell the other of it
+    /// yet. It keeps its mark through the end of a round.
+    /// </summary>
+    protected virtual bool IsHeldBack(Entity entity) => false;
+
     /// <summary>Nothing is owed any more: whatever was kept for this round can go.</summary>
     protected virtual void OnCommit()
     {
@@ -416,21 +422,26 @@ internal abstract class EntityLedgerBase : IDisposable
             Commit();
     }
 
-    /// <summary>Nothing is owed: every mark goes.</summary>
+    /// <summary>Nothing is owed: every mark goes, but that of an entity held back.</summary>
     private void Commit()
     {
         if (_marked)
         {
             _scratch.Clear();
+            _marked = false;
             foreach (var entity in _unsent.Entities)
-                _scratch.Add(entity);
+            {
+                if (IsHeldBack(entity))
+                    _marked = true;
+                else
+                    _scratch.Add(entity);
+            }
 
             foreach (var entity in _scratch)
                 entity.RemoveTag<LocallyCreatedEntityTag>();
 
             _scratch.Clear();
             _marks.Clear();
-            _marked = false;
         }
 
         _entryIds.Clear();

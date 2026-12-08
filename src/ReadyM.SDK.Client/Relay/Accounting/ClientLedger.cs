@@ -78,16 +78,16 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     /// a cell the unconfirmed change of cells leaves; and it is not the player scope of another player, a read-only view.
     /// </summary>
     public bool MayChange(Entity scope)
-    {
-        if (!Sees(scope))
-            return false;
-        if (scope == default)
-            return true;
+        => Sees(scope) && !MayBeLeaving(scope)
+           && (scope == default || !scope.HasComponent<PlayerScopeComponent>() || scope.GetComponent<MetadataComponent>().Owner == localPlayer);
 
-        return _areaChanges == 0
-               && (_cellChange is null || !_cellChange.Contains(scope))
-               && (!scope.HasComponent<PlayerScopeComponent>() || scope.GetComponent<MetadataComponent>().Owner == localPlayer);
-    }
+    /// <summary>Whether the local player may delete the entity: its own, in a scope it <see cref="MayChange"/>.</summary>
+    public bool MayDelete(Entity entity)
+        => entity.GetComponent<MetadataComponent>().Owner == localPlayer && MayChange(ScopeOf(entity));
+
+    // Whether an unconfirmed change of area or cells may be taking the local player out of the scope.
+    private bool MayBeLeaving(Entity scope)
+        => scope != default && (_areaChanges > 0 || (_cellChange is not null && _cellChange.Contains(scope)));
 
     /// <summary>
     /// Whether the local player may ask to change its cells: it is properly in an area, every change of area confirmed
@@ -127,16 +127,49 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         _unconfirmed.Enqueue(_cellChange);
     }
 
-    /// <summary>The server confirmed the oldest change of area or cells the local player asked for.</summary>
-    public void MembershipConfirmed()
+    /// <summary>The local player asked the server for these active cells, leaving the others it sees.</summary>
+    public void ActiveCellsRequested(CellId[] cells)
     {
-        if (_unconfirmed.Count == 0)
-            throw new InvalidOperationException("The server confirmed a change of area or cells nobody asked for");
+        var left = new List<Entity>();
+        foreach (var scope in _seen.Keys)
+        {
+            if (scope != default && scope.TryGetComponent<CellScopeComponent>(out var cell) && Array.IndexOf(cells, cell.FullCellId.CellId) < 0)
+                left.Add(scope);
+        }
 
-        if (_unconfirmed.Dequeue() is null)
-            _areaChanges--;
-        else
-            _cellChange = null;
+        CellChangeRequested(left);
+    }
+
+    /// <summary>
+    /// The server confirmed the oldest change of area the local player asked for. A change of cells asked for before
+    /// it and still unconfirmed was not taken, the player being in no area by then, and is forgotten.
+    /// </summary>
+    public void AreaChangeConfirmed()
+    {
+        while (_unconfirmed.Count > 0 && _unconfirmed.Peek() is not null)
+            _unconfirmed.Dequeue();
+
+        if (_unconfirmed.Count == 0)
+            throw new InvalidOperationException("The server confirmed a change of area nobody asked for");
+
+        Changing();
+        _unconfirmed.Dequeue();
+        _areaChanges--;
+        _cellChange = null;
+    }
+
+    /// <summary>
+    /// The server confirmed the change of cells the local player asked for. It says the same unasked when it clears
+    /// the cells of a player that leaves its area, which confirms nothing.
+    /// </summary>
+    public void CellChangeConfirmed()
+    {
+        if (_unconfirmed.Count == 0 || _unconfirmed.Peek() is null)
+            return;
+
+        Changing();
+        _unconfirmed.Dequeue();
+        _cellChange = null;
     }
 
     /// <summary>Creates an entity owned by the local player in a scope it may change, owed to the server.</summary>
@@ -319,8 +352,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         _createScopes.Clear();
         foreach (var scope in MarkedGroups().Keys.Select(selection => selection.Scope))
         {
-            // What was created in a scope the server has not let the player into is not the server's to hear of.
-            if (_seen.ContainsKey(scope) && !_createsSent.Contains(scope) && !_createScopes.Contains(scope))
+            // What was created in a scope the server has not let the player into is not the server's to hear of, and
+            // what was created in one the player may be leaving waits for the server's answer.
+            if (_seen.ContainsKey(scope) && !MayBeLeaving(scope) && !_createsSent.Contains(scope) && !_createScopes.Contains(scope))
                 _createScopes.Add(scope);
         }
 
@@ -340,6 +374,12 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
             _deletesSent = true;
         else
             _createsSent.Add(entry.Scope);
+    }
+
+    protected override bool IsHeldBack(Entity entity)
+    {
+        var scope = ScopeOf(entity);
+        return _seen.ContainsKey(scope) && MayBeLeaving(scope);
     }
 
     protected override void OnDeleted(Entity entity)

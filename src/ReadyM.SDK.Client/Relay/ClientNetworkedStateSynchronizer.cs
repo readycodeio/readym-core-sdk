@@ -99,6 +99,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         Logger = logger;
         this.NetworkedComponentJobRegistry = netJobRegistry;
         Ledger = new ClientLedger(state.World, (NetworkedEntityManager)netEntity, PlayerId.Invalid, logger);
+        ((NetworkedEntityManager)netEntity).DeleteGuard = Ledger.MayDelete;
 
         // NOTE: when an entity is created locally on the client, it's marked with a special tag that allows it to be
         // filtered out by the `ClientSendEntityCreatedSystem`. For all newly created entities, a message is sent to the
@@ -156,6 +157,15 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         // The end of a connection is taken in order with the entity messages around it.
         RelayClient.OnDisconnected += OnDisconnectedHandler;
 
+        // The ledger hears of every change of area or cells asked for, and of the server's answer in order with the
+        // entity messages around it: in between, the scopes the change may leave take no create and no delete.
+        RelayClient.OnRequestedJoinArea += OnRequestedJoinAreaHandler;
+        RelayClient.OnRequestedLeaveArea += OnRequestedLeaveAreaHandler;
+        RelayClient.OnRequestedSetActiveCells += OnRequestedSetActiveCellsHandler;
+        RelayClient.OnJoinedArea += OnJoinedAreaHandler;
+        RelayClient.OnLeftArea += OnAreaChangeConfirmedHandler;
+        RelayClient.OnActiveCellsSet += OnActiveCellsSetHandler;
+
         _ecsLoop.AddSystem(ReceiveSystemGroup);
         _ecsLoop.AddSystem(SyncSystemGroup);
         _ecsLoop.AddSystem(SendSystemGroup);
@@ -163,7 +173,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
         ReceiveSystemGroup.Add(_receiveSystem);
         SyncSystemGroup.Add(State.System);
-        SendSystemGroup.Add(new ClientLedgerSendSystem(State.World, Ledger, NetworkedComponentJobRegistry, RelayClient));
+        SendSystemGroup.Add(new ClientLedgerSendSystem(State.World, Ledger, NetworkedComponentJobRegistry, RelayClient, Logger));
 
         // NOTE: iterates over all network components with generics without reflection
         _netComponentRegistry.Accept(new RegisterSystemCallback(this));
@@ -189,6 +199,12 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsLeaveScope, OnEcsLeaveScopeMessageHandler);
         RelayClient.RemoveBuiltInMessageHandler(RelayMessageCode.EcsInternedStrings, OnEcsInternedStringsMessageHandler);
 
+        RelayClient.OnActiveCellsSet -= OnActiveCellsSetHandler;
+        RelayClient.OnLeftArea -= OnAreaChangeConfirmedHandler;
+        RelayClient.OnJoinedArea -= OnJoinedAreaHandler;
+        RelayClient.OnRequestedSetActiveCells -= OnRequestedSetActiveCellsHandler;
+        RelayClient.OnRequestedLeaveArea -= OnRequestedLeaveAreaHandler;
+        RelayClient.OnRequestedJoinArea -= OnRequestedJoinAreaHandler;
         RelayClient.OnDisconnected -= OnDisconnectedHandler;
         Ledger.Dispose();
     }
@@ -205,6 +221,31 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             self.Ledger.Reset();
         }, this, context.LastDisconnectedReason);
     }
+
+    private void OnRequestedJoinAreaHandler(AreaId area) => OnRequestedLeaveAreaHandler();
+
+    private void OnRequestedLeaveAreaHandler() => Tell(static (ledger, _) => ledger.AreaChangeRequested(), []);
+
+    private void OnRequestedSetActiveCellsHandler(Api.Helpers.ReadOnlyList<CellId> cells)
+        => Tell(static (ledger, asked) => ledger.ActiveCellsRequested(asked), [.. cells]);
+
+    // A request made on the ECS thread is heard at once, so nothing made after it goes out ahead of the answer; one
+    // made on another thread is heard in order with the messages received, which its answer is among.
+    private void Tell(Action<ClientLedger, CellId[]> request, CellId[] cells)
+    {
+        if (State.World.IsOnOwnThread)
+            request(Ledger, cells);
+        else
+            _receiveSystem.Scheduler.Schedule(static (_, self, request0, cells0) => request0(self.Ledger, cells0), this, request, cells);
+    }
+
+    private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, FullAreaId area) => OnAreaChangeConfirmedHandler(context);
+
+    private void OnAreaChangeConfirmedHandler(IRelayClientNetworkThreadContext context)
+        => _receiveSystem.Scheduler.Schedule(static (_, self) => self.Ledger.AreaChangeConfirmed(), this);
+
+    private void OnActiveCellsSetHandler(IRelayClientNetworkThreadContext context)
+        => _receiveSystem.Scheduler.Schedule(static (_, self) => self.Ledger.CellChangeConfirmed(), this);
 
     protected void OnEcsSnapshotMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
