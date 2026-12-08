@@ -1,3 +1,4 @@
+using ReadyM.Api.Multiplayer.Metrics;
 using System.Runtime.InteropServices;
 
 namespace ReadyM.Relay.Server.Sdk.Interop;
@@ -22,6 +23,10 @@ public struct RuntimeCounters
     public byte IsRelayRuntime;
 
     /// <summary>Marks the calling runtime as the relay's.</summary>
+    /// <summary>The same counters in the shape the windows are worked out from, on the client as on the server.</summary>
+    internal readonly RuntimeReading ToReading()
+        => new(HeapBytes, AllocatedBytes, GcPauseTicks, Gen0Collections, Gen1Collections, Gen2Collections);
+
     public static void MarkRelayRuntime() => AppContext.SetData(RelayRuntimeKey, true);
 
     /// <summary>Reads the calling runtime. Only counters the runtime keeps anyway: no collection is forced.</summary>
