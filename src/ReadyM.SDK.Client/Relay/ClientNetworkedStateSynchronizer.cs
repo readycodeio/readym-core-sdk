@@ -226,8 +226,14 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     private void OnRequestedLeaveAreaHandler() => Tell(static (ledger, _) => ledger.AreaChangeRequested(), []);
 
+    // Asked while an area change is unconfirmed, the request still goes out and the server takes it after that change;
+    // every scope is held back until then anyway, so there is no cell to mark as being left.
     private void OnRequestedSetActiveCellsHandler(Api.Helpers.ReadOnlyList<CellId> cells)
-        => Tell(static (ledger, asked) => ledger.ActiveCellsRequested(asked), [.. cells]);
+        => Tell(static (ledger, asked) =>
+        {
+            if (ledger.MayChangeCells)
+                ledger.ActiveCellsRequested(asked);
+        }, [.. cells]);
 
     // A request made on the ECS thread is heard at once, so nothing made after it goes out ahead of the answer; one
     // made on another thread is heard in order with the messages received, which its answer is among.
