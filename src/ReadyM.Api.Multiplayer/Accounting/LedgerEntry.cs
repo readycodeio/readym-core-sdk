@@ -6,8 +6,9 @@ using ReadyM.Api.Multiplayer.ECS.Values;
 namespace ReadyM.Api.Multiplayer.Accounting;
 
 /// <summary>
-/// The inputs that pick a set of entities, and the players that are owed exactly that set; the ledger turns the inputs
-/// into the entities with <see cref="EntityLedgerBase.Entities"/>. A null scope entity is the global scope.
+/// One thing that still has to be sent: a kind, the players to send it to, and the fields that select which entities it
+/// is about. <see cref="EntityLedgerBase.Entities"/> returns those entities. A null scope entity means the global
+/// scope.
 /// </summary>
 internal readonly struct LedgerEntry(
     int id,
@@ -22,34 +23,50 @@ internal readonly struct LedgerEntry(
     ReadOnlyPlayers players,
     ReadyM.Api.Helpers.ReadOnlyList<NetworkId> netIds)
 {
-    /// <summary>Identifies the entry to <see cref="EntityLedgerBase.Sent"/>; never reused within a ledger.</summary>
+    /// <summary>
+    /// Identifies the entry when calling <see cref="EntityLedgerBase.Sent"/>. An id is never reused within one ledger.
+    /// </summary>
     public int Id { get; } = id;
 
     public LedgerEntryKind Kind { get; } = kind;
 
-    /// <summary>The scope the entities are in now, or the scope entered or left, or where deleted ones were.</summary>
+    /// <summary>
+    /// The scope the entities are in now. For an enter or a leave, the scope entered or left. For a delete, the scope
+    /// the entities were in.
+    /// </summary>
     public Entity Scope { get; } = scope;
 
-    /// <summary>The scope's net id, a default one for the global scope; a scope left may be gone already.</summary>
+    /// <summary>
+    /// The net id of <see cref="Scope"/>, or the default net id for the global scope. Stored separately because a scope
+    /// that was left may already be deleted.
+    /// </summary>
     public NetworkId ScopeNetId { get; } = scopeNetId;
 
-    /// <summary>The scope the entities were last sent in: the same as <see cref="Scope"/> unless they moved since.</summary>
+    /// <summary>
+    /// The scope the entities were last sent in. Equal to <see cref="Scope"/> unless they moved since.
+    /// </summary>
     public Entity From { get; } = from;
 
-    /// <summary>Whether the entities were created since the last send.</summary>
+    /// <summary>True if the entities were created since the last send.</summary>
     public bool Unsent { get; } = unsent;
 
-    /// <summary>For unsent creates a client made from a scope it was still sent, that client, which holds them.</summary>
+    /// <summary>
+    /// For unsent entities a client created while it still saw the scope: that client, which already has them.
+    /// </summary>
     public PlayerId Creator { get; } = creator;
 
-    /// <summary>A player entity, picked on its own: the snapshot of its player scope carries it too.</summary>
+    /// <summary>
+    /// A player entity that gets an entry of its own, because the snapshot of its player scope contains it too.
+    /// </summary>
     public Entity Player { get; } = player;
 
-    /// <summary>For a create or delete a client made, that client, which already has it.</summary>
+    /// <summary>For a create or a delete that a client made: that client, which already has the result.</summary>
     public PlayerId ExcludedOrigin { get; } = excludedOrigin;
 
     public ReadOnlyPlayers Players { get; } = players;
 
-    /// <summary>For a delete, the entities' net ids: the entities themselves may be gone.</summary>
+    /// <summary>
+    /// For a delete, the net ids of the deleted entities. The entities themselves may already be gone.
+    /// </summary>
     public ReadyM.Api.Helpers.ReadOnlyList<NetworkId> NetIds { get; } = netIds;
 }

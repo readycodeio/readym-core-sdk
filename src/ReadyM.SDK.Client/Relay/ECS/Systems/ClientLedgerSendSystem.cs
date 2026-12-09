@@ -14,7 +14,9 @@ using ReadyM.SDK.Client.Relay.Accounting;
 
 namespace ReadyM.SDK.Client.Relay.ECS.Systems;
 
-/// <summary>Sends the server what the client's ledger owes it: the player's creates, by scope, and its deletes. ECS thread only.</summary>
+/// <summary>
+/// Sends the server the entries of the client's ledger: creates, one entry per scope, and deletes. ECS thread only.
+/// </summary>
 internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, NetworkedComponentJobRegistry jobs, IRelayClient relay, ILogger logger) : BaseSystem
 {
     private readonly List<LedgerEntry> _batch = [];
@@ -28,7 +30,8 @@ internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, N
 
         foreach (var entry in _batch)
         {
-            // Reported as sent even when it failed: an entry left pending makes the ledger refuse every change after it.
+            // A failed entry is still reported as sent. If it stayed pending, the ledger would refuse every later
+            // change.
             try
             {
                 if (entry.Kind == LedgerEntryKind.Create)
@@ -44,13 +47,14 @@ internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, N
             ledger.Sent(entry);
         }
 
-        // Ends the round here, so that what is created next starts a new one. Nothing is owed by now; what is held
-        // back for the server's answer is not owed yet.
+        // Reading Pending here rebuilds the entries and ends the round, so entities created later start a new round. It
+        // should be empty now. Entities held back until the server confirms a change do not count as pending.
         if (ledger.Pending.Count > 0)
             logger.LogError("The entity ledger still owes the server {Count} entries after every send", ledger.Pending.Count);
     }
 
-    // An entry's entities are every unsent one in its scope, which is what the filter picks for the components.
+    // The entry's entities are all unsent entities in its scope. The filter below selects the same set for the
+    // component data.
     private void SendCreate(in LedgerEntry entry)
     {
         var entities = ledger.Entities(entry);

@@ -7,7 +7,7 @@ namespace ReadyM.Api.Multiplayer.Accounting;
 internal abstract class LedgerSendSystemBase<TLedger>(TLedger ledger, LedgerEntryKind kind) : BaseSystem
     where TLedger : EntityLedgerBase
 {
-    // Reused each update: sending an entry changes the ledger's pending list.
+    // A copy, because reporting an entry as sent changes the ledger's pending list.
     private readonly List<LedgerEntry> _batch = [];
 
     protected TLedger Ledger => ledger;

@@ -12,11 +12,16 @@ using EntitySelection = (Friflo.Engine.ECS.Entity Scope, Friflo.Engine.ECS.Entit
 namespace ReadyM.Api.Multiplayer.Accounting;
 
 /// <summary>
-/// Records every change to a networked entity that others must hear about, applying it at once, and hands the sending
-/// systems what is still owed as entries. What is owed about an entity is a set of marks: unsent, moved from the scope
-/// it was last sent in, made by a client, owner changed. Unsent is <see cref="LocallyCreatedEntityTag"/>, on the entity;
-/// the others are kept here, so marking an entity never moves it to another archetype. An entry is the inputs that pick
-/// entities by those marks, and the players owed them. Once nothing is owed the marks go. ECS thread only.
+/// Tracks every change to a networked entity that other machines must be told about. A change is applied to the world
+/// immediately, and the ledger remembers that it still has to be sent. The sending systems read <see cref="Pending"/>,
+/// send each entry and report it with <see cref="Sent"/>.
+/// <para>
+/// What still has to be sent about an entity is stored as marks: unsent (not sent to anyone yet), moved (now in a
+/// different scope than the one it was last sent in), made by a client, and owner changed. The unsent mark is
+/// <see cref="LocallyCreatedEntityTag"/> on the entity. The other marks are stored in this class, so setting them does
+/// not move the entity to another archetype. All marks are cleared once every entry has been sent.
+/// </para>
+/// Must only be used on the ECS thread.
 /// </summary>
 internal abstract class EntityLedgerBase : IDisposable
 {
@@ -28,7 +33,7 @@ internal abstract class EntityLedgerBase : IDisposable
     private readonly List<Draft> _drafts = [];
     private readonly List<Entity> _scratch = [];
 
-    // The marked entities by what their marks say, as of the last time what is owed was worked out.
+    // Marked entities grouped by their marks. Rebuilt whenever the pending entries are rebuilt.
     private readonly Dictionary<EntitySelection, List<Entity>> _groups = [];
     private readonly Stack<List<Entity>> _spareGroups = new();
     private Dictionary<EntryKey, int> _entryIds = [];
@@ -58,7 +63,7 @@ internal abstract class EntityLedgerBase : IDisposable
 
     protected ILogger Logger { get; }
 
-    /// <summary>What is still owed, each entry the inputs that pick entities and the players owed them.</summary>
+    /// <summary>The entries that still have to be sent.</summary>
     public ReadyM.Api.Helpers.ReadOnlyList<LedgerEntry> Pending
     {
         get
@@ -68,7 +73,7 @@ internal abstract class EntityLedgerBase : IDisposable
         }
     }
 
-    /// <summary>Whether nothing is owed: no entries, and no entity carries a mark.</summary>
+    /// <summary>True when there is nothing left to send: no pending entries and no marked entities.</summary>
     public bool IsSettled
     {
         get
@@ -85,8 +90,9 @@ internal abstract class EntityLedgerBase : IDisposable
     }
 
     /// <summary>
-    /// The entities an entry is about: every entity in the scope for a snapshot, the marked entities its inputs pick
-    /// for anything else, none for a leave or a deletion. The list is reused: it holds until the next call.
+    /// The entities an entry refers to. For a snapshot (<see cref="LedgerEntryKind.EnterScope"/>) that is every entity
+    /// in the scope. For a create, scope change or owner change it is the marked entities the entry selects. For a
+    /// leave or a delete the list is empty. The returned list is reused and is only valid until the next call.
     /// </summary>
     public EntityList Entities(in LedgerEntry entry)
     {
@@ -114,7 +120,7 @@ internal abstract class EntityLedgerBase : IDisposable
         return _entities;
     }
 
-    /// <summary>Records that the entry's entities were sent to the entry's players; throws for an entry not pending.</summary>
+    /// <summary>Records that the entry was sent to its players. Throws if the entry is not pending.</summary>
     public void Sent(in LedgerEntry entry)
     {
         Refresh();
@@ -132,49 +138,56 @@ internal abstract class EntityLedgerBase : IDisposable
         foreach (var source in _sources[index])
             OnSent(_pending[index], source);
 
-        // Sending a scope's snapshot or leave changes who holds what, so what is owed is worked out again. Any other
-        // entry leaves the rest as they stand, until all are sent: the round ends when working it out finds nothing.
+        // Sending a snapshot or a leave changes which players have which entities, so the pending entries are rebuilt.
+        // After any other kind of entry the remaining entries stay as they are until all of them are sent. The round
+        // ends when a rebuild finds nothing left to send.
         var membership = entry.Kind is LedgerEntryKind.EnterScope or LedgerEntryKind.LeaveScope;
         _pending.RemoveAt(index);
         _sources.RemoveAt(index);
         _dirty |= membership || _pending.Count == 0;
     }
 
-    /// <summary>Whether the entity carries any mark: unsent, moved, made by a client or owner changed.</summary>
+    /// <summary>True if the entity has any mark: unsent, moved, made by a client, or owner changed.</summary>
     public bool IsMarked(Entity entity)
         => entity.Tags.Has<LocallyCreatedEntityTag>() || _marks.ContainsKey(entity);
 
-    /// <summary>The scope entity an entity is in, or a null entity for the global scope.</summary>
+    /// <summary>The scope entity the entity is in. A null entity means the global scope.</summary>
     public Entity ScopeOf(Entity entity)
         => entity.TryGetComponent<InScopeComponent>(out var inScope) ? inScope.ScopeEntity : default;
 
-    /// <summary>Whether the player sees the scope; a null scope entity is the global scope.</summary>
+    /// <summary>True if the player sees the scope. A null scope entity means the global scope.</summary>
     public abstract bool Sees(PlayerId player, Entity scope);
 
-    /// <summary>Adds what is owed now, through <see cref="Owe"/>.</summary>
+    /// <summary>Adds everything that currently has to be sent, by calling <see cref="Owe"/>.</summary>
     protected abstract void Collect();
 
     /// <summary>
-    /// Records what sending a pending entry changed, once for each source <see cref="Owe"/> was given for it: drafts
-    /// that pick the same entities for the same players are one entry, their net ids together.
+    /// Called after a pending entry was sent, once for each source passed to <see cref="Owe"/> for it. Several
+    /// <see cref="Owe"/> calls that select the same entities for the same players are merged into one entry, so one
+    /// entry can have several sources.
     /// </summary>
     protected abstract void OnSent(in LedgerEntry entry, int source);
 
-    /// <summary>A networked entity is being deleted, by anyone; it can still be read.</summary>
+    /// <summary>
+    /// Called when a networked entity is about to be deleted, by anyone. The entity can still be read.
+    /// </summary>
     protected abstract void OnDeleted(Entity entity);
 
     /// <summary>
-    /// Whether an unsent entity stays unsent for now, with nothing owed for it: its side may not tell the other of it
-    /// yet. It keeps its mark through the end of a round.
+    /// True if an unsent entity must not be sent yet. No entry is added for it, and it keeps its unsent mark when a
+    /// round ends.
     /// </summary>
     protected virtual bool IsHeldBack(Entity entity) => false;
 
-    /// <summary>Nothing is owed any more: whatever was kept for this round can go.</summary>
+    /// <summary>Called when every entry has been sent. Subclasses clear their per-round state here.</summary>
     protected virtual void OnCommit()
     {
     }
 
-    /// <summary>Called before every change: entries already sent would miss a change made while others are pending.</summary>
+    /// <summary>
+    /// Must be called before every change. It throws if some entries of the current round were already sent while
+    /// others are still pending, because the entries already sent would not include the change.
+    /// </summary>
     protected void Changing()
     {
         if (_sending)
@@ -186,14 +199,17 @@ internal abstract class EntityLedgerBase : IDisposable
     }
 
     /// <summary>
-    /// Adds an entry to what is owed; the players list becomes the entry's own. The source, the side's own index of what
-    /// the entry stands for in this rebuild, comes back to <see cref="OnSent"/>.
+    /// Adds a pending entry. The ledger takes ownership of the players list. <paramref name="source"/> is an index
+    /// chosen by the subclass and is passed back to <see cref="OnSent"/> when the entry is sent.
     /// </summary>
     protected void Owe(LedgerEntryKind kind, in EntitySelection selection, NetworkId scopeNetId, PlayerId excludedOrigin,
         List<PlayerId> players, List<NetworkId>? netIds, int source = -1)
         => _drafts.Add(new Draft(kind, selection, scopeNetId, excludedOrigin, players, netIds, source));
 
-    /// <summary>What an entity's marks say about it: where it is, where it was last sent, whether unsent and who holds it.</summary>
+    /// <summary>
+    /// Builds the selection an entity belongs to from its marks: its scope, the scope it was last sent in, whether it
+    /// is unsent, and which client made it.
+    /// </summary>
     protected EntitySelection SelectionOf(Entity entity)
     {
         var scope = ScopeOf(entity);
@@ -203,7 +219,9 @@ internal abstract class EntityLedgerBase : IDisposable
         return (scope, from, entity.Tags.Has<LocallyCreatedEntityTag>(), creator, PlayerOf(entity));
     }
 
-    /// <summary>The entities a selection picks, in a list of the ledger's own that holds until the next call.</summary>
+    /// <summary>
+    /// The entities a selection picks. The returned list is reused and is only valid until the next call.
+    /// </summary>
     protected EntityList Selected(in EntitySelection selection)
     {
         _selected.Clear();
@@ -211,19 +229,24 @@ internal abstract class EntityLedgerBase : IDisposable
         return _selected;
     }
 
-    /// <summary>Whether a client made the entity, unsent, from a scope it was still sent: that client holds it.</summary>
+    /// <summary>
+    /// True if a client created the entity while it still saw the entity's scope, and the entity has not been sent on
+    /// yet. That client already has the entity.
+    /// </summary>
     protected bool IsHeldByCreator(Entity entity)
         => _marks.TryGetValue(entity, out var marks) && marks.HasCreator;
 
-    /// <summary>Whether the entity changed owner since the last send.</summary>
+    /// <summary>True if the entity's owner changed since it was last sent.</summary>
     protected bool IsOwnerChanged(Entity entity)
         => _marks.TryGetValue(entity, out var marks) && marks.OwnerChanged;
 
-    /// <summary>The entity itself when it must be picked on its own; a null entity otherwise.</summary>
+    /// <summary>Returns the entity itself if it needs an entry of its own, otherwise a null entity.</summary>
     protected virtual Entity PlayerOf(Entity entity)
         => default;
 
-    /// <summary>Every entity carrying a mark, each once, grouped by what its marks say, for <see cref="Collect"/>.</summary>
+    /// <summary>
+    /// Groups every marked entity by its selection. Each entity appears once. Used by <see cref="Collect"/>.
+    /// </summary>
     protected Dictionary<EntitySelection, List<Entity>> MarkedGroups()
     {
         foreach (var group in _groups.Values)
@@ -275,7 +298,10 @@ internal abstract class EntityLedgerBase : IDisposable
         _marked = true;
     }
 
-    /// <summary>Puts an entity in another scope, remembering where it was last sent if anyone holds it as it was.</summary>
+    /// <summary>
+    /// Moves an entity to another scope. If some player has the entity in its old scope, the old scope is remembered so
+    /// that player can be told about the move.
+    /// </summary>
     protected void MoveMarked(Entity entity, Entity scope)
     {
         _marks.TryGetValue(entity, out var marks);
@@ -289,7 +315,7 @@ internal abstract class EntityLedgerBase : IDisposable
 
         PutInScope(entity, scope);
 
-        // Back where it was last sent: it did not move, as far as anyone holding it can tell.
+        // The entity is back in the scope it was last sent in, so nothing changed for the players that have it.
         if (marks.Moved && marks.LastSentIn == scope)
         {
             marks.Moved = false;
@@ -302,7 +328,9 @@ internal abstract class EntityLedgerBase : IDisposable
             _marks[entity] = marks;
     }
 
-    /// <summary>Deletes every entity in a scope, and what those hold in turn; the scope entity itself stays.</summary>
+    /// <summary>
+    /// Deletes every entity in a scope, and recursively every entity inside those. The scope entity itself is kept.
+    /// </summary>
     protected static void DeleteContents(Entity scope)
     {
         var contents = new List<Entity>();
@@ -319,7 +347,7 @@ internal abstract class EntityLedgerBase : IDisposable
         }
     }
 
-    /// <summary>Puts an entity in a scope, or in the global scope for a null scope entity.</summary>
+    /// <summary>Puts an entity in a scope. A null scope entity means the global scope.</summary>
     protected static void PutInScope(Entity entity, Entity scope)
     {
         if (scope == default)
@@ -336,7 +364,7 @@ internal abstract class EntityLedgerBase : IDisposable
     protected static NetworkId NetIdOf(Entity entity)
         => entity == default || entity.IsNull ? default : entity.GetComponent<MetadataComponent>().NetId;
 
-    /// <summary>Adds the marked entities a selection picks.</summary>
+    /// <summary>Adds the marked entities that a selection picks to the list.</summary>
     private void AddSelected(EntityList list, in EntitySelection selection, bool ownerChangedOnly)
     {
         if (!_groups.TryGetValue(selection, out var group))
@@ -356,7 +384,7 @@ internal abstract class EntityLedgerBase : IDisposable
         list.Add(entity);
     }
 
-    // A create from anywhere is owed: the entity carries LocallyCreatedEntityTag already.
+    // The entity manager already put LocallyCreatedEntityTag on the new entity, so only the flags are set here.
     private void OnEntityCreated(Entity entity)
     {
         Changing();
@@ -373,7 +401,7 @@ internal abstract class EntityLedgerBase : IDisposable
         _marks.Remove(evt.Entity);
     }
 
-    /// <summary>Rebuilds what is owed when anything changed, keeping the id of every entry that is still the same.</summary>
+    /// <summary>Rebuilds the pending entries if anything changed. An entry that is unchanged keeps its id.</summary>
     private void Refresh()
     {
         if (!_dirty)
@@ -393,7 +421,7 @@ internal abstract class EntityLedgerBase : IDisposable
             var key = new EntryKey(draft.Kind, draft.Selection, draft.ExcludedOrigin, PlayerSet.Of(draft.Players));
             if (positions.TryGetValue(key, out var at))
             {
-                // Two deletes for the same players under the same scope go as one.
+                // Deletes for the same players under the same scope are merged into one entry.
                 netIdLists[at]!.AddRange(draft.NetIds ?? []);
                 sources[at].Add(draft.Source);
                 continue;
@@ -422,7 +450,9 @@ internal abstract class EntityLedgerBase : IDisposable
             Commit();
     }
 
-    /// <summary>Nothing is owed: every mark goes, but that of an entity held back.</summary>
+    /// <summary>
+    /// Called when nothing is pending. Clears every mark, except the unsent mark of entities that are held back.
+    /// </summary>
     private void Commit()
     {
         if (_marked)
@@ -449,16 +479,23 @@ internal abstract class EntityLedgerBase : IDisposable
         OnCommit();
     }
 
-    /// <summary>What changed about one entity since it was last sent, apart from being unsent.</summary>
+    /// <summary>What changed about one entity since it was last sent, other than being unsent.</summary>
     private struct Marks
     {
-        /// <summary>Whether it moved since it was last sent, from <see cref="LastSentIn"/>.</summary>
+        /// <summary>
+        /// True if it moved to another scope since it was last sent. <see cref="LastSentIn"/> is the old scope.
+        /// </summary>
         public bool Moved;
 
-        /// <summary>The scope it was last sent in, a null entity for the global scope; it may be deleted by now.</summary>
+        /// <summary>
+        /// The scope it was last sent in. A null entity means the global scope. This scope may have been deleted since.
+        /// </summary>
         public Entity LastSentIn;
 
-        /// <summary>Whether a client made it, unsent, from a scope it was still sent: <see cref="Creator"/> holds it.</summary>
+        /// <summary>
+        /// True if a client created it while it still saw the scope, and it has not been sent on yet.
+        /// <see cref="Creator"/> is that client and already has the entity.
+        /// </summary>
         public bool HasCreator;
 
         public PlayerId Creator;

@@ -12,39 +12,42 @@ using ReadyM.Api.Multiplayer.ECS.Values;
 namespace ReadyM.SDK.Client.Relay.Accounting;
 
 /// <summary>
-/// The client's ledger: the local player's own creates and deletes, owed to the server, and the scopes the server says
-/// it sees. ECS thread only.
+/// The ledger on the client. It tracks the entities the local player created or deleted and still has to send to the
+/// server, and which scopes the server has told the local player it sees. ECS thread only.
 /// </summary>
 internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity, PlayerId localPlayer, ILogger logger)
     : EntityLedgerBase(world, netEntity, logger)
 {
-    // The scopes the server says the local player sees, with their net ids; a null entity is the global scope.
+    // The scopes the server has told the local player it sees, with their net ids. A null entity is the global scope.
     private readonly Dictionary<Entity, NetworkId> _seen = [];
 
     private readonly List<NetworkId> _deletes = [];
     private bool _deletesSent;
 
-    // Scopes whose unsent creates were sent to the server this round.
+    // Scopes whose new entities were already sent to the server in this round.
     private readonly HashSet<Entity> _createsSent = [];
     private readonly List<Entity> _createScopes = [];
 
-    // Above zero while a message from the server is applied: what it deletes is owed to nobody.
+    // Greater than zero while a server message is being applied. Deletes made then are not sent back to the server.
     private int _applying;
 
-    // Requests to change area or cells that the server has not confirmed yet, oldest first; a cell change lists the
-    // cells it leaves.
+    // Area and cell change requests the server has not confirmed yet, oldest first. An area change is stored as null, a
+    // cell change as the list of cells it leaves.
     private readonly Queue<List<Entity>?> _unconfirmed = new();
     private int _areaChanges;
     private List<Entity>? _cellChange;
 
-    /// <summary>The player this ledger runs for; known once the connection has its player id.</summary>
+    /// <summary>The player this ledger belongs to. Set once the connection has been given its player id.</summary>
     public PlayerId LocalPlayer
     {
         get => localPlayer;
         set => localPlayer = value;
     }
 
-    /// <summary>The connection ended: every networked entity goes, owed to nobody, and nothing is seen any more.</summary>
+    /// <summary>
+    /// Called when the connection ended. Deletes every networked entity without sending anything, and forgets every
+    /// scope.
+    /// </summary>
     public void Reset()
     {
         Changing();
@@ -73,25 +76,29 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         => Sees(localPlayer, scope);
 
     /// <summary>
-    /// Whether the local player may create or delete in the scope: it sees it; outside the global scope, no change of
-    /// area is unconfirmed, since until then a scope it holds may be one it is leaving or left and rejoined; it is not
-    /// a cell the unconfirmed change of cells leaves; and it is not the player scope of another player, a read-only view.
+    /// True if the local player may create or delete entities in the scope. All of these must hold. The player sees the
+    /// scope. Outside the global scope, no area change is unconfirmed: until the server answers, the player may be
+    /// leaving the scope, or may have left and rejoined it. The scope is not a cell that an unconfirmed cell change
+    /// leaves. The scope is not another player's player scope, which is read-only.
     /// </summary>
     public bool MayChange(Entity scope)
         => Sees(scope) && !MayBeLeaving(scope)
            && (scope == default || !scope.HasComponent<PlayerScopeComponent>() || scope.GetComponent<MetadataComponent>().Owner == localPlayer);
 
-    /// <summary>Whether the local player may delete the entity: its own, client-deletable, in a scope it <see cref="MayChange"/>.</summary>
+    /// <summary>
+    /// True if the local player may delete the entity: it owns it, the entity is client-deletable, and
+    /// <see cref="MayChange"/> allows its scope.
+    /// </summary>
     public bool MayDelete(Entity entity)
         => entity.GetComponent<MetadataComponent>().Owner == localPlayer && ClientDeletable.Is(entity) && MayChange(ScopeOf(entity));
 
-    // Whether an unconfirmed change of area or cells may be taking the local player out of the scope.
+    // True if an unconfirmed area or cell change might take the local player out of the scope.
     private bool MayBeLeaving(Entity scope)
         => scope != default && (_areaChanges > 0 || (_cellChange is not null && _cellChange.Contains(scope)));
 
     /// <summary>
-    /// Whether the local player may ask to change its cells: it is properly in an area, every change of area confirmed
-    /// and the area sent, and no change of cells is unconfirmed.
+    /// True if the local player may ask the server to change its cells. It must see an area, have no unconfirmed area
+    /// change, and have no unconfirmed cell change.
     /// </summary>
     public bool MayChangeCells
     {
@@ -110,14 +117,20 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         }
     }
 
-    /// <summary>The local player asked the server to join an area or leave its area; allowed with a change of cells unconfirmed.</summary>
+    /// <summary>
+    /// Records that the local player asked the server to join or leave an area. Allowed while a cell change is
+    /// unconfirmed.
+    /// </summary>
     public void AreaChangeRequested()
     {
         _areaChanges++;
         _unconfirmed.Enqueue(null);
     }
 
-    /// <summary>The local player asked the server to change its cells, leaving these; throws unless <see cref="MayChangeCells"/>.</summary>
+    /// <summary>
+    /// Records that the local player asked the server to change its cells and will leave the given ones. Throws unless
+    /// <see cref="MayChangeCells"/>.
+    /// </summary>
     public void CellChangeRequested(IEnumerable<Entity> cellsLeft)
     {
         if (!MayChangeCells)
@@ -127,7 +140,10 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         _unconfirmed.Enqueue(_cellChange);
     }
 
-    /// <summary>The local player asked the server for these active cells, leaving the others it sees.</summary>
+    /// <summary>
+    /// Records that the local player asked the server for this set of active cells. Every other cell it sees is treated
+    /// as being left.
+    /// </summary>
     public void ActiveCellsRequested(CellId[] cells)
     {
         var left = new List<Entity>();
@@ -141,8 +157,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     }
 
     /// <summary>
-    /// The server confirmed the oldest change of area the local player asked for. A change of cells asked for before
-    /// it and still unconfirmed was not taken, the player being in no area by then, and is forgotten.
+    /// Records that the server confirmed the oldest unconfirmed area change. Cell changes requested before it that are
+    /// still unconfirmed are dropped: the server ignored them, because the player was in no area at that point.
     /// </summary>
     public void AreaChangeConfirmed()
     {
@@ -159,8 +175,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     }
 
     /// <summary>
-    /// The server confirmed the change of cells the local player asked for. It says the same unasked when it clears
-    /// the cells of a player that leaves its area, which confirms nothing.
+    /// Records that the server confirmed the pending cell change. The server sends the same message, unrequested, when
+    /// it clears the cells of a player that leaves its area. That case is ignored.
     /// </summary>
     public void CellChangeConfirmed()
     {
@@ -172,7 +188,10 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         _cellChange = null;
     }
 
-    /// <summary>Creates an entity owned by the local player in a scope it may change, owed to the server.</summary>
+    /// <summary>
+    /// Creates an entity owned by the local player in a scope where <see cref="MayChange"/> allows it, and marks it to
+    /// be sent to the server.
+    /// </summary>
     public Entity Create(ArchetypeId archetype, Entity scope)
     {
         if (!MayChange(scope))
@@ -184,7 +203,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         return entity;
     }
 
-    /// <summary>Deletes a client-deletable entity the local player owns, owed to the server.</summary>
+    /// <summary>
+    /// Deletes an entity that <see cref="MayDelete"/> allows, and records the delete to be sent to the server.
+    /// </summary>
     public void Delete(Entity entity)
     {
         if (!MayDelete(entity))
@@ -195,8 +216,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     }
 
     /// <summary>
-    /// The server says the local player now sees this scope, with the scope's own entity unless it is the global scope;
-    /// the scope's entities follow in the same message. Returns the scope entity, a null entity for the global scope.
+    /// Applies the server's message that the local player now sees a scope. The message carries the scope's own entity,
+    /// except for the global scope, followed by the entities in the scope. Returns the scope entity, or a null entity
+    /// for the global scope.
     /// </summary>
     public Entity ApplyEnterScope(NetworkId scope, MetadataComponent? scopeEntity)
     {
@@ -233,7 +255,10 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         }
     }
 
-    /// <summary>The server says the local player no longer sees this scope: its entities are deleted here, owing nothing.</summary>
+    /// <summary>
+    /// Applies the server's message that the local player no longer sees a scope. The scope's entities are deleted
+    /// locally and nothing is sent back.
+    /// </summary>
     public void ApplyLeaveScope(NetworkId scopeNetId)
     {
         Changing();
@@ -258,7 +283,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         }
     }
 
-    /// <summary>An entity the server sent; one the client already holds takes the new scope and owner.</summary>
+    /// <summary>
+    /// Applies an entity sent by the server. If the client already has it, only its scope and owner are updated.
+    /// </summary>
     public Entity ApplyCreate(NetworkId scopeNetId, MetadataComponent meta)
     {
         Changing();
@@ -283,8 +310,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     }
 
     /// <summary>
-    /// The server deleted an entity; one the client deleted itself is gone already. Deleting a player entity also ends
-    /// seeing its player scope, with everything in it.
+    /// Applies a delete sent by the server. Does nothing if the client already deleted the entity itself. Deleting a
+    /// player entity also removes that player's scope and everything in it.
     /// </summary>
     public void ApplyDelete(NetworkId netId)
     {
@@ -314,8 +341,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     }
 
     /// <summary>
-    /// An entity the server moved, read against what the client holds and sees now: a move if it holds the entity and
-    /// sees the new scope, a create if it sees the new scope only, a delete if it holds the entity only, else nothing.
+    /// Applies a scope change sent by the server. What happens depends on what the client has at that moment. If it has
+    /// the entity and sees the new scope, the entity is moved. If it only sees the new scope, the entity is created. If
+    /// it only has the entity, the entity is deleted. Otherwise nothing happens.
     /// </summary>
     public void ApplyScopeChange(NetworkId scopeNetId, MetadataComponent meta)
     {
@@ -345,14 +373,16 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         }
     }
 
-    /// <summary>One create entry per scope with unsent creates, and one delete entry, each owed to the server.</summary>
+    /// <summary>
+    /// Adds one create entry for each scope that has unsent entities, and one delete entry for all recorded deletes.
+    /// </summary>
     protected override void Collect()
     {
         _createScopes.Clear();
         foreach (var scope in MarkedGroups().Keys.Select(selection => selection.Scope))
         {
-            // What was created in a scope the server has not let the player into is not the server's to hear of, and
-            // what was created in one the player may be leaving waits for the server's answer.
+            // Two kinds of scope are skipped. A scope the server has not told the player it sees gets no creates sent
+            // for it. A scope the player may be leaving keeps its creates until the server confirms the change.
             if (_seen.ContainsKey(scope) && !MayBeLeaving(scope) && !_createsSent.Contains(scope) && !_createScopes.Contains(scope))
                 _createScopes.Add(scope);
         }
@@ -403,7 +433,10 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
             ? scope
             : throw new InvalidOperationException($"The server named scope {scopeNetId}, which the client does not hold");
 
-    /// <summary>The scope entity a net id names, a null entity for the global scope; false if the client holds none.</summary>
+    /// <summary>
+    /// Finds the scope entity for a net id. The default net id gives a null entity, the global scope. Returns false if
+    /// the client has no entity with that id.
+    /// </summary>
     private bool TryGetScope(NetworkId scopeNetId, out Entity scope)
     {
         scope = default;
@@ -416,7 +449,7 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         return true;
     }
 
-    /// <summary>Stops seeing a scope whose entity is gone already.</summary>
+    /// <summary>Removes a scope from the seen scopes when its entity is already gone.</summary>
     private void Forget(NetworkId scopeNetId)
     {
         foreach (var pair in _seen)

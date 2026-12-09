@@ -25,13 +25,21 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     // NOTE: This event will be fired on the ECS thread.
     public event Action<NetworkId, Entity>? OnEntityDelete;
 
-    /// <summary>A networked entity was created here, tagged <see cref="LocallyCreatedEntityTag"/>.</summary>
+    /// <summary>
+    /// Raised when a networked entity is created on this machine. The entity already has
+    /// <see cref="LocallyCreatedEntityTag"/>.
+    /// </summary>
     public event Action<Entity>? OnEntityCreated;
 
-    /// <summary>When set, moves an entity to another scope in place of <see cref="MoveToScope"/>'s own delete and create.</summary>
+    /// <summary>
+    /// If set, <see cref="MoveToScope"/> calls this to move an entity instead of deleting it and creating it again.
+    /// </summary>
     public Action<Entity, Entity?>? MoveOverride;
 
-    /// <summary>When set, says whether this side may delete a networked entity; a refused one is left as it is.</summary>
+    /// <summary>
+    /// If set, called before a networked entity is deleted. Returning false refuses the delete and leaves the entity
+    /// unchanged.
+    /// </summary>
     public Func<Entity, bool>? DeleteGuard;
 
     public NetworkedEntityManager(

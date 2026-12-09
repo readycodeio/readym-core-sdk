@@ -1,6 +1,6 @@
 namespace ReadyM.Api.Multiplayer.Accounting;
 
-/// <summary>What a ledger entry owes its players.</summary>
+/// <summary>What a ledger entry tells its players.</summary>
 internal enum LedgerEntryKind : byte
 {
     EnterScope,

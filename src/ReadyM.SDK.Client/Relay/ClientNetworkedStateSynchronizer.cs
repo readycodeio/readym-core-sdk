@@ -66,7 +66,10 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     private readonly SystemGroup _clearDirtySystemGroup;
 
-    /// <summary>What the server has let the local player see, and what the player's own creates and deletes owe the server.</summary>
+    /// <summary>
+    /// The client's ledger: which scopes the server lets the local player see, and which of its own creates and deletes
+    /// still have to be sent.
+    /// </summary>
     internal ClientLedger Ledger { get; }
 
     protected SystemGroup ReceiveSystemGroup { get; }
@@ -147,18 +150,19 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         // When an ECS change scope message is received, the client moves an entity it already has into another scope. No response is sent to the server.
         RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsChangeScope, OnEcsChangeScopeMessageHandler);
 
-        // When the server says the player has left a scope, the client deletes what it still holds of it.
+        // When the server says the player left a scope, the client deletes the entities of that scope it still has.
         RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsLeaveScope, OnEcsLeaveScopeMessageHandler);
 
         // When interned strings are received, the client adds them to its copy of the server's index, in order with
         // the messages around them. No response is sent to the server.
         RelayClient.AddBuiltInMessageHandler(RelayMessageCode.EcsInternedStrings, OnEcsInternedStringsMessageHandler);
 
-        // The end of a connection is taken in order with the entity messages around it.
+        // Handled on the receive scheduler, so the disconnect is processed in order with the entity messages around it.
         RelayClient.OnDisconnected += OnDisconnectedHandler;
 
-        // The ledger hears of every change of area or cells asked for, and of the server's answer in order with the
-        // entity messages around it: in between, the scopes the change may leave take no create and no delete.
+        // The ledger is told about every area or cell change request, and about the server's confirmation in order with
+        // the entity messages around it. Between the two, no entity is created or deleted in a scope the change may
+        // leave.
         RelayClient.OnRequestedJoinArea += OnRequestedJoinAreaHandler;
         RelayClient.OnRequestedLeaveArea += OnRequestedLeaveAreaHandler;
         RelayClient.OnRequestedSetActiveCells += OnRequestedSetActiveCellsHandler;
@@ -226,8 +230,9 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     private void OnRequestedLeaveAreaHandler() => Tell(static (ledger, _) => ledger.AreaChangeRequested(), []);
 
-    // Asked while an area change is unconfirmed, the request still goes out and the server takes it after that change;
-    // every scope is held back until then anyway, so there is no cell to mark as being left.
+    // While an area change is unconfirmed the ledger would refuse the request. It is sent anyway and the server applies
+    // it after the area change. The ledger does not need to record it, because it already blocks every scope outside
+    // the global one until the area change is confirmed.
     private void OnRequestedSetActiveCellsHandler(Api.Helpers.ReadOnlyList<CellId> cells)
         => Tell(static (ledger, asked) =>
         {
@@ -235,8 +240,9 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
                 ledger.ActiveCellsRequested(asked);
         }, [.. cells]);
 
-    // A request made on the ECS thread is heard at once, so nothing made after it goes out ahead of the answer; one
-    // made on another thread is heard in order with the messages received, which its answer is among.
+    // On the ECS thread the ledger is told immediately, so nothing created afterwards can be sent before the request is
+    // recorded. On another thread the call is queued on the receive scheduler, which also delivers the server's answer,
+    // so the two stay in order.
     private void Tell(Action<ClientLedger, CellId[]> request, CellId[] cells)
     {
         if (State.World.IsOnOwnThread)
@@ -260,7 +266,8 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             var scopeNetId = readerCopy.Get<NetworkId>();
             var metas = ReadMetas(readerCopy);
 
-            // An area's or a cell's snapshot carries its scope entity; a player's is held already, from the global one.
+            // The snapshot of an area or a cell contains its scope entity. A player's scope entity was already received
+            // in the global snapshot.
             MetadataComponent? scopeMeta = null;
             foreach (var meta in metas)
             {
@@ -312,7 +319,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         return metas;
     }
 
-    // Applies each entity but the scope's own, and returns the player entities that were not here before.
+    // Applies every entity except the scope's own. Returns the player entities that did not exist here before.
     private List<Entity> Create(NetworkId scopeNetId, MetadataComponent[] metas)
     {
         var players = new List<Entity>();
@@ -358,7 +365,8 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             var newOwner = readerCopy.Get<PlayerId>();
             while (readerCopy.TryGetNetworkId(out var netId))
             {
-                // A move comes with its owner, changed or not.
+                // The server sends an ownership message after every scope change, even when the owner is the same, so
+                // an unchanged owner is skipped.
                 if (!self.NetEntity.TryGetEntityByNetworkId(netId, out var entity)
                     || entity.Value.GetComponent<MetadataComponent>().Owner == newOwner)
                 {

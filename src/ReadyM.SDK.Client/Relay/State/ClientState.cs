@@ -250,10 +250,11 @@ internal class ClientState : IDisposable
         }
     }
 
-    // The requested set, else the confirmed one while a cell scope of it has not arrived.
+    // Uses the requested cells if a request is open. Otherwise uses the confirmed cells, but only while one of their
+    // cell scopes has not arrived yet.
     private void CapturePendingActiveCells()
     {
-        // Read before the confirmed set: RelayClient takes in the server's answer before it clears its request.
+        // Read before the confirmed set, because RelayClient stores the server's answer before it clears the request.
         var requested = _relayClient.RequestedActiveCells;
         CellId[]? confirmed;
         lock (_lock)
@@ -288,8 +289,8 @@ internal class ClientState : IDisposable
     }
 
     /// <summary>
-    /// A scope's snapshot was applied: the global one connects the local player, an area's joins it, a cell's activates
-    /// it. A null entity is the global scope. ECS thread.
+    /// Called after a scope's snapshot was applied. The global snapshot connects the local player, an area snapshot
+    /// makes it join the area, and a cell snapshot activates the cell. A null entity is the global scope. ECS thread.
     /// </summary>
     internal void ScopeEntered(Entity scope)
     {
@@ -384,7 +385,10 @@ internal class ClientState : IDisposable
             PlayerEntityArrived(entity, OtherPlayerCreatedReason.NotifyAfterSelfConnected);
     }
 
-    /// <summary>A player's entity was created here; another player's is how the client learns of that player. ECS thread.</summary>
+    /// <summary>
+    /// Called when a player entity was created here. For another player's entity, this is how the client learns that
+    /// the player exists. ECS thread.
+    /// </summary>
     internal void PlayerEntityArrived(Entity entity, OtherPlayerCreatedReason reason = OtherPlayerCreatedReason.OtherConnected)
     {
         var playerId = entity.GetComponent<PlayerScopeComponent>().PlayerId;
@@ -411,8 +415,8 @@ internal class ClientState : IDisposable
     }
 
     /// <summary>
-    /// The local player stops seeing a scope, which can still be read: its area, one of its cells, or another player's
-    /// entity. ECS thread.
+    /// Called when the local player stops seeing a scope: its area, one of its cells, or another player's entity. The
+    /// scope can still be read. ECS thread.
     /// </summary>
     internal void ScopeLeaving(Entity scope)
     {
@@ -442,7 +446,10 @@ internal class ClientState : IDisposable
         }
     }
 
-    /// <summary>The connection ended: every scope is left and every player forgotten; the entities go next. ECS thread.</summary>
+    /// <summary>
+    /// Called when the connection ended. Leaves every scope and forgets every player. The caller deletes the entities
+    /// afterwards. ECS thread.
+    /// </summary>
     internal void Disconnected(DisconnectedReason reason)
     {
         lock (_lock)
@@ -511,7 +518,7 @@ internal class ClientState : IDisposable
             _localPlayerEntry = entry;
     }
 
-    // Brings the area's players in line with who the server says is in it, among the players known here.
+    // Updates the area's player list to match the players the server reports, limited to players known on this client.
     private void ReconcileAreaPlayers(OtherPlayerInsideAreaReason reason, bool force = false)
     {
         if (_currentAreaEntry is not { } area)
