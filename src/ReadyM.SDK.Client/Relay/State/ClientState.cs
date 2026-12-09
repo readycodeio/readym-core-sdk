@@ -542,6 +542,16 @@ internal class ClientState : IDisposable
                         InvalidateRange(lastConnectedIndex.Value, i);
                         pendingEvent.Invalidated = true;
                     }
+                    else
+                    {
+                        // A waiting join or change of cells never gets its scope after a disconnect
+                        if (lastJoinedDimensionIndex is { } joinedDimension)
+                            InvalidateOne(joinedDimension);
+                        if (lastJoinedAreaIndex is { } joinedArea)
+                            InvalidateRange(joinedArea, i - 1, IsAreaEvent);
+                        else if (lastSetCellsIndex is { } setCells)
+                            InvalidateOne(setCells);
+                    }
 
                     lastConnectedIndex = null;
                     playerId = null;
@@ -595,6 +605,11 @@ internal class ClientState : IDisposable
                         // NOTE: Remove all events from the current areaId, including the current event.
                         InvalidateRange(lastJoinedAreaIndex.Value, i, IsAreaEvent);
                         pendingEvent.Invalidated = true;
+                    }
+                    else if (lastSetCellsIndex is { } setCells)
+                    {
+                        // A waiting change of cells never gets its cells after the leave
+                        InvalidateOne(setCells);
                     }
 
                     lastJoinedAreaIndex = null;
