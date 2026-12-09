@@ -24,7 +24,8 @@ public enum RelayMessageCode : ushort
     EcsChangeScope = 11,
     EcsInternedStrings = 12,
     DimensionEvent = 13,
+    EcsLeaveScope = 14,
 
-    MaxBuiltInEvent = DimensionEvent,
+    MaxBuiltInEvent = EcsLeaveScope,
     MinAnyCustomEvent = MaxBuiltInEvent + 1,
 }

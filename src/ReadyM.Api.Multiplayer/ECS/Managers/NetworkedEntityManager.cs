@@ -25,6 +25,23 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     // NOTE: This event will be fired on the ECS thread.
     public event Action<NetworkId, Entity>? OnEntityDelete;
 
+    /// <summary>
+    /// Raised when a networked entity is created on this machine. The entity already has
+    /// <see cref="LocallyCreatedEntityTag"/>.
+    /// </summary>
+    public event Action<Entity>? OnEntityCreated;
+
+    /// <summary>
+    /// If set, <see cref="MoveToScope"/> calls this to move an entity instead of deleting it and creating it again.
+    /// </summary>
+    public Action<Entity, Entity?>? MoveOverride;
+
+    /// <summary>
+    /// If set, called before a networked entity is deleted. Returning false refuses the delete and leaves the entity
+    /// unchanged.
+    /// </summary>
+    public Func<Entity, bool>? DeleteGuard;
+
     public NetworkedEntityManager(
         Store world,
         IPlayerIdProvider playerIdProvider,
@@ -95,6 +112,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         });
 
         _logger.LogDebug("Network entity {Archetype} {NetId} created (locally)", meta.Archetype, meta.NetId);
+        OnEntityCreated?.Invoke(entity);
 
         return (entity, netId);
     }
@@ -125,6 +143,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         Entity? current = entity.TryGetComponent<InScopeComponent>(out var inScope) ? inScope.ScopeEntity : null;
         if (current == scopeEntity)
             return;
+
+        if (MoveOverride is { } move)
+        {
+            move(entity, scopeEntity);
+            return;
+        }
 
         var meta = entity.GetComponent<MetadataComponent>();
 
@@ -293,6 +317,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         if (entity.Tags.Has<ScopeEntityTag>())
         {
             _logger.LogError("Attempted to delete scope entity {EntityId}. Scope entities are owned by the server.", entityId);
+            return false;
+        }
+
+        if (DeleteGuard is { } mayDelete && entity.HasComponent<MetadataComponent>() && !mayDelete(entity))
+        {
+            _logger.LogWarning("Refused to delete {NetId}: it is not this side's to delete now.", entity.GetComponent<MetadataComponent>().NetId);
             return false;
         }
 
