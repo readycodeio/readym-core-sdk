@@ -62,8 +62,6 @@ internal class HotSwappableRelayClient(ILogger logger) : IRelayClient
         client.OnRequestedJoinArea += OnRequestedJoinAreaHandler;
         client.OnRequestedSetActiveCells += OnRequestedSetActiveCellsHandler;
         client.OnJoinedArea += OnJoinedAreaHandler;
-        client.OnJoinedDimension += OnJoinedDimensionHandler;
-        client.OnLeftDimension += OnLeftDimensionHandler;
         client.OnRequestedLeaveArea += OnRequestedLeaveAreaHandler;
         client.OnLeftArea += OnLeftAreaHandler;
         client.OnActiveCellsSet += OnActiveCellsSetHandler;
@@ -89,8 +87,6 @@ internal class HotSwappableRelayClient(ILogger logger) : IRelayClient
         client.OnLeftArea -= OnLeftAreaHandler;
         client.OnRequestedLeaveArea -= OnRequestedLeaveAreaHandler;
         client.OnRequestedSetActiveCells -= OnRequestedSetActiveCellsHandler;
-        client.OnLeftDimension -= OnLeftDimensionHandler;
-        client.OnJoinedDimension -= OnJoinedDimensionHandler;
         client.OnJoinedArea -= OnJoinedAreaHandler;
         client.OnRequestedJoinArea -= OnRequestedJoinAreaHandler;
         client.OnOtherPlayerDisconnected -= OnOtherPlayerDisconnectedHandler;
@@ -132,8 +128,6 @@ internal class HotSwappableRelayClient(ILogger logger) : IRelayClient
     public event Action<AreaId>? OnRequestedJoinArea;
     public event Action<ReadOnlyList<CellId>>? OnRequestedSetActiveCells;
     public event Action<IRelayClientNetworkThreadContext, FullAreaId>? OnJoinedArea;
-    public event Action<IRelayClientNetworkThreadContext, DimensionId>? OnJoinedDimension;
-    public event Action<IRelayClientNetworkThreadContext>? OnLeftDimension;
     public event Action? OnRequestedLeaveArea;
     public event Action<IRelayClientNetworkThreadContext>? OnLeftArea;
     public event Action<IRelayClientNetworkThreadContext>? OnActiveCellsSet;
@@ -286,12 +280,6 @@ internal class HotSwappableRelayClient(ILogger logger) : IRelayClient
 
     private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, FullAreaId areaId)
         => OnJoinedArea?.Invoke(context, areaId);
-
-    private void OnJoinedDimensionHandler(IRelayClientNetworkThreadContext context, DimensionId dimension)
-        => OnJoinedDimension?.Invoke(context, dimension);
-
-    private void OnLeftDimensionHandler(IRelayClientNetworkThreadContext context)
-        => OnLeftDimension?.Invoke(context);
 
     private void OnRequestedLeaveAreaHandler()
         => OnRequestedLeaveArea?.Invoke();

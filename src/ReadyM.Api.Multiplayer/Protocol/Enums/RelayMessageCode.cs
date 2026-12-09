@@ -23,7 +23,7 @@ public enum RelayMessageCode : ushort
     RequestSetActiveCellsEvent = 10,
     EcsChangeScope = 11,
     EcsInternedStrings = 12,
-    DimensionEvent = 13,
+    // 13 was DimensionEvent: a client learns its dimension from the dimension scope's snapshot and leave.
     EcsLeaveScope = 14,
 
     MaxBuiltInEvent = EcsLeaveScope,
