@@ -83,7 +83,7 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
 
     /// <summary>Whether the local player may delete the entity: its own, client-deletable, in a scope it <see cref="MayChange"/>.</summary>
     public bool MayDelete(Entity entity)
-        => entity.GetComponent<MetadataComponent>().Owner == localPlayer && entity.Tags.Has<ClientDeletableTag>() && MayChange(ScopeOf(entity));
+        => entity.GetComponent<MetadataComponent>().Owner == localPlayer && ClientDeletable.Is(entity) && MayChange(ScopeOf(entity));
 
     // Whether an unconfirmed change of area or cells may be taking the local player out of the scope.
     private bool MayBeLeaving(Entity scope)
