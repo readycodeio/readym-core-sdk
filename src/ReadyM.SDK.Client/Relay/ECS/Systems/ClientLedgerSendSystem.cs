@@ -28,10 +28,18 @@ internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, N
 
         foreach (var entry in _batch)
         {
-            if (entry.Kind == LedgerEntryKind.Create)
-                SendCreate(entry);
-            else
-                SendDeletes(entry);
+            // Reported as sent even when it failed: an entry left pending makes the ledger refuse every change after it.
+            try
+            {
+                if (entry.Kind == LedgerEntryKind.Create)
+                    SendCreate(entry);
+                else
+                    SendDeletes(entry);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Could not send ledger entry {Id} ({Kind}) of scope {Scope}, the server misses it", entry.Id, entry.Kind, entry.ScopeNetId);
+            }
 
             ledger.Sent(entry);
         }
