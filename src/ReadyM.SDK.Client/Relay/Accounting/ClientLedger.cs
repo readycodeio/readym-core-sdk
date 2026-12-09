@@ -81,9 +81,9 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
         => Sees(scope) && !MayBeLeaving(scope)
            && (scope == default || !scope.HasComponent<PlayerScopeComponent>() || scope.GetComponent<MetadataComponent>().Owner == localPlayer);
 
-    /// <summary>Whether the local player may delete the entity: its own, in a scope it <see cref="MayChange"/>.</summary>
+    /// <summary>Whether the local player may delete the entity: its own, client-deletable, in a scope it <see cref="MayChange"/>.</summary>
     public bool MayDelete(Entity entity)
-        => entity.GetComponent<MetadataComponent>().Owner == localPlayer && MayChange(ScopeOf(entity));
+        => entity.GetComponent<MetadataComponent>().Owner == localPlayer && entity.Tags.Has<ClientDeletableTag>() && MayChange(ScopeOf(entity));
 
     // Whether an unconfirmed change of area or cells may be taking the local player out of the scope.
     private bool MayBeLeaving(Entity scope)
@@ -187,9 +187,8 @@ internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity
     /// <summary>Deletes a client-deletable entity the local player owns, owed to the server.</summary>
     public void Delete(Entity entity)
     {
-        var meta = entity.GetComponent<MetadataComponent>();
-        if (meta.Owner != localPlayer || !entity.Tags.Has<ClientDeletableTag>() || !MayChange(ScopeOf(entity)))
-            throw new InvalidOperationException($"The local player cannot delete {meta.NetId}: only its own client-deletable entities, where MayChange allows");
+        if (!MayDelete(entity))
+            throw new InvalidOperationException($"The local player cannot delete {entity.GetComponent<MetadataComponent>().NetId}: only its own client-deletable entities, where MayChange allows");
 
         Changing();
         entity.DeleteEntity();
