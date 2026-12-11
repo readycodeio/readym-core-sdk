@@ -14,7 +14,7 @@ namespace ReadyM.BugReports;
 /// </summary>
 public sealed class BugReportSender : IBugReports
 {
-    private const string UploadUrlPath = "bug-reports/upload-url";
+    private const string UploadUrlPath = "api/bug-reports/upload-url";
 
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 

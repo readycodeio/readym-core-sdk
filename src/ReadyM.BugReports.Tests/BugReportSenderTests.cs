@@ -24,7 +24,7 @@ public sealed class BugReportSenderTests
         Assert.Equal(2, handler.Requests.Count);
 
         var ask = handler.Requests[0];
-        Assert.Equal((HttpMethod.Get, Api + "/bug-reports/upload-url", "Bearer token-123"), (ask.Method, ask.Uri, ask.Authorization));
+        Assert.Equal((HttpMethod.Get, Api + "/api/bug-reports/upload-url", "Bearer token-123"), (ask.Method, ask.Uri, ask.Authorization));
 
         var post = handler.Requests[1];
         Assert.Equal((HttpMethod.Post, UploadUrl, "Bearer token-123"), (post.Method, post.Uri, post.Authorization));

@@ -55,7 +55,7 @@ player is told is the mod's to decide. Reports are spaced out: one sent too soon
 
 The SDK adds the rest and a mod cannot change it: the tails of the log files the game names, as one text, and the
 context (game, version, player, server). `BugReportSender` asks the ReadyM API where reports go
-(`GET {api}/bug-reports/upload-url`) and posts one multipart form there with the parts `report` (JSON),
+(`GET {api}/api/bug-reports/upload-url`) and posts one multipart form there with the parts `report` (JSON),
 `screenshot` (PNG) and `logs` (text), each request carrying the launcher's token. Everything is held in memory:
 nothing of a report is written to the player's disk, sent or not.
 
