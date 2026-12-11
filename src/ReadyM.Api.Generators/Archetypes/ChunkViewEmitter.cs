@@ -1,5 +1,7 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -20,7 +22,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </remarks>
 internal static class ChunkViewEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, ChunkNames chunks, bool chunkWrites = true)
+    public static void Emit(SourceWriter writer, DeclarationModel model, ChunkNames chunks, Compilation compilation, bool chunkWrites = true)
     {
         var view = ArchetypeNames.ViewOf(model.Symbol);
         var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
@@ -43,8 +45,11 @@ internal static class ChunkViewEmitter
 
             EmitConstructor(writer, view, fields, chunks);
             EmitBinding(writer, model, qualified, slots, chunks);
+            EmitOf(writer, model, qualified, slots, chunks, compilation);
             EmitAccessors(writer, model, slots, chunkWrites);
         }
+
+        EmitAsView(writer, model, qualified, slots, compilation);
     }
 
     /// <summary>
@@ -130,6 +135,202 @@ internal static class ChunkViewEmitter
         writer.Line("/// chunk, so it costs a lookup per value; inside the loop the view is the cheaper way to read.");
         writer.Line("/// </remarks>");
         writer.Line($"public {model.QualifiedName} Keep() => new(Handle);");
+    }
+
+    /// <summary>
+    /// A view over components a caller already holds, in place: the chunk each one is made of is one component
+    /// long, read at index 0, and the entity is the caller's own reference.
+    /// </summary>
+    /// <remarks>
+    /// Skipped when a held component cannot be named from the assembly being compiled, which is the case for the
+    /// generated component of a shape declared in another assembly: it is internal to that one.
+    /// </remarks>
+    private static void EmitOf(
+        SourceWriter writer,
+        DeclarationModel model,
+        string qualified,
+        IReadOnlyList<Slot> slots,
+        ChunkNames chunks,
+        Compilation compilation)
+    {
+        var held = Held(slots).Select(slot => ComponentOf(model, slot, compilation)).ToList();
+
+        if (held.Count == 0 || held.Any(component => !component.Nameable))
+            return;
+
+        var names = ParameterNames(held);
+        var parameters = held.Select((component, index) => $"ref {component.Qualified} {names[index]}")
+            .Append($"in {ArchetypeNames.RawEntity} entity")
+            .Append($"{ArchetypeNames.EntityHandle} world");
+        var arguments = names.Select(name => $"{chunks.ComponentChunk}.Of(ref {name})")
+            .Concat(["in entity", "world", "0"]);
+
+        writer.Line();
+        writer.Line("/// <summary>");
+        writer.Line("/// Over the components where they lie, for a caller that already holds them. Valid only as long as they are.");
+        writer.Line("/// </summary>");
+        writer.Line("/// <remarks>");
+        writer.Line("/// <paramref name=\"world\"/> is any handle of the world the entity lives in: the view uses only the entity API it carries.");
+        writer.Line("/// The components and the entity must be the same entity's, and the view must not live across a structural change to it.");
+        writer.Line("/// </remarks>");
+        writer.Line("/// <exclude />");
+        writer.Line(ArchetypeNames.Hidden);
+        writer.Line($"{AccessOf(model, held)} static {qualified} Of({string.Join(", ", parameters)})");
+        writer.Line($"    => new({string.Join(", ", arguments)});");
+    }
+
+    /// <summary>
+    /// The way to a view from the component itself, after a view over one component, and only for the shape that
+    /// itself declares that component. The extension is <c>AsView</c>, or <c>As{Shape}View</c> where several shapes
+    /// in this compilation each declare the same component through <c>[ExplicitComponent]</c>, because two
+    /// extensions of one name on one component would not be callable.
+    /// </summary>
+    private static void EmitAsView(
+        SourceWriter writer,
+        DeclarationModel model,
+        string qualified,
+        IReadOnlyList<Slot> slots,
+        Compilation compilation)
+    {
+        var held = Held(slots);
+
+        // Only the shape that declares the component: one that merely includes another shape's gets Of and
+        // nothing else, so declaring it cannot rename what the declaring shape's callers already write.
+        if (held.Count != 1 || held[0].Include is not null)
+            return;
+
+        var component = ComponentOf(model, held[0], compilation);
+
+        if (!component.Nameable)
+            return;
+
+        var method = model.ExplicitComponent is not null && DeclaredOverCount(component.Qualified, compilation) > 1
+            ? $"As{ArchetypeNames.ViewOf(model.Symbol)}"
+            : "AsView";
+
+        writer.Line();
+        writer.Line("/// <exclude />");
+        writer.Line(ArchetypeNames.Hidden);
+
+        using (writer.Braces($"{AccessOf(model, [component])} static class {ArchetypeNames.ViewOf(model.Symbol)}Of"))
+        {
+            writer.Line("/// <exclude />");
+            writer.Line(ArchetypeNames.Hidden);
+            writer.Line($"public static {qualified} {method}(this ref {component.Qualified} component, in {ArchetypeNames.Entity} entity, {ArchetypeNames.EntityHandle} world)");
+            writer.Line($"    => {qualified}.Of(ref component, in entity.RawEntity, world);");
+        }
+    }
+
+    /// <summary>
+    /// Public only when the shape and every component named are: a public method cannot take an internal type,
+    /// and a generated component is internal.
+    /// </summary>
+    private static string AccessOf(DeclarationModel model, IReadOnlyList<HeldComponent> held)
+        => model.Access == "public" && held.All(component => component.IsPublic) ? "public" : "internal";
+
+    /// <summary>The component a held slot reads, and whether this compilation can name it.</summary>
+    private static HeldComponent ComponentOf(DeclarationModel model, Slot slot, Compilation compilation)
+    {
+        var owner = slot.Include is null ? model : DeclarationModel.For(slot.Include.Type);
+
+        if (owner.ExplicitComponent is { } explicitComponent)
+            return new HeldComponent(
+                owner.QualifiedComponent,
+                explicitComponent.Name,
+                compilation.IsSymbolAccessibleWithin(explicitComponent, compilation.Assembly),
+                IsPublic(explicitComponent));
+
+        // One declared here is generated here, internal. One that arrived as metadata is found by name, and
+        // is nameable only where its assembly lets this one see it.
+        var nameable = !owner.Symbol.DeclaringSyntaxReferences.IsEmpty
+                       || compilation.GetTypeByMetadataName(MetadataNameOf(owner)) is { } found
+                           && compilation.IsSymbolAccessibleWithin(found, compilation.Assembly);
+
+        return new HeldComponent(owner.QualifiedComponent, owner.Component, nameable, isPublic: false);
+    }
+
+    private static string MetadataNameOf(DeclarationModel owner)
+        => ArchetypeNames.NamespaceOf(owner.Symbol) is { Length: > 0 } ns ? $"{ns}.{owner.Component}" : owner.Component;
+
+    private static bool IsPublic(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+            if (current.DeclaredAccessibility != Accessibility.Public)
+                return false;
+
+        return true;
+    }
+
+    /// <summary>Each named after its component, which is how a caller with several to pass tells them apart.</summary>
+    private static IReadOnlyList<string> ParameterNames(IReadOnlyList<HeldComponent> held)
+    {
+        if (held.Count == 1)
+            return ["component"];
+
+        var used = new HashSet<string> { "entity", "world" };
+        var names = new List<string>();
+
+        foreach (var component in held)
+        {
+            var plain = component.Name.ToLowerFirst();
+            var name = SyntaxFacts.GetKeywordKind(plain) != SyntaxKind.None ? "@" + plain : plain;
+
+            for (var attempt = 2; !used.Add(name); attempt++)
+                name = $"{plain}{attempt}";
+
+            names.Add(name);
+        }
+
+        return names;
+    }
+
+    /// <summary>
+    /// How many shapes in this compilation declare the given component as their own, which only an
+    /// <c>[ExplicitComponent]</c> can do for more than one. Scanned each time it is asked, which is only for a shape
+    /// that explicitly declares a single component.
+    /// </summary>
+    private static int DeclaredOverCount(string component, Compilation compilation)
+    {
+        var declared = 0;
+
+        foreach (var type in Declared(compilation.Assembly.GlobalNamespace))
+        {
+            var other = DeclarationModel.For(type);
+
+            if (other.ExplicitComponent is null || !other.SupportsChunks || other.QualifiedComponent != component)
+                continue;
+
+            var held = Held(Slots(other));
+
+            if (held.Count == 1 && held[0].Include is null)
+                declared++;
+        }
+
+        return declared;
+    }
+
+    /// <summary>The shapes written in this compilation: the ones that get a view generated for them.</summary>
+    private static IEnumerable<INamedTypeSymbol> Declared(INamespaceSymbol containing)
+    {
+        foreach (var type in containing.GetTypeMembers())
+            if (type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
+                    is ArchetypeNames.ArchetypeAttribute or ArchetypeNames.MixinAttribute))
+                yield return type;
+
+        foreach (var child in containing.GetNamespaceMembers())
+            foreach (var type in Declared(child))
+                yield return type;
+    }
+
+    private sealed class HeldComponent(string qualified, string name, bool nameable, bool isPublic)
+    {
+        public string Qualified { get; } = qualified;
+
+        public string Name { get; } = name;
+
+        public bool Nameable { get; } = nameable;
+
+        public bool IsPublic { get; } = isPublic;
     }
 
     private static void EmitAccessors(SourceWriter writer, DeclarationModel model, IReadOnlyList<Slot> slots, bool writes)
