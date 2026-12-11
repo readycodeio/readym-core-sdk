@@ -1,5 +1,6 @@
 ﻿using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
@@ -8,7 +9,7 @@ using ReadyM.Api.Multiplayer.Protocol.Enums;
 
 namespace ReadyM.SDK.Client.Relay;
 
-internal class HotSwappableRelayClient : IRelayClient
+internal class HotSwappableRelayClient(ILogger logger) : IRelayClient
 {
     private IRelayClient? _client;
 
@@ -310,14 +311,24 @@ internal class HotSwappableRelayClient : IRelayClient
     private void OnPingUpdatedHandler(int ping)
         => OnPingUpdated?.Invoke(ping);
     
+    // The attached client counts a message as handled once it reaches these, so an unhandled one is logged here.
     private void OnAnyBuiltInMessageHandler(ServerEventHeader header, NetDataReader reader)
-        => _handlers.InvokeServerMessage(header, reader);
+    {
+        if (!_handlers.InvokeServerMessage(header, reader))
+            logger.LogError("Unhandled built-in code: {Code}", header.EventCode);
+    }
 
     private void OnAnyServerRpcMessageHandler(ServerEventHeader header, NetDataReader reader)
-        => _handlers.InvokeServerMessage(header, reader);
+    {
+        if (!_handlers.InvokeServerMessage(header, reader))
+            logger.LogError("Unhandled server RPC code: {Code}", header.EventCode);
+    }
 
     private void OnAnyClientRpcMessageHandler(CustomRelayEventHeader header, NetDataReader reader)
-        => _handlers.InvokeClientMessage(header, reader);
+    {
+        if (!_handlers.InvokeClientMessage(header, reader))
+            logger.LogError("Unhandled client RPC code: {Code}", header.EventCode);
+    }
 
     private void OnClientUpdateHandler(IRelayClientNetworkThreadContext context)
         => OnClientUpdate?.Invoke(context);
