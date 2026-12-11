@@ -388,8 +388,7 @@ internal sealed class ClientEntityApi : IEntityApi
         if (_scope.InQuery)
             return _scope.Mark(rawEntity);
 
-        DeleteNow(rawEntity);
-        return true;
+        return DeleteNow(rawEntity);
     }
 
     public void EnterQuery() => _scope.Enter();
@@ -411,20 +410,18 @@ internal sealed class ClientEntityApi : IEntityApi
     /// A networked entity goes through the networked half: the other side is holding a copy and
     /// nothing else would tell it to let go.
     /// </summary>
-    private void DeleteNow(RawEntity rawEntity)
+    private bool DeleteNow(RawEntity rawEntity)
     {
         var entity = _store.GetEntityByRawEntity(rawEntity);
 
         if (entity.IsNull)
-            return;
+            return false;
 
         if (_networked is not null && entity.HasComponent<MetadataComponent>())
-        {
-            _networked.TryDeleteEntity(entity.Id);
-            return;
-        }
+            return _networked.TryDeleteEntity(entity.Id);
 
         entity.DeleteEntity();
+        return true;
     }
 
     private Entity Resolve(RawEntity rawEntity)

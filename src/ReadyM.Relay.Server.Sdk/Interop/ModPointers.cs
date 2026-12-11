@@ -23,4 +23,7 @@ public struct ModPointers
 
     /// <summary><see cref="ReadRuntimeCountersDelegate"/> for the runtime the mods run in. Callable from any thread.</summary>
     public IntPtr ReadRuntimeCounters;
+
+    /// <summary>A <see cref="ReadModTimingsDelegate"/>: what the mods' services cost in their last window.</summary>
+    public IntPtr ReadModTimings;
 }

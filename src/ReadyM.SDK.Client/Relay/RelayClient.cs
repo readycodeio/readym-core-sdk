@@ -483,6 +483,7 @@ internal class RelayClient : IRelayClient
         writer.Put(playerId.Value);
         writer.Put(true); // Request joining area event
         areaId.Serialize(writer);
+        OnRequestedJoinArea?.Invoke(areaId);
         SendRawMessage(writer, DeliveryMethod.ReliableOrdered);
     }
 
@@ -513,6 +514,7 @@ internal class RelayClient : IRelayClient
         writer.PutMessageCode(RelayMessageCode.RequestSetActiveCellsEvent);
         writer.Put(playerId.Value);
         writer.PutArray(_requestedActiveCells);
+        OnRequestedSetActiveCells?.Invoke(new ReadOnlyList<CellId>([.. _requestedActiveCells]));
         SendRawMessage(writer, DeliveryMethod.ReliableOrdered);
     }
 
@@ -543,6 +545,7 @@ internal class RelayClient : IRelayClient
         writer.PutMessageCode(RelayMessageCode.RequestAreaEvent);
         writer.Put(playerId.Value);
         writer.Put(false); // Request leaving area event
+        OnRequestedLeaveArea?.Invoke();
         SendRawMessage(writer, DeliveryMethod.ReliableOrdered);
     }
 

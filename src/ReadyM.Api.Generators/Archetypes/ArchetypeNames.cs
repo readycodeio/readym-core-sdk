@@ -117,6 +117,9 @@ internal static class ArchetypeNames
     public const string NetworkedComponent = "global::ReadyM.Api.Multiplayer.ECS.Components.INetworkedComponent";
 
     public const string RawEntity = "global::Friflo.Engine.ECS.RawEntity";
+
+    public const string Entity = "global::Friflo.Engine.ECS.Entity";
+
     /// <summary>The class holding the GetEnumerator that puts a shape on the chunk path.</summary>
     public static string ChunkQueryOf(INamedTypeSymbol declaration) => declaration.Name + "ChunkQuery";
 

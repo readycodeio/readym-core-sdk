@@ -29,6 +29,17 @@ public readonly ref struct ComponentChunk
             ? ref Unsafe.AsRef<byte>((void*)slot.Data)
             : ref MemoryMarshal.GetArrayDataReference(slot.Heap);
 
+    private ComponentChunk(ref byte origin) => _origin = ref origin;
+
+    /// <summary>One component, where it lies in memory, as a chunk of one read at index 0.</summary>
+    /// <remarks>
+    /// What a view made over a component reference holds. The compiler keeps the chunk from outliving the reference it
+    /// was made from; it does not protect against a structural change to the entity while the view is alive, against a
+    /// component and an entity that belong to different entities, or against a default world handle.
+    /// </remarks>
+    public static ComponentChunk Of<T>(ref T component) where T : struct
+        => new(ref Unsafe.As<T, byte>(ref component));
+
     /// <summary>Reads the element as the component it is, without copying it.</summary>
     /// <remarks>
     /// Only the assembly that declared the component may call this, because only it can name the

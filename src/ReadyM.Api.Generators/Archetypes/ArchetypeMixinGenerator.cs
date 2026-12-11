@@ -109,7 +109,7 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         if (view is not null)
         {
             writer.Line();
-            ChunkViewEmitter.Emit(writer, model, view, chunkWrites: !client);
+            ChunkViewEmitter.Emit(writer, model, view, compilation, chunkWrites: !client);
             writer.Line();
             ChunkViewEmitter.EmitQueryBinding(writer, model, view);
         }

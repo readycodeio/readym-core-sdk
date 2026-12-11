@@ -1,7 +1,9 @@
+using System.Diagnostics;
+using ReadyM.Relay.Server.Sdk.Interop;
+using ReadyM.SDK.Services;
 using System.Runtime.CompilerServices;
 using ReadyM.Api.DI;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
-using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Server.Systems;
 
@@ -12,6 +14,9 @@ internal sealed class ModSystemUpdates(IDependencyContainer services) : ModSyste
     private IReadOnlyList<IUpdatingService>? _updating;
 
     private ulong _count;
+
+    /// <summary>The mods' runtime has one board, which the server reads.</summary>
+    private readonly WatchedServiceUpdates _updates = new(ModTimingsBoard.Shared);
 
     /// <summary>Registers the one updater a container needs, whichever mod asks first.</summary>
     public static void Wire(IDependencyContainer services)
@@ -29,7 +34,6 @@ internal sealed class ModSystemUpdates(IDependencyContainer services) : ModSyste
 
         var moment = new UpdateTime(tick.DeltaTime, tick.Time, _count++);
 
-        foreach (var service in _updating)
-            service.Update(in moment);
+        _updates.Update(_updating, in moment, Stopwatch.GetTimestamp());
     }
 }
