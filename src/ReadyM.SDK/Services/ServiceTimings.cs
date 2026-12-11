@@ -8,8 +8,10 @@ namespace ReadyM.SDK.Services;
 /// <see cref="Wanted"/>: timing a service costs two timestamps an update, which nobody pays for an unread number.
 /// </summary>
 /// <remarks>ONE THREAD, the one that runs the updates.</remarks>
-internal sealed class ServiceTimings
+/// <param name="time">The clock the updates are timed on: the system's, or a test's.</param>
+internal sealed class ServiceTimings(TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly UpdateTimings _timings = new();
     private IReadOnlyList<IUpdatingService>? _services;
 
@@ -44,9 +46,9 @@ internal sealed class ServiceTimings
             if (!service.Switch.On)
                 continue;
 
-            var started = Stopwatch.GetTimestamp();
+            var started = _time.GetTimestamp();
             service.Update(in moment);
-            _timings.Add(i, Stopwatch.GetTimestamp() - started);
+            _timings.Add(i, (_time.GetTimestamp() - started) * Stopwatch.Frequency / _time.TimestampFrequency);
         }
     }
 

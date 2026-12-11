@@ -1,6 +1,8 @@
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Relay;
+using ReadyM.SDK.Client.Systems;
 
 namespace ReadyM.SDK.Client.Metrics;
 
@@ -15,7 +17,19 @@ internal sealed class LiveClientMetrics : IClientMetrics
 
     public LiveClientMetrics(Store world, ClientEcsUpdateLoop loop, IRelayClient relay)
     {
-        _metrics = new ClientMetrics(world.SystemRoot, () => world.EntityCount, () => relay.PacketLossPercent);
+        // The system that runs the mods' services is left out of the systems: its services are named one by one instead
+        ModSystemUpdates? serviceHost = null;
+        var systems = new EcsSystemCosts(world.SystemRoot, system =>
+        {
+            if (system is not ModSystemUpdates host)
+                return false;
+
+            serviceHost = host;
+            return true;
+        });
+
+        _metrics = new ClientMetrics(new SystemTimings(systems, ClientMetrics.NamedSystems), () => serviceHost?.Timings,
+            () => world.EntityCount, () => relay.PacketLossPercent);
         loop.Updated += _metrics.RecordFrame;
         relay.OnPingUpdated += _metrics.RecordPing;
     }
