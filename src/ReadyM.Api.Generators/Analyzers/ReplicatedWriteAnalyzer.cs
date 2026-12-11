@@ -69,7 +69,7 @@ public sealed class ReplicatedWriteAnalyzer : DiagnosticAnalyzer
     {
         if (context.Operation is not IInvocationOperation invocation
             || Changes(invocation.TargetMethod) is not { } collection
-            || Authoring(context.ContainingSymbol))
+            || CreateHandlers.Encloses(context.ContainingSymbol))
             return;
 
         context.ReportDiagnostic(Diagnostic.Create(
@@ -101,7 +101,7 @@ public sealed class ReplicatedWriteAnalyzer : DiagnosticAnalyzer
         if (target is not IPropertyReferenceOperation { Property: { SetMethod: not null } property }
             || property.ContainingType is not { } shape
             || !replicates.GetOrAdd(shape, Replicates)
-            || Authoring(context.ContainingSymbol))
+            || CreateHandlers.Encloses(context.ContainingSymbol))
             return;
 
         if (Inside(target.Syntax, "Map", "IShapeMappingScope", context))
@@ -126,17 +126,6 @@ public sealed class ReplicatedWriteAnalyzer : DiagnosticAnalyzer
 
     private static bool Replicates(INamedTypeSymbol shape)
         => shape.IsValueType && DeclarationModel.For(shape).IsReplicated;
-
-    /// <summary>Whether the write sits in a create handler, where the shape is authoring its own entity.</summary>
-    private static bool Authoring(ISymbol? containing)
-    {
-        for (var symbol = containing; symbol is IMethodSymbol method; symbol = symbol.ContainingSymbol)
-            if (method.GetAttributes().Any(attribute
-                    => attribute.AttributeClass?.Name == "CreateHandlerAttribute"))
-                return true;
-
-        return false;
-    }
 
     /// <summary>Whether the write sits in a callback handed to a particular method, such as a mapping's.</summary>
     private static bool Inside(SyntaxNode node, string method, string declaring, OperationAnalysisContext context)
