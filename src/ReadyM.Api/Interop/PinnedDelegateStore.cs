@@ -1,12 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace ReadyM.Api.Interop;
 
 internal class PinnedDelegateStore : IDisposable
 {
-    private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new();
+    // By instance: two delegates to the same method are equal, yet each has its own function pointer to keep alive.
+    private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new(ByInstance.Comparer);
 
     public IntPtr PinDelegate<TDelegate>(TDelegate del)
         where TDelegate : Delegate
@@ -40,6 +42,15 @@ internal class PinnedDelegateStore : IDisposable
         }
 
         _pinnedDelegates.Clear();
+    }
+
+    private sealed class ByInstance : IEqualityComparer<Delegate>
+    {
+        public static readonly ByInstance Comparer = new();
+
+        public bool Equals(Delegate? x, Delegate? y) => ReferenceEquals(x, y);
+
+        public int GetHashCode(Delegate obj) => RuntimeHelpers.GetHashCode(obj);
     }
 
     ~PinnedDelegateStore()
