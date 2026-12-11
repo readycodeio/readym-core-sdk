@@ -65,8 +65,16 @@ internal sealed class RelayClientService(IRelayClient relayClient, ILogger logge
 
         _source?.Cancel();
 
-        _isolatedNoParallelismAsyncContextThread?.Join();
-        _task?.GetAwaiter().GetResult();
+        // The loop must end before the thread is joined: a joined context thread exits once its queue is empty and
+        // then drops what the loop's waits post to it, so the loop would never end.
+        try
+        {
+            _task?.GetAwaiter().GetResult();
+        }
+        finally
+        {
+            _isolatedNoParallelismAsyncContextThread?.Join();
+        }
 
         IsRunning = false;
         relayClient.Stop();
