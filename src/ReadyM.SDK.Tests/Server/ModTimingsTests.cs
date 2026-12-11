@@ -16,15 +16,17 @@ public class ModTimingsTests
     private static readonly long Second = Stopwatch.Frequency;
 
     private readonly ModTimingsBoard _board = new();
+    private readonly TestClock _clock = new();
     private readonly WatchedServiceUpdates _updates;
-    private readonly BusyService _service = new(2);
+    private readonly BusyService _service;
     private readonly IUpdatingService[] _services;
     private readonly byte[] _buffer = new byte[4096];
     private long _now = 500 * Stopwatch.Frequency;
 
     public ModTimingsTests()
     {
-        _updates = new WatchedServiceUpdates(_board);
+        _updates = new WatchedServiceUpdates(_board, _clock);
+        _service = new BusyService(_clock.Spend, 2);
         _services = [_service];
     }
 
@@ -70,8 +72,8 @@ public class ModTimingsTests
         var service = Assert.Single(mod.Services);
         Assert.Equal(nameof(BusyService), service.Name);
         // Per update of the loop, over the window's five, each of which kept it busy two milliseconds
-        Assert.InRange(service.MeanMs, 2.0, 10.0);
-        Assert.InRange(service.MaxMs, 2.0, 20.0);
+        Assert.Equal(2.0, service.MeanMs, 9);
+        Assert.Equal(2.0, service.MaxMs, 9);
         Assert.Equal(service.MeanMs, mod.MeanMs, 9);
     }
 
@@ -119,13 +121,13 @@ public class ModTimingsTests
         _updates.Update(_services, new UpdateTime(0.25f, 0), _now);
         UpdateForASecond();
         var service = Assert.Single(Assert.Single(Read()).Services);
-        Assert.InRange(service.MeanMs, 2.0, 10.0);
+        Assert.Equal(2.0, service.MeanMs, 9);
     }
 
     [Fact]
     public void A_part_window_cut_off_by_the_server_leaving_is_not_carried_into_the_next()
     {
-        var slowOnce = new SlowOnce(milliseconds: 12);
+        var slowOnce = new SlowOnce(_clock, milliseconds: 12);
         IUpdatingService[] services = [slowOnce];
         Read();
         _updates.Update(services, new UpdateTime(0.25f, 0), _now);
@@ -142,7 +144,7 @@ public class ModTimingsTests
         }
 
         var service = Assert.Single(Assert.Single(Read()).Services);
-        Assert.InRange(service.MaxMs, 0.0, 1.0);
+        Assert.Equal(0.0, service.MaxMs, 9);
     }
 
     [Fact]
@@ -189,7 +191,7 @@ public class ModTimingsTests
     }
 
     /// <summary>Slow on its first update only.</summary>
-    private sealed class SlowOnce(int milliseconds) : IUpdatingService
+    private sealed class SlowOnce(TestClock clock, int milliseconds) : IUpdatingService
     {
         public ServiceSwitch Switch { get; } = new();
 
@@ -204,10 +206,7 @@ public class ModTimingsTests
             if (Updates++ > 0)
                 return;
 
-            var until = Stopwatch.GetTimestamp() + milliseconds * (Stopwatch.Frequency / 1000);
-            while (Stopwatch.GetTimestamp() < until)
-            {
-            }
+            clock.Spend(milliseconds);
         }
     }
 }

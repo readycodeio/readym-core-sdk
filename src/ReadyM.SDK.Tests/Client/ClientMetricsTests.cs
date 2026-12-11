@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using Friflo.Engine.ECS.Systems;
 using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Services;
@@ -17,7 +16,8 @@ public class ClientMetricsTests
     private static readonly long Second = Stopwatch.Frequency;
     private static readonly long Millisecond = Stopwatch.Frequency / 1000;
 
-    private readonly SystemRoot _systems = new();
+    private readonly FakeSystemCosts _systems = new();
+    private readonly TestClock _clock = new();
     private readonly ClientMetrics _metrics;
     private int _entities;
     private int _packetLoss;
@@ -25,14 +25,15 @@ public class ClientMetricsTests
 
     public ClientMetricsTests()
     {
-        _metrics = new ClientMetrics(_systems, () => _entities, () => _packetLoss);
+        _metrics = new ClientMetrics(new SystemTimings(_systems, ClientMetrics.NamedSystems), () => null,
+            () => _entities, () => _packetLoss);
     }
 
     /// <summary>A frame that started <paramref name="afterMs"/> after the last one, and updated for <paramref name="updateMs"/>.</summary>
     private void Frame(int afterMs, int updateMs = 1)
     {
         _now += afterMs * Millisecond;
-        _systems.Update(default);
+        _systems.Update();
         _metrics.RecordFrame(_now, updateMs * Millisecond);
     }
 
@@ -255,21 +256,20 @@ public class ClientMetricsTests
     [Fact]
     public void Nobody_listening_means_no_breakdown_is_worked_out()
     {
-        _systems.Add(new Spinning("Slow", spinMs: 2));
+        _systems.Add("Slow", costMs: 2);
 
         Windows(3);
 
         Assert.All(_metrics.History(), sample => Assert.Empty(sample.Systems));
+        Assert.False(_systems.Measuring);
     }
 
     [Fact]
     public void Systems_that_share_a_name_are_one_entry_with_their_costs_added_up()
     {
-        var group = new SystemGroup("Group");
-        group.Add(new Spinning("Delta", spinMs: 2));
-        _systems.Add(new Spinning("Delta", spinMs: 2));
-        _systems.Add(new Spinning("Alone", spinMs: 3));
-        _systems.Add(group);
+        _systems.Add("Delta", costMs: 2);
+        _systems.Add("Alone", costMs: 3);
+        _systems.Add("Delta", costMs: 2);
         var heard = new List<ClientMetricsSample>();
         _metrics.Subscribe(heard.Add);
 
@@ -277,16 +277,14 @@ public class ClientMetricsTests
 
         // Neither Delta outweighs Alone by itself: only added up do they come first
         Assert.Equal(["Delta", "Alone"], heard[1].Systems.Select(system => system.Name));
-        Assert.InRange(heard[1].Systems[0].MeanMs, 4.0, 40.0);
+        Assert.Equal(4.0, heard[1].Systems[0].MeanMs, 9);
     }
 
     [Fact]
     public void The_breakdown_names_the_costliest_first_from_the_second_window_somebody_hears()
     {
-        var group = new SystemGroup("Group");
-        group.Add(new Spinning("Slow", spinMs: 4));
-        _systems.Add(new Spinning("Quick", spinMs: 1));
-        _systems.Add(group);
+        _systems.Add("Quick", costMs: 1);
+        _systems.Add("Slow", costMs: 4);
         var heard = new List<ClientMetricsSample>();
         _metrics.Subscribe(heard.Add);
 
@@ -297,9 +295,9 @@ public class ClientMetricsTests
         foreach (var sample in heard.Skip(1))
         {
             Assert.Equal(["Slow", "Quick"], sample.Systems.Select(system => system.Name));
-            // Per frame, of the window's four, with a system that spins for at least as long as it says
-            Assert.InRange(sample.Systems[0].MeanMs, 4.0, 40.0);
-            Assert.InRange(sample.Systems[1].MeanMs, 1.0, 3.9);
+            // Per frame, of the window's four
+            Assert.Equal(4.0, sample.Systems[0].MeanMs, 9);
+            Assert.Equal(1.0, sample.Systems[1].MeanMs, 9);
         }
     }
 
@@ -307,7 +305,7 @@ public class ClientMetricsTests
     public void The_breakdown_stops_at_the_named_few()
     {
         for (var i = 0; i < ClientMetrics.NamedSystems + 4; i++)
-            _systems.Add(new Spinning($"System{i}", spinMs: 0));
+            _systems.Add($"System{i}", costMs: i + 1);
         var heard = new List<ClientMetricsSample>();
         _metrics.Subscribe(heard.Add);
 
@@ -320,7 +318,7 @@ public class ClientMetricsTests
     [Fact]
     public void A_subscriber_arriving_later_starts_its_own_baseline_and_does_not_hear_what_ran_before_it()
     {
-        _systems.Add(new Spinning("Slow", spinMs: 2));
+        _systems.Add("Slow", costMs: 2);
         _metrics.Subscribe(_ => { }).Dispose();
         var earlier = _metrics.Subscribe(_ => { });
         Windows(2);
@@ -333,55 +331,31 @@ public class ClientMetricsTests
 
         Assert.Empty(heard[0].Systems);
         // Three windows of spinning went by unheard. Counted in, this would be near eight.
-        Assert.InRange(Assert.Single(heard[1].Systems).MeanMs, 2.0, 5.0);
+        Assert.Equal(2.0, Assert.Single(heard[1].Systems).MeanMs, 9);
     }
 
     [Fact]
-    public void Timing_is_switched_back_as_each_group_had_it_once_nobody_listens()
+    public void The_systems_are_measured_until_the_last_listener_leaves()
     {
-        var timedBefore = new SystemGroup("TimedBefore");
-        var untimedBefore = new SystemGroup("UntimedBefore");
-        _systems.Add(timedBefore);
-        _systems.Add(untimedBefore);
-        timedBefore.SetMonitorPerf(true);
         var first = _metrics.Subscribe(_ => { });
         var second = _metrics.Subscribe(_ => { });
 
         Windows(1);
-        Assert.True(_systems.MonitorPerf);
-        Assert.True(untimedBefore.MonitorPerf);
+        Assert.True(_systems.Measuring);
 
-        // One still listens, so the timing stays
+        // One still listens, so the measuring stays
         first.Dispose();
-        Assert.True(untimedBefore.MonitorPerf);
+        Assert.True(_systems.Measuring);
 
         second.Dispose();
-        Assert.False(_systems.MonitorPerf);
-        Assert.False(untimedBefore.MonitorPerf);
-        Assert.True(timedBefore.MonitorPerf);
-    }
-
-    [Fact]
-    public void A_group_added_while_somebody_listens_is_timed_too_and_switched_back_with_the_rest()
-    {
-        var subscription = _metrics.Subscribe(_ => { });
-        Windows(1);
-        var late = new SystemGroup("Late");
-        _systems.Add(late);
-        Assert.False(late.MonitorPerf);
-
-        Windows(1);
-        Assert.True(late.MonitorPerf);
-
-        subscription.Dispose();
-        Assert.False(late.MonitorPerf);
+        Assert.False(_systems.Measuring);
     }
 
     [Fact]
     public void Service_timings_list_each_mod_with_its_services_the_costliest_first()
     {
-        var timings = new ServiceTimings();
-        IUpdatingService[] services = [new SpinningService(1), new BusyService(2), new IdleService(), new BusyService(5)];
+        var timings = new ServiceTimings(_clock);
+        IUpdatingService[] services = [new CostingService(_clock, 1), new BusyService(_clock.Spend, 2), new IdleService(), new BusyService(_clock.Spend, 5)];
 
         for (var frame = 0; frame < 4; frame++)
             timings.UpdateTimed(services, new UpdateTime(0.25f, frame));
@@ -390,20 +364,20 @@ public class ClientMetricsTests
         // The other assembly's two services cost seven a frame to this one's one
         Assert.Equal(["ReadyM.SDK.Tests.ExternalMod", "ReadyM.SDK.Tests"], mods.Select(mod => mod.Name));
         Assert.Equal([nameof(BusyService), nameof(BusyService)], mods[0].Services.Select(service => service.Name));
-        Assert.InRange(mods[0].Services[0].MeanMs, 5.0, 20.0);
-        Assert.InRange(mods[0].Services[1].MeanMs, 2.0, 4.9);
+        Assert.Equal(5.0, mods[0].Services[0].MeanMs, 9);
+        Assert.Equal(2.0, mods[0].Services[1].MeanMs, 9);
         Assert.Equal(mods[0].Services.Sum(service => service.MeanMs), mods[0].MeanMs, 9);
 
         // A service that ran is listed however little it took: it is there, and that it is cheap is worth seeing
-        Assert.Equal([nameof(SpinningService), nameof(IdleService)], mods[1].Services.Select(service => service.Name));
-        Assert.InRange(mods[1].Services[1].MeanMs, 0.0, 0.1);
+        Assert.Equal([nameof(CostingService), nameof(IdleService)], mods[1].Services.Select(service => service.Name));
+        Assert.Equal(0.0, mods[1].Services[1].MeanMs, 9);
     }
 
     [Fact]
     public void Service_timings_keep_the_longest_single_update_apart_from_the_mean()
     {
-        var timings = new ServiceTimings();
-        var hitching = new HitchingService(hitchOnUpdate: 3, hitchMs: 12);
+        var timings = new ServiceTimings(_clock);
+        var hitching = new HitchingService(_clock, hitchOnUpdate: 3, hitchMs: 12);
         IUpdatingService[] services = [hitching];
 
         for (var frame = 0; frame < 8; frame++)
@@ -411,46 +385,46 @@ public class ClientMetricsTests
         var service = Assert.Single(Assert.Single(timings.Take(updates: 8)).Services);
 
         // One update of twelve in eight: the mean barely moves, the longest says it
-        Assert.InRange(service.MaxMs, 12.0, 60.0);
-        Assert.InRange(service.MeanMs, 12.0 / 8, 12.0 / 8 + 1.0);
+        Assert.Equal(12.0, service.MaxMs, 9);
+        Assert.Equal(12.0 / 8, service.MeanMs, 9);
     }
 
     [Fact]
     public void Service_timings_start_over_once_taken()
     {
-        var timings = new ServiceTimings();
-        IUpdatingService[] services = [new HitchingService(hitchOnUpdate: 1, hitchMs: 8)];
+        var timings = new ServiceTimings(_clock);
+        IUpdatingService[] services = [new HitchingService(_clock, hitchOnUpdate: 1, hitchMs: 8)];
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
-        Assert.InRange(Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 8.0, 40.0);
+        Assert.Equal(8.0, Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 9);
 
         Assert.Empty(timings.Take(updates: 1));
 
         // The longest is the window's own too, and not the longest ever: the hitch was in the window before
         timings.UpdateTimed(services, new UpdateTime(0.25f, 1));
-        Assert.InRange(Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 0.0, 1.0);
+        Assert.Equal(0.0, Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 9);
     }
 
     [Fact]
     public void A_service_switched_off_is_neither_updated_nor_listed()
     {
-        var timings = new ServiceTimings();
-        var off = new BusyService(2);
+        var timings = new ServiceTimings(_clock);
+        var off = new BusyService(_clock.Spend, 2);
         off.Switch.Set(false);
-        var on = new BusyService(1);
+        var on = new BusyService(_clock.Spend, 1);
 
         timings.UpdateTimed([off, on], new UpdateTime(0.25f, 0));
         var mod = Assert.Single(timings.Take(updates: 1));
 
         Assert.Equal(0, off.Updates);
         Assert.Equal(1, on.Updates);
-        Assert.InRange(Assert.Single(mod.Services).MeanMs, 1.0, 1.9);
+        Assert.Equal(1.0, Assert.Single(mod.Services).MeanMs, 9);
     }
 
     [Fact]
     public void Service_timings_nobody_wants_any_more_forget_the_part_window_they_held()
     {
-        var timings = new ServiceTimings { Wanted = true };
-        IUpdatingService[] services = [new BusyService(1)];
+        var timings = new ServiceTimings(_clock) { Wanted = true };
+        IUpdatingService[] services = [new BusyService(_clock.Spend, 1)];
 
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
         timings.Wanted = false;
@@ -503,7 +477,7 @@ public class ClientMetricsTests
     [Fact]
     public void The_feed_json_carries_the_names_the_page_reads()
     {
-        _systems.Add(new Spinning("Slow", spinMs: 1));
+        _systems.Add("Slow", costMs: 1);
         _metrics.RecordPing(40);
         string? live = null;
         new ClientMetricsFeed(_metrics).Open((json, batch) =>
@@ -564,22 +538,7 @@ public class ClientMetricsTests
         }
     }
 
-    private static void Spin(int ms)
-    {
-        var until = Stopwatch.GetTimestamp() + ms * Millisecond;
-        while (Stopwatch.GetTimestamp() < until)
-        {
-        }
-    }
-
-    private sealed class Spinning(string name, int spinMs) : BaseSystem
-    {
-        public override string Name => name;
-
-        protected override void OnUpdateGroup() => Spin(spinMs);
-    }
-
-    private sealed class SpinningService(int spinMs) : IUpdatingService
+    private sealed class CostingService(TestClock clock, int costMs) : IUpdatingService
     {
         public ServiceSwitch Switch { get; } = new();
 
@@ -587,11 +546,11 @@ public class ClientMetricsTests
         {
         }
 
-        public void Update(in UpdateTime time) => Spin(spinMs);
+        public void Update(in UpdateTime time) => clock.Spend(costMs);
     }
 
     /// <summary>Quick but for one update, which takes <paramref name="hitchMs"/>.</summary>
-    private sealed class HitchingService(int hitchOnUpdate, int hitchMs) : IUpdatingService
+    private sealed class HitchingService(TestClock clock, int hitchOnUpdate, int hitchMs) : IUpdatingService
     {
         private int _updates;
 
@@ -604,7 +563,7 @@ public class ClientMetricsTests
         public void Update(in UpdateTime time)
         {
             if (++_updates == hitchOnUpdate)
-                Spin(hitchMs);
+                clock.Spend(hitchMs);
         }
     }
 

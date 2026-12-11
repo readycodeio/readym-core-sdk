@@ -1,7 +1,6 @@
 using System.Diagnostics;
-using Friflo.Engine.ECS.Systems;
 using ReadyM.Api.Multiplayer.Metrics;
-using ReadyM.SDK.Client.Systems;
+using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Client.Metrics;
 
@@ -50,7 +49,7 @@ internal sealed class ClientMetrics : IClientMetrics
     private bool _hasRuntimeBaseline;
 
     private readonly SystemTimings _systems;
-    private ModSystemUpdates? _serviceHost;
+    private readonly Func<ServiceTimings?> _services;
 
     private readonly ClientMetricsSample[] _history = new ClientMetricsSample[HistoryCapacity];
     private int _historyCount;
@@ -58,20 +57,16 @@ internal sealed class ClientMetrics : IClientMetrics
 
     private Action<ClientMetricsSample>[] _subscribers = [];
 
-    public ClientMetrics(SystemRoot systems, Func<int> entities, Func<int> packetLossPercent)
+    /// <param name="systems">What the systems cost, a window at a time.</param>
+    /// <param name="services">What the mods' services cost, once there are services to time.</param>
+    /// <param name="entities">How many entities the world holds.</param>
+    /// <param name="packetLossPercent">The connection's packet loss, in percent.</param>
+    public ClientMetrics(SystemTimings systems, Func<ServiceTimings?> services, Func<int> entities, Func<int> packetLossPercent)
     {
+        _systems = systems;
+        _services = services;
         _entities = entities;
         _packetLossPercent = packetLossPercent;
-
-        // The system that runs the mods' services is left out: its services are named one by one instead
-        _systems = new SystemTimings(systems, NamedSystems, system =>
-        {
-            if (system is not ModSystemUpdates services)
-                return false;
-
-            _serviceHost = services;
-            return true;
-        });
     }
 
     public ClientMetricsSample[] History()
@@ -98,8 +93,8 @@ internal sealed class ClientMetrics : IClientMetrics
 
         // What ran unheard is nobody's window: the next listener starts its own
         _systems.Stop();
-        if (_serviceHost is { } host)
-            host.Timings.Wanted = false;
+        if (_services() is { } services)
+            services.Wanted = false;
     }
 
     /// <summary>NETWORK THREAD. The connection measured a round trip.</summary>
@@ -132,10 +127,10 @@ internal sealed class ClientMetrics : IClientMetrics
         var frames = _frames.Take();
         var updates = _updates.Take();
 
-        // The systems first: reading them is what finds the system that runs the services
+        // The systems first: in a running client, reading them is what finds the services' timings
         var heard = _subscribers.Length > 0;
         var systems = heard ? _systems.Take(frames.Count) : [];
-        var mods = heard && _serviceHost is { } host ? TakeServices(host, frames.Count) : [];
+        var mods = heard && _services() is { } services ? TakeServices(services, frames.Count) : [];
 
         var sample = new ClientMetricsSample(
             seconds,
@@ -160,10 +155,10 @@ internal sealed class ClientMetrics : IClientMetrics
     }
 
     /// <summary>Has the services timed from here on, so the first window somebody hears has none to report.</summary>
-    private static ModSample[] TakeServices(ModSystemUpdates host, int frames)
+    private static ModSample[] TakeServices(ServiceTimings services, int frames)
     {
-        host.Timings.Wanted = true;
-        return host.Timings.Take(frames);
+        services.Wanted = true;
+        return services.Take(frames);
     }
 
     private ClientRttSample TakeRtt()

@@ -17,6 +17,9 @@ internal sealed class UpdateTimings
     private long[] _ticks = [];
     private long[] _longest = [];
 
+    // Whether each updated at all: one that took no time on the clock still ran, and is listed
+    private bool[] _ran = [];
+
     /// <summary>Names what is timed from here on, each with the mod it belongs to. Drops what was added up.</summary>
     public void Fit(string[] names, string[] mods)
     {
@@ -24,12 +27,14 @@ internal sealed class UpdateTimings
         _mods = mods;
         _ticks = new long[names.Length];
         _longest = new long[names.Length];
+        _ran = new bool[names.Length];
     }
 
     /// <summary>One update of the thing at <paramref name="index"/> took this long, in <see cref="Stopwatch"/> ticks.</summary>
     public void Add(int index, long ticks)
     {
         _ticks[index] += ticks;
+        _ran[index] = true;
         if (ticks > _longest[index])
             _longest[index] = ticks;
     }
@@ -41,7 +46,7 @@ internal sealed class UpdateTimings
     public ModSample[] Take(int updates)
     {
         var mods = Enumerable.Range(0, _ticks.Length)
-            .Where(i => _ticks[i] > 0)
+            .Where(i => _ran[i])
             .GroupBy(i => _mods[i])
             .Select(mod => new ModSample(
                 mod.Key,
@@ -59,6 +64,7 @@ internal sealed class UpdateTimings
     {
         Array.Clear(_ticks, 0, _ticks.Length);
         Array.Clear(_longest, 0, _longest.Length);
+        Array.Clear(_ran, 0, _ran.Length);
     }
 
     private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;

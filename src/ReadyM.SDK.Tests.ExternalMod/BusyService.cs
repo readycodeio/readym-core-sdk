@@ -1,13 +1,14 @@
-using System.Diagnostics;
 using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Tests.ExternalMod;
 
 /// <summary>
-/// A service whose update keeps the processor busy for as long as it is told, for tests of what a mod's services
+/// A service whose update takes as long as it is told, spent on a test's clock, for tests of what a mod's services
 /// cost. Here so that it belongs to another assembly than the tests', which is what makes it another mod.
 /// </summary>
-public sealed class BusyService(int milliseconds) : IUpdatingService
+/// <param name="spend">Spends milliseconds on the test's clock.</param>
+/// <param name="milliseconds">What each update takes.</param>
+public sealed class BusyService(Action<int> spend, int milliseconds) : IUpdatingService
 {
     public ServiceSwitch Switch { get; } = new();
 
@@ -20,9 +21,6 @@ public sealed class BusyService(int milliseconds) : IUpdatingService
     public void Update(in UpdateTime time)
     {
         Updates++;
-        var until = Stopwatch.GetTimestamp() + milliseconds * (Stopwatch.Frequency / 1000);
-        while (Stopwatch.GetTimestamp() < until)
-        {
-        }
+        spend(milliseconds);
     }
 }

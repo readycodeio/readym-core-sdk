@@ -15,6 +15,11 @@
         <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer"/>
     </ItemGroup>
 
+    <!-- TimeProvider is in the runtime from .NET 8 on: the service timings read their clock through it. -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
+        <PackageReference Include="Microsoft.Bcl.TimeProvider" Version="10.0.8"/>
+    </ItemGroup>
+
     <!-- The chunk fast path needs ref fields, allows ref struct and static abstract interface
          members, none of which netstandard2.0 has. An ns2.0 build leaves it out, and the generator
          emits no view against that build because it cannot see these types. -->

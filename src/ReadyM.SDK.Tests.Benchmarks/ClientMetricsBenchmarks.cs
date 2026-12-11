@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
 using Friflo.Engine.ECS.Systems;
+using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Metrics;
 
 namespace ReadyM.SDK.Tests.Benchmarks;
@@ -49,7 +50,8 @@ public class ClientMetricsBenchmarks
         systems.SetMonitorPerf(true);
         systems.Update(default);
 
-        var metrics = new ClientMetrics(systems, static () => 1000, static () => 0);
+        var metrics = new ClientMetrics(new SystemTimings(new EcsSystemCosts(systems, static _ => false), ClientMetrics.NamedSystems),
+            static () => null, static () => 1000, static () => 0);
         metrics.RecordPing(40);
         return metrics;
     }

@@ -9,9 +9,11 @@ namespace ReadyM.SDK.Server.Systems;
 /// <see cref="ModTimingsBoard"/> every second. Unwatched it is the plain loop and measures nothing.
 /// </summary>
 /// <remarks>ONE THREAD, the one that runs the updates.</remarks>
-internal sealed class WatchedServiceUpdates(ModTimingsBoard board)
+/// <param name="board">Where each watched window is posted, and which says whether the server is watching.</param>
+/// <param name="time">The clock the services are timed on: the system's, or a test's.</param>
+internal sealed class WatchedServiceUpdates(ModTimingsBoard board, TimeProvider? time = null)
 {
-    private readonly ServiceTimings _timings = new();
+    private readonly ServiceTimings _timings = new(time);
     private long _windowStarted;
     private int _windowUpdates;
     private bool _watched;
