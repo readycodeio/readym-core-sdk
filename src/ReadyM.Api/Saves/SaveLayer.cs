@@ -31,4 +31,9 @@ public enum SaveLayer
     /// Dimension segment of the world save: the dimension scope and the entities directly in it.
     /// </summary>
     Dimension = 4,
+
+    /// <summary>
+    /// A character save: the entities of a player character.
+    /// </summary>
+    Character = 5,
 }
