@@ -2,24 +2,14 @@ using System.Net;
 
 namespace ReadyM.BugReports.Tests;
 
-/// <summary>Answers every request with one status, or throws, and keeps what it was sent.</summary>
-internal sealed class RecordingHttpHandler : HttpMessageHandler
+/// <summary>Answers each request through a function, and keeps what it was sent.</summary>
+internal sealed class RecordingHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
 {
-    private readonly HttpStatusCode _status;
-    private readonly Exception? _throw;
-
-    public RecordingHttpHandler(HttpStatusCode status) => _status = status;
-
-    private RecordingHttpHandler(Exception toThrow) => _throw = toThrow;
-
-    public static RecordingHttpHandler Throwing(Exception toThrow) => new(toThrow);
-
     public List<RecordedRequest> Requests { get; } = new();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (_throw is not null) throw _throw;
 
         var parts = new List<RecordedPart>();
         if (request.Content is MultipartFormDataContent form)
@@ -42,8 +32,11 @@ internal sealed class RecordingHttpHandler : HttpMessageHandler
             request.Content?.Headers.ContentType?.MediaType,
             parts));
 
-        return new HttpResponseMessage(_status);
+        return answer(request);
     }
+
+    public static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
 }
 
 internal sealed record RecordedRequest(

@@ -41,15 +41,27 @@ no changes to it.
 `src/` has its own `Directory.Build.props` and does not inherit from anything above it, so the
 projects build the same standalone as they do inside a game SDK checkout.
 
-## In-game bug reports
+## Bug reports to ReadyM
 
-`ReadyM.BugReports` is the game-agnostic half of an in-game "Report a bug" window: the player's draft and its
-rules (details up to 1000 characters, attach logs, attach the screenshot, blocks progression), a capture of the
-game's window through Windows (`WindowScreenshotCapture`), the report written to an outbox folder as
-`report.json`, `screenshot.png` and a `logs.zip` of the tails of the log files the game names
-(`BugReportBundleWriter`), and its upload as one multipart POST (`BugReportSubmitter`). A game hands in a
-`BugReportSettings`: the endpoint, the outbox and the log files. With no endpoint, a report stays in the outbox
-(`SavedLocally`). The window itself, which needs a browser, is the game SDK's.
+`ReadyM.BugReports` lets a mod send a bug report to ReadyM. A mod asks its game's SDK for `IBugReports` and wires
+`SendBugReport(title, description, kind, screenshot)` to whatever UI its server has:
+
+- **title**: required, 100 characters at most. **description**: optional, 1000 at most.
+- **kind**: `BugReportKind.Ordinary`, `BlocksProgress` or `Exploit`. It goes over the wire as two flags.
+- **screenshot**: optional, a PNG of at most 8 MiB. `CaptureScreenshot()` gives the game's window as one.
+
+The call answers with a `BugReportSendResult` and never throws for what was passed or for the network. What the
+player is told is the mod's to decide. Reports are spaced out: one sent too soon after the last is `TooSoon`.
+
+The SDK adds the rest and a mod cannot change it: the tails of the log files the game names, as one text, and the
+context (game, version, player, server). `BugReportSender` asks the ReadyM API where reports go
+(`GET {api}/bug-reports/upload-url`) and posts one multipart form there with the parts `report` (JSON),
+`screenshot` (PNG) and `logs` (text), each request carrying the launcher's token. Everything is held in memory:
+nothing of a report is written to the player's disk, sent or not.
+
+A game's SDK hands in a `BugReportSettings` (the API address and token the launcher gave it, its log files, the
+interval) and an `IBugReportContextSource`, and registers the sender as `IBugReports` for its mods. With no API
+address or token, a report is `NotConfigured` and nothing is sent.
 
 ## SDK attributes and generated code
 

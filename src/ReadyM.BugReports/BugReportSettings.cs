@@ -1,46 +1,39 @@
 namespace ReadyM.BugReports;
 
-/// <summary>Where reports go and what they carry, as a game configures it.</summary>
+/// <summary>What a game's SDK supplies for sending reports. A mod supplies none of it.</summary>
 public sealed class BugReportSettings
 {
-    /// <param name="endpoint">An absolute http(s) URL, or null or blank for none: reports then stay in the outbox.</param>
-    /// <param name="bearerToken">Sent as a bearer token with every report, when given.</param>
-    /// <param name="outboxDirectory">Where a report's files are written before they are sent.</param>
-    /// <param name="logFiles">The log files a report with logs takes the tail of.</param>
-    /// <param name="maxLogBytesPerFile">How much of the end of each log file is taken.</param>
-    public BugReportSettings(string? endpoint, string? bearerToken, string outboxDirectory,
-                             IReadOnlyList<string> logFiles, long maxLogBytesPerFile)
+    /// <param name="apiBaseUrl">The ReadyM API the launcher named, or null when it named none.</param>
+    /// <param name="bearerToken">The launcher's token for that API, or null.</param>
+    /// <param name="logFiles">The log files whose tails go with every report.</param>
+    /// <param name="minimumInterval">How long after a report the next one is refused. Zero turns that off.</param>
+    /// <exception cref="ArgumentException">The API address is not an absolute http or https URL.</exception>
+    public BugReportSettings(string? apiBaseUrl, string? bearerToken, IReadOnlyList<string> logFiles,
+                             long maxLogBytesPerFile, TimeSpan minimumInterval)
     {
-        if (string.IsNullOrWhiteSpace(outboxDirectory))
-            throw new ArgumentException("A bug report needs an outbox directory.", nameof(outboxDirectory));
         if (maxLogBytesPerFile < 1)
             throw new ArgumentOutOfRangeException(nameof(maxLogBytesPerFile), maxLogBytesPerFile, "Must be at least one byte.");
+        if (minimumInterval < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(minimumInterval), minimumInterval, "Must not be negative.");
 
-        Endpoint = ParseEndpoint(endpoint);
+        ApiBaseUrl = ParseApi(apiBaseUrl);
         BearerToken = string.IsNullOrWhiteSpace(bearerToken) ? null : bearerToken;
-        OutboxDirectory = outboxDirectory;
         LogFiles = logFiles ?? throw new ArgumentNullException(nameof(logFiles));
         MaxLogBytesPerFile = maxLogBytesPerFile;
+        MinimumInterval = minimumInterval;
     }
 
-    /// <summary>Where reports are posted; null while no endpoint is configured.</summary>
-    public Uri? Endpoint { get; }
-
+    public Uri? ApiBaseUrl { get; }
     public string? BearerToken { get; }
-
-    public string OutboxDirectory { get; }
-
     public IReadOnlyList<string> LogFiles { get; }
-
     public long MaxLogBytesPerFile { get; }
+    public TimeSpan MinimumInterval { get; }
 
-    private static Uri? ParseEndpoint(string? endpoint)
+    private static Uri? ParseApi(string? apiBaseUrl)
     {
-        if (string.IsNullOrWhiteSpace(endpoint)) return null;
-
-        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new ArgumentException($"The bug report endpoint '{endpoint}' is not an absolute http or https URL.", nameof(endpoint));
-
+        if (string.IsNullOrWhiteSpace(apiBaseUrl)) return null;
+        if (!Uri.TryCreate(apiBaseUrl, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            throw new ArgumentException($"The API address '{apiBaseUrl}' is not an absolute http or https URL.", nameof(apiBaseUrl));
         return uri;
     }
 }

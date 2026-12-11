@@ -1,34 +1,44 @@
 namespace ReadyM.BugReports;
 
-/// <summary>What the player filled in.</summary>
+/// <summary>What the caller gave for one report, and whether it may be sent.</summary>
 public sealed class BugReportDraft
 {
-    /// <summary>The most characters the details may hold.</summary>
-    public const int MaxDetailsLength = 1000;
+    public const int MaxTitleLength = 100;
+    public const int MaxDescriptionLength = 1000;
+    public const int MaxScreenshotBytes = 8 * 1024 * 1024;
 
-    public BugReportDraft(string details, bool attachLogs, bool attachScreenshot, bool blocksProgression)
+    private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+    public BugReportDraft(string title, string? description, BugReportKind kind, byte[]? screenshot)
     {
-        Details = details ?? throw new ArgumentNullException(nameof(details));
-        AttachLogs = attachLogs;
-        AttachScreenshot = attachScreenshot;
-        BlocksProgression = blocksProgression;
+        Title = (title ?? "").Trim();
+        Description = description;
+        Kind = kind;
+        Screenshot = screenshot;
     }
 
-    /// <summary>What happened, in the player's words.</summary>
-    public string Details { get; }
+    /// <summary>Trimmed of the whitespace around it.</summary>
+    public string Title { get; }
 
-    public bool AttachLogs { get; }
-
-    public bool AttachScreenshot { get; }
-
-    /// <summary>The bug stops the player from progressing, which marks the report critical.</summary>
-    public bool BlocksProgression { get; }
+    public string? Description { get; }
+    public BugReportKind Kind { get; }
+    public byte[]? Screenshot { get; }
 
     public BugReportDraftCheck Check()
     {
-        if (string.IsNullOrWhiteSpace(Details)) return BugReportDraftCheck.DetailsEmpty;
-        if (Details.Length > MaxDetailsLength) return BugReportDraftCheck.DetailsTooLong;
+        if (Title.Length == 0) return BugReportDraftCheck.TitleMissing;
+        if (Title.Length > MaxTitleLength) return BugReportDraftCheck.TitleTooLong;
+        if (Description is { Length: > MaxDescriptionLength }) return BugReportDraftCheck.DescriptionTooLong;
+        if (Screenshot is null) return BugReportDraftCheck.Valid;
+        if (Screenshot.Length > MaxScreenshotBytes) return BugReportDraftCheck.ScreenshotTooLarge;
+        return StartsWithPngSignature(Screenshot) ? BugReportDraftCheck.Valid : BugReportDraftCheck.ScreenshotNotAPng;
+    }
 
-        return BugReportDraftCheck.Valid;
+    private static bool StartsWithPngSignature(byte[] bytes)
+    {
+        if (bytes.Length < PngSignature.Length) return false;
+        for (var i = 0; i < PngSignature.Length; i++)
+            if (bytes[i] != PngSignature[i]) return false;
+        return true;
     }
 }
