@@ -13,10 +13,10 @@ namespace ReadyM.SDK.Tests.Client;
 public class ExternalIncludeTests : ClientSdkTest
 {
     [Fact]
-    public void A_shape_compiled_against_netstandard_binds_to_this_runtimes_sdk()
+    public void A_shape_from_a_dual_targeted_assembly_binds_to_its_net10_build()
     {
         var framework = typeof(Merchant).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
-        Assert.StartsWith(".NETStandard", framework);
+        Assert.StartsWith(".NETCoreApp", framework);
 
         var merchant = Spawn<Merchant>();
         merchant.Reputation = 3;

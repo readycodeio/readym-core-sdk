@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <!-- netstandard2.0 like a mod's shared Common project, so the net10 SDK it runs against is not
-             the build it compiled against. -->
-        <TargetFramework>netstandard2.0</TargetFramework>
+        <!-- Stands in for a mod's shared project, which is dual-targeted: a .NET 10 consumer takes the .NET 10
+             build, which has the chunk accessors, and the netstandard2.0 build is the one the Modloader's older
+             runtimes take. -->
+        <TargetFrameworks>net10.0;netstandard2.0</TargetFrameworks>
         <LangVersion>latest</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>

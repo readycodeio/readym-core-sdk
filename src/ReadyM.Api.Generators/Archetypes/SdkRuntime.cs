@@ -1,4 +1,6 @@
-﻿using Microsoft.CodeAnalysis;
+﻿using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -10,14 +12,17 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </summary>
 internal enum SdkSupportKind
 {
-    /// <summary>A shared project: no query binding, nothing restricted.</summary>
-    None,
+    /// <summary>A mod's shared project: no query binding, nothing restricted.</summary>
+    Common,
 
     /// <summary>A client mod: replicated values are written only by override.</summary>
     Client,
 
     /// <summary>A server mod.</summary>
     Server,
+
+    /// <summary>The game integration's own shared project, which is no mod's: no query binding, and the helpers a host has.</summary>
+    CommonHost,
 
     /// <summary>The game integration on the client: it writes the values as the game reports them.</summary>
     ClientHost,
@@ -41,7 +46,7 @@ internal static class SdkRuntime
 
     private const string ServerHalf = "ReadyM.SDK.Server";
 
-    public const string Allowed = "Auto, Client, Server, ClientHost, ServerHost, Both, None";
+    public const string Allowed = "Auto, Common, Client, Server, CommonHost, ClientHost, ServerHost, Both";
 
     public static readonly DiagnosticDescriptor UnknownValue = new(
         "READYM054",
@@ -69,15 +74,61 @@ internal static class SdkRuntime
             ? value
             : null;
 
+    /// <summary>
+    /// The query types a binding is emitted for: the client's for a client side, the server's for a server side, both for
+    /// <see cref="SdkSupportKind.Both"/>, and none for <see cref="SdkSupportKind.Common"/> and <see cref="SdkSupportKind.CommonHost"/>. Whether the project references
+    /// that half is not asked: a side that states it is for the client, and does not reference it, gets a binding that
+    /// does not compile, and that is the message.
+    /// </summary>
+    public static ImmutableArray<QueryTarget> Queries(SdkSupportKind kind) => kind switch
+    {
+        SdkSupportKind.Client or SdkSupportKind.ClientHost => [Client()],
+        SdkSupportKind.Server or SdkSupportKind.ServerHost => [Server()],
+        SdkSupportKind.Both => [Client(), Server()],
+        _ => [],
+    };
+
+    // Both halves have a query over one to six shapes, which is as many as a view is composed of (ChunkViews goes to
+    // six). A binding for an arity a half did not have would not compile.
+    private static QueryTarget Client() => new("global::ReadyM.SDK.Client.Entities.EntityQuery", [1, 2, 3, 4, 5, 6]);
+
+    private static QueryTarget Server() => new("global::ReadyM.SDK.Server.Entities.EntityQuery", [1, 2, 3, 4, 5, 6]);
+
+    /// <summary>One half's query type, and how many shapes it can be asked for.</summary>
+    internal sealed class QueryTarget(string qualified, ImmutableArray<int> arities)
+    {
+        public string Qualified { get; } = qualified;
+
+        public bool Supports(int arity) => arities.Contains(arity);
+    }
+
+    /// <summary>
+    /// The kinds that are the game integration's: they convert from the internal component API to the views, which
+    /// a mod does not. <see cref="SdkSupportKind.Both"/> is the SDK's own test projects, which test those helpers.
+    /// </summary>
+    public static bool IsHost(SdkSupportKind kind)
+        => kind is SdkSupportKind.CommonHost or SdkSupportKind.ClientHost or SdkSupportKind.ServerHost or SdkSupportKind.Both;
+
     /// <summary>Only a client restricts how replicated values are written.</summary>
     public static bool RestrictsWrites(SdkSupportKind kind) => kind == SdkSupportKind.Client;
 
+    /// <summary>
+    /// Only the member names, in any case and padded with whitespace. <c>Enum.TryParse</c> would also take a number or a
+    /// comma list, which are not something anyone means by it.
+    /// </summary>
     private static SdkSupportKind? Stated(AnalyzerConfigOptionsProvider options)
-        => options.GlobalOptions.TryGetValue(Property, out var value)
-           && System.Enum.TryParse<SdkSupportKind>(value.Trim(), ignoreCase: true, out var kind)
-           && System.Enum.IsDefined(typeof(SdkSupportKind), kind)
-            ? kind
-            : null;
+    {
+        if (!options.GlobalOptions.TryGetValue(Property, out var value))
+            return null;
+
+        var trimmed = value.Trim();
+
+        foreach (SdkSupportKind kind in System.Enum.GetValues(typeof(SdkSupportKind)))
+            if (trimmed.Equals(kind.ToString(), System.StringComparison.OrdinalIgnoreCase))
+                return kind;
+
+        return null;
+    }
 
     private static SdkSupportKind Guess(Compilation compilation)
     {
@@ -95,7 +146,7 @@ internal static class SdkRuntime
             (true, true) => SdkSupportKind.Both,
             (true, false) => SdkSupportKind.Client,
             (false, true) => SdkSupportKind.Server,
-            _ => SdkSupportKind.None,
+            _ => SdkSupportKind.Common,
         };
     }
 }

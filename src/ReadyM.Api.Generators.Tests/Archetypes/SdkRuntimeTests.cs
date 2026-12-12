@@ -71,7 +71,7 @@ public class SdkRuntimeTests(ITestOutputHelper output)
     [InlineData(true, false, "Client")]
     [InlineData(false, true, "Server")]
     [InlineData(true, true, "Both")]
-    [InlineData(false, false, "None")]
+    [InlineData(false, false, "Common")]
     public void Auto_follows_the_referenced_halves(bool client, bool server, string expected)
         => Assert.Equal(expected, Side(client, server, "Auto").ToString());
 
@@ -79,7 +79,7 @@ public class SdkRuntimeTests(ITestOutputHelper output)
     [InlineData(true, false, "Client")]
     [InlineData(false, true, "Server")]
     [InlineData(true, true, "Both")]
-    [InlineData(false, false, "None")]
+    [InlineData(false, false, "Common")]
     public void Unset_follows_the_referenced_halves(bool client, bool server, string expected)
         => Assert.Equal(expected, Side(client, server, null).ToString());
 
@@ -91,7 +91,8 @@ public class SdkRuntimeTests(ITestOutputHelper output)
     [InlineData("ClientHost", "ClientHost")]
     [InlineData("ServerHost", "ServerHost")]
     [InlineData("Both", "Both")]
-    [InlineData("None", "None")]
+    [InlineData("Common", "Common")]
+    [InlineData("CommonHost", "CommonHost")]
     [InlineData("clienthost", "ClientHost")]
     [InlineData("SERVER", "Server")]
     public void A_stated_value_is_honoured_whatever_is_referenced(string stated, string expected)
@@ -128,8 +129,49 @@ public class SdkRuntimeTests(ITestOutputHelper output)
         var message = reported.GetMessage();
         Assert.Contains("Clinet", message);
 
-        foreach (var allowed in new[] { "Auto", "Client", "Server", "ClientHost", "ServerHost", "Both", "None" })
+        foreach (var allowed in new[] { "Auto", "Common", "Client", "Server", "CommonHost", "ClientHost", "ServerHost", "Both" })
             Assert.Contains(allowed, message);
+    }
+
+    /// <summary>
+    /// Only the member names count. A number or a list parses as an enum value too, and would be honoured without a word.
+    /// </summary>
+    [Theory]
+    [InlineData("1")]
+    [InlineData("3")]
+    [InlineData("None")]
+    [InlineData("Client,Server")]
+    [InlineData("Client, Server")]
+    public void A_number_or_a_list_is_reported_and_falls_back_to_the_guess(string stated)
+    {
+        Assert.Equal(SdkSupportKind.Server, Side(client: false, server: true, stated));
+
+        var result = SourceGeneratorTestHelper.RunGenerators(
+            [("Declarations.cs", Declarations)],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
+            output,
+            Sdk,
+            buildProperties: Properties(stated));
+
+        Assert.Single(result.DriverRunResult.Diagnostics, d => d.Id == "READYM054");
+    }
+
+    [Theory]
+    [InlineData(" Client ", "Client")]
+    [InlineData("	ServerHost	", "ServerHost")]
+    [InlineData(" auto ", "Both")]
+    public void A_padded_value_is_honoured_and_not_reported(string stated, string expected)
+    {
+        Assert.Equal(expected, Side(client: true, server: true, stated).ToString());
+
+        var result = SourceGeneratorTestHelper.RunGenerators(
+            [("Declarations.cs", Declarations)],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
+            output,
+            Sdk,
+            buildProperties: Properties(stated));
+
+        Assert.DoesNotContain(result.DriverRunResult.Diagnostics, d => d.Id == "READYM054");
     }
 
     [Theory]
@@ -201,7 +243,8 @@ public class SdkRuntimeTests(ITestOutputHelper output)
     [InlineData(false, true, "ServerHost")]
     [InlineData(false, true, "Server")]
     [InlineData(true, true, "Both")]
-    [InlineData(false, false, "None")]
+    [InlineData(false, false, "Common")]
+    [InlineData(false, false, "CommonHost")]
     [InlineData(true, true, null)]
     [InlineData(false, true, null)]
     [InlineData(false, false, null)]
@@ -213,10 +256,23 @@ public class SdkRuntimeTests(ITestOutputHelper output)
     [InlineData(false, true, "Server")]
     [InlineData(false, true, "ServerHost")]
     [InlineData(true, true, "Both")]
+    [InlineData(false, false, "Common")]
+    [InlineData(false, false, "CommonHost")]
     [InlineData(true, true, null)]
     [InlineData(false, true, null)]
     public void Every_other_side_keeps_its_chunk_setters(bool client, bool server, string? runtime)
         => Assert.Contains(ChunkSetter, Generated(client, server, runtime));
+
+    [Theory]
+    [InlineData("Common", false)]
+    [InlineData("Client", false)]
+    [InlineData("Server", false)]
+    [InlineData("CommonHost", true)]
+    [InlineData("ClientHost", true)]
+    [InlineData("ServerHost", true)]
+    [InlineData("Both", true)]
+    public void Only_the_host_kinds_are_hosts(string kind, bool host)
+        => Assert.Equal(host, SdkRuntime.IsHost(Enum.Parse<SdkSupportKind>(kind)));
 
     [Fact]
     public void Only_the_client_restricts_writes()

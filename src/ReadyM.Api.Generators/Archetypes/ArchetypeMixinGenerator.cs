@@ -62,10 +62,9 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             .AddRange(CreateHandlerEmitter.Check(model))
             .AddRange(DeleteHandlerEmitter.Check(model))
             .AddRange(ReplicationRules.CheckStated(model));
-        // Accessors reachable from a chunk go on whenever the server SDK is there, because another
-        // declaration may include this one. The view itself needs this shape to be walkable.
-        var chunks = ChunkNames.Resolve(compilation);
-        var view = model.SupportsChunks ? chunks : null;
+        // Every shape gets its chunk accessors and view, whichever side the project is for. Only a target that cannot
+        // carry a view does not.
+        var views = ChunkNames.TargetCarriesViews(compilation);
 
         var writer = new SourceWriter();
 
@@ -92,7 +91,7 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             ComponentEmitter.Emit(writer, model.Component, model.Accessors);
             writer.Line();
         }
-        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), chunks, chunkWrites: !client);
+        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
         writer.Line();
         CollectionAccessEmitter.Emit(writer, model);
         writer.Line();
@@ -110,16 +109,16 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             DeleteHandlerEmitter.Emit(writer, model, compilation);
         }
 
-        if (view is not null)
+        if (views)
         {
             writer.Line();
-            ChunkViewEmitter.Emit(writer, model, view, compilation, chunkWrites: !client);
+            ChunkViewEmitter.Emit(writer, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
             writer.Line();
-            ChunkViewEmitter.EmitQueryBinding(writer, model, view);
+            ChunkViewEmitter.EmitQueryBinding(writer, model, SdkRuntime.Queries(side));
         }
 
         ExtendsEmitter.Emit(writer, model, compilation);
-        ExtendedMemberEmitter.Emit(writer, model, chunks, client);
+        ExtendedMemberEmitter.Emit(writer, model, views, client);
         IndexEmitter.Emit(writer, model, compilation);
         ReplicationEmitter.Emit(writer, model, compilation);
         NativeInitEmitter.Emit(writer, model, compilation);

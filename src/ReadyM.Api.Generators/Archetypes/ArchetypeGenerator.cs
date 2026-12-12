@@ -28,14 +28,6 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             .Combine(side)
             .Select(static (pair, ct) => Emit(pair.Left.Symbol, pair.Left.Compilation, pair.Right, ct));
 
-        // A reference to the server SDK without its chunk types means they moved or were renamed.
-        // Saying so beats turning the fast path off and letting a profiler find it months later.
-        context.RegisterSourceOutput(context.CompilationProvider, static (spc, compilation) =>
-        {
-            if (ChunkNames.FastPathMissing(compilation))
-                spc.ReportDiagnostic(Diagnostic.Create(ChunkTypesMissing, Location.None));
-        });
-
         // A value that is none of the allowed ones is reported once, here, rather than by every generator that
         // reads the side.
         context.RegisterSourceOutput(context.AnalyzerConfigOptionsProvider, static (spc, options) =>
@@ -61,15 +53,6 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         });
     }
 
-    private static readonly DiagnosticDescriptor ChunkTypesMissing = new(
-        "READYM001",
-        "Chunk fast path disabled",
-        $"{ChunkNames.ChunkAssembly} is referenced but its chunk types were not found, so every query "
-        + "walks identities instead of chunks. They were probably moved or renamed.",
-        "ReadyM",
-        DiagnosticSeverity.Warning,
-        isEnabledByDefault: true);
-
     private static (string HintName, string Source, ImmutableArray<Diagnostic> Diagnostics,
         (string HintName, string Source)? Component)? Emit(INamedTypeSymbol? target, Compilation compilation, SdkSupportKind side, CancellationToken ct)
     {
@@ -88,10 +71,9 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             .AddRange(CreateHandlerEmitter.Check(model))
             .AddRange(DeleteHandlerEmitter.Check(model))
             .AddRange(ReplicationRules.CheckStated(model));
-        // Accessors reachable from a chunk go on whenever the server SDK is there, because another
-        // declaration may include this one. The view itself needs this shape to be walkable.
-        var chunks = ChunkNames.Resolve(compilation);
-        var view = model.SupportsChunks ? chunks : null;
+        // Every shape gets its chunk accessors and view, whichever side the project is for. Only a target that cannot
+        // carry a view does not.
+        var views = ChunkNames.TargetCarriesViews(compilation);
 
         var writer = new SourceWriter();
 
@@ -125,7 +107,7 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             writer.Line();
         }
 
-        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), chunks, chunkWrites: !client);
+        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
         writer.Line();
         CollectionAccessEmitter.Emit(writer, model);
         writer.Line();
@@ -144,12 +126,12 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             DeleteHandlerEmitter.Emit(writer, model, compilation);
         }
 
-        if (view is not null)
+        if (views)
         {
             writer.Line();
-            ChunkViewEmitter.Emit(writer, model, view, compilation, chunkWrites: !client);
+            ChunkViewEmitter.Emit(writer, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
             writer.Line();
-            ChunkViewEmitter.EmitQueryBinding(writer, model, view);
+            ChunkViewEmitter.EmitQueryBinding(writer, model, SdkRuntime.Queries(side));
         }
 
         ExtendsEmitter.Emit(writer, model, compilation);
