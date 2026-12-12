@@ -12,6 +12,7 @@ READYM050 | ReadyM | Error | Delivery is stated on a shape that sends nothing of
 READYM054 | ReadyM | Warning | A server writes a property its archetype's [WriteAdvice] advises against writing directly.
 READYM055 | ReadyM | Error | A mod entry point's Register cannot be called by the scan.
 READYM056 | ReadyM | Error | A mod entry point's constructor takes parameters.
+READYM057 | ReadyM | Error | SdkRuntime is not one of the allowed values.
 
 ### Removed Rules
 

@@ -16,13 +16,15 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
     {
         // The side is a build property, so it reaches the transform by being combined in rather
         // than read from the syntax context, which carries no such thing.
-        var client = context.AnalyzerConfigOptionsProvider.Select(static (options, _) => SdkRuntime.IsClient(options));
+        var side = context.CompilationProvider
+            .Combine(context.AnalyzerConfigOptionsProvider)
+            .Select(static (pair, _) => SdkRuntime.Of(pair.Left, pair.Right));
 
         var mixins = context.SyntaxProvider.ForAttributeWithMetadataName(
                 ArchetypeNames.MixinAttribute,
                 static (node, _) => node is StructDeclarationSyntax,
                 static (syntax, _) => (Symbol: syntax.TargetSymbol as INamedTypeSymbol, syntax.SemanticModel.Compilation))
-            .Combine(client)
+            .Combine(side)
             .Select(static (pair, ct) => Emit(pair.Left.Symbol, pair.Left.Compilation, pair.Right, ct));
 
         context.RegisterSourceOutput(mixins, static (spc, generated) =>
@@ -43,8 +45,10 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
     }
 
     private static (string HintName, string Source, ImmutableArray<Diagnostic> Diagnostics,
-        (string HintName, string Source)? Component)? Emit(INamedTypeSymbol? target, Compilation compilation, bool client, CancellationToken ct)
+        (string HintName, string Source)? Component)? Emit(INamedTypeSymbol? target, Compilation compilation, SdkSupportKind side, CancellationToken ct)
     {
+        var client = SdkRuntime.RestrictsWrites(side);
+
         if (target is not { ContainingType: null } symbol)
             return null;
 
