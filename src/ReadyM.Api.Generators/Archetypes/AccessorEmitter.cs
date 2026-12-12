@@ -22,7 +22,7 @@ internal static class AccessorEmitter
         SourceWriter writer,
         DeclarationModel model,
         string componentSet,
-        ChunkNames? chunks = null,
+        bool views,
         bool chunkWrites = true)
     {
         writer.Line("/// <exclude />");
@@ -48,15 +48,15 @@ internal static class AccessorEmitter
             foreach (var forward in model.Forwards)
                 Forward(writer, forward, component);
 
-            if (chunks is null)
+            if (!views)
                 return;
 
             foreach (var accessor in model.Accessors)
-                ChunkMembers(writer, accessor, component, chunks, model.IndexedBy is not null, model.IsReplicated, chunkWrites);
+                ChunkMembers(writer, accessor, component, model.IndexedBy is not null, model.IsReplicated, chunkWrites);
 
             foreach (var forward in model.Forwards)
                 if (chunkWrites || forward.Changes is null)
-                    ChunkForward(writer, forward, component, chunks);
+                    ChunkForward(writer, forward, component);
         }
     }
 
@@ -101,7 +101,6 @@ internal static class AccessorEmitter
         SourceWriter writer,
         AccessorModel accessor,
         string component,
-        ChunkNames chunks,
         bool indexed,
         bool replicated,
         bool chunkWrites)
@@ -114,7 +113,7 @@ internal static class AccessorEmitter
 
         writer.Line();
 
-        writer.Line($"public static {accessor.Type} Get{accessor.Name}(in {chunks.ComponentChunk} chunk, int index)");
+        writer.Line($"public static {accessor.Type} Get{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index)");
         writer.Line($"    => {read};");
 
         // A chunk write moves no index, so an indexed value is read-only here and written by handle.
@@ -124,7 +123,7 @@ internal static class AccessorEmitter
         // A replicated value is written through the row's handle into the chunk, the same write a handle's setter
         // makes: on the server that stamps the field with the server's time, which only a write knowing the entity can
         writer.Line();
-        writer.Line($"public static void Set{accessor.Name}(in {chunks.ComponentChunk} chunk, int index, in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");
+        writer.Line($"public static void Set{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index, in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");
         writer.Line(Marked(accessor, replicated)
             ? $"    => handle.Write(ref chunk.As<{component}>(index), {Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror);"
             : $"    => {write};");
@@ -165,7 +164,7 @@ internal static class AccessorEmitter
     }
 
     /// <summary>The same member, reached off a chunk.</summary>
-    private static void ChunkForward(SourceWriter writer, ForwardModel forward, string component, ChunkNames chunks)
+    private static void ChunkForward(SourceWriter writer, ForwardModel forward, string component)
     {
         var target = "chunk.As<" + component + ">(row)." + forward.Name;
 
@@ -173,11 +172,11 @@ internal static class AccessorEmitter
 
         if (forward.IsProperty)
         {
-            writer.Line($"public static {forward.ReturnType} {forward.Name}({chunks.ComponentChunk} chunk, int row) => {target};");
+            writer.Line($"public static {forward.ReturnType} {forward.Name}({ChunkNames.ComponentChunk} chunk, int row) => {target};");
             return;
         }
 
-        writer.Line($"public static {forward.ReturnType} {forward.Name}({forward.ParametersAfter($"{chunks.ComponentChunk} chunk, int row")})");
+        writer.Line($"public static {forward.ReturnType} {forward.Name}({forward.ParametersAfter($"{ChunkNames.ComponentChunk} chunk, int row")})");
         writer.Line($"    => {target}({forward.Arguments});");
     }
 

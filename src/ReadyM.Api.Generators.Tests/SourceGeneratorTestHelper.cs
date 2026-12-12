@@ -67,7 +67,7 @@ internal static class SourceGeneratorTestHelper
     /// </remarks>
     /// The build properties a project makes compiler-visible, which is how a generator learns
     /// anything the source does not say.
-    private sealed class BuildProperties(IReadOnlyDictionary<string, string> properties) : AnalyzerConfigOptionsProvider
+    internal sealed class BuildProperties(IReadOnlyDictionary<string, string> properties) : AnalyzerConfigOptionsProvider
     {
         public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(properties);
 

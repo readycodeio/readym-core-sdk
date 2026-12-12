@@ -50,8 +50,8 @@ public readonly partial struct Boulder
 public readonly partial struct Placed;
 
 /// <summary>
-/// Includes a mixin from an assembly compiled without the server SDK, so that mixin has no accessors
-/// reachable from a chunk and this shape stays on the identity path.
+/// Includes a mixin from another assembly, which is dual-targeted like a mod's shared project:
+/// this project takes its .NET 10 build, so the shape is walked by chunk.
 /// </summary>
 [Archetype(Networked = false)]
 [Include(typeof(Position))]

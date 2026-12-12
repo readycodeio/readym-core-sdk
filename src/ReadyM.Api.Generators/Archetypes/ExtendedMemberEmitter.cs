@@ -8,7 +8,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </summary>
 internal static class ExtendedMemberEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, ChunkNames? chunks, bool client = false)
+    public static void Emit(SourceWriter writer, DeclarationModel model, bool views, bool client = false)
     {
         if (model.Extends.Count == 0 || (model.Accessors.Count == 0 && model.Forwards.Count == 0 && model.Computed.Count == 0))
             return;
@@ -24,7 +24,7 @@ internal static class ExtendedMemberEmitter
             {
                 Shape(writer, model, target, prefix, client);
 
-                if (chunks is not null && DeclarationModel.For(archetype).SupportsChunks)
+                if (views)
                     View(writer, model, archetype, prefix, client);
             }
         }
