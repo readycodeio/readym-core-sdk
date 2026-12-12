@@ -6,7 +6,15 @@
         <Nullable>enable</Nullable>
         <TargetFrameworks>net10.0;netstandard2.0</TargetFrameworks>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- States what side this project is for, which the generators otherwise guess. A project that references neither
+             SDK half is guessed Common, a mod's shared project; this one is the SDK's own, the game integration's, so
+             its shapes get the host helpers. -->
+        <SdkRuntime>CommonHost</SdkRuntime>
     </PropertyGroup>
+
+    <ItemGroup>
+        <CompilerVisibleProperty Include="SdkRuntime" />
+    </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\Friflo.Engine.ECS\src\ECS\Friflo.Engine.ECS.csproj"/>
