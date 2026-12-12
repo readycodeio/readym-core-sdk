@@ -49,7 +49,7 @@ public sealed class ReplicatedWriteAnalyzer : DiagnosticAnalyzer
     {
         // A server writes what it likes: it is the one deciding, and the API saying otherwise is
         // not even compiled for it.
-        if (!SdkRuntime.IsClient(context.Options.AnalyzerConfigOptionsProvider))
+        if (!SdkRuntime.RestrictsWrites(SdkRuntime.Of(context.Compilation, context.Options.AnalyzerConfigOptionsProvider)))
             return;
 
         var replicates = new ConcurrentDictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);

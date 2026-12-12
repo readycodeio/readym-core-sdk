@@ -9,6 +9,7 @@ READYM047 | ReadyM | Error | A shape marks more than one value with [Index].
 READYM048 | ReadyM | Error | [Tag] is put on a mixin rather than an archetype.
 READYM049 | ReadyM | Error | [Extends] is put on an archetype rather than a mixin.
 READYM050 | ReadyM | Error | Delivery is stated on a shape that sends nothing of its own.
+READYM054 | ReadyM | Error | SdkRuntime is not one of the allowed values.
 
 ### Removed Rules
 
