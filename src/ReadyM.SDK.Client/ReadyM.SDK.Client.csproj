@@ -27,10 +27,10 @@
         <PackageReference Include="System.Text.Json" Version="10.0.8" />
     </ItemGroup>
 
-    <!-- The chunk fast path needs ref fields, allows ref struct and static abstract interface
-         members, none of which netstandard2.0 has. An ns2.0 client keeps the identity path, and the
-         generator emits no view for it because it cannot see these types. -->
-    <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <!-- The chunk types hold a chunk by reference in a field of a ref struct and allow ref struct and static abstract
+         interface members, which a target older than net9.0 does not have. Such a build leaves them out, and the
+         generators emit no view for a compilation against it. -->
+    <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net9.0'))">
         <Compile Remove="Chunks\**"/>
     </ItemGroup>
 
