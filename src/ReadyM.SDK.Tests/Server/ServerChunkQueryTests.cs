@@ -177,12 +177,11 @@ public class ServerChunkQueryTests : ServerSdkTest
     }
 
     /// <summary>
-    /// A shape reaching into an assembly compiled without the server SDK cannot be walked by chunk,
-    /// and still works: the loop binds the general extension and walks identities instead of failing
-    /// to compile. That is now the only thing that causes the fallback.
+    /// A shape including mixins from another assembly is still walked by chunk: that assembly is dual-targeted, and
+    /// this project takes its .NET 10 build, which has the chunk accessors.
     /// </summary>
     [Fact]
-    public void A_shape_without_a_chunk_view_falls_back_to_identities()
+    public void A_shape_including_mixins_from_another_assembly_is_walked_by_chunk()
     {
         for (var i = 0; i < 4; i++)
             Entities.Create<Peddler>();
@@ -199,7 +198,7 @@ public class ServerChunkQueryTests : ServerSdkTest
 
         Assert.Equal(4, count);
         Assert.Equal(1, Relay.QueryCalls);
-        Assert.Equal(4, Relay.SlotCalls);
+        Assert.Equal(0, Relay.SlotCalls);
     }
 
     /// <summary>Two mixins without an archetype naming both, still one crossing.</summary>

@@ -114,27 +114,6 @@ public class ViewFromComponentBehaviourTests : ClientSdkTest
     }
 
     [Fact]
-    public void A_view_over_several_components_reads_each_where_it_lies()
-    {
-        var chest = SpawnChest(gold: 7, hp: 15f);
-        var entity = EntityOf(chest);
-
-        var view = ChestView.Of(
-            ref entity.GetComponent<ChestComponent>(),
-            ref entity.GetComponent<HealthComponent>(),
-            ref entity.GetComponent<PlacementComponent>(),
-            in entity.RawEntity,
-            WorldOf(chest));
-
-        Assert.Equal(7, view.Gold);
-        Assert.Equal(15f, view.Hp);
-
-        view.Hp = 3f;
-
-        Assert.Equal(3f, chest.Hp);
-    }
-
-    [Fact]
     public void A_write_through_a_view_made_in_a_static_lambda_with_a_context_lands_on_the_component()
     {
         var monster = SpawnMonster(hp: 33f);

@@ -6,8 +6,8 @@ using Xunit;
 namespace ReadyM.Api.Generators.Tests.Archetypes;
 
 /// <summary>
-/// A shape's view can be made over a component a caller already holds: a static Of on the view, and for a view over
-/// one component an AsView on the component.
+/// A shape's view can be made over the component a caller already holds, for a shape whose view holds exactly one
+/// component that is its own: a static Of on the view, and an AsView on the component.
 /// </summary>
 public class ViewFromComponentTests(ITestOutputHelper output)
 {
@@ -112,7 +112,7 @@ public class ViewFromComponentTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void An_archetype_that_only_includes_a_mixin_gets_Of_and_no_extension_and_leaves_the_mixins_AsView_alone()
+    public void An_archetype_that_only_includes_a_mixin_gets_no_Of_and_no_extension_and_leaves_the_mixins_AsView_alone()
     {
         var text = Generated(Flora + """
 
@@ -121,7 +121,8 @@ public class ViewFromComponentTests(ITestOutputHelper output)
             public readonly partial struct Bush;
             """);
 
-        Assert.Contains("internal static global::Mod.BushView Of(ref global::Mod.FloraStateComponent component", text);
+        Assert.Contains("readonly ref struct BushView", text);
+        Assert.DoesNotContain("BushView Of(", text);
         Assert.DoesNotContain("BushViewOf", text);
         Assert.Contains("FloraStateViewOf", text);
         Assert.Contains("global::Mod.FloraStateView AsView(this ref global::Mod.FloraStateComponent component", text);
@@ -130,18 +131,17 @@ public class ViewFromComponentTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_view_over_several_components_gets_Of_with_a_ref_for_each_in_slot_order_and_no_AsView()
+    public void A_view_over_several_components_gets_no_Of_and_no_extension_even_in_a_host_project()
     {
         var text = Generated(Hero);
 
-        Assert.Contains(
-            "internal static global::Mod.HeroView Of(ref global::Mod.HealthComponent healthComponent, ref global::Mod.WalletComponent walletComponent, in global::Friflo.Engine.ECS.RawEntity entity, global::ReadyM.SDK.Entities.EntityHandle world)",
-            text);
+        Assert.Contains("readonly ref struct HeroView", text);
+        Assert.DoesNotContain("HeroView Of(", text);
         Assert.DoesNotContain("HeroViewOf", text);
     }
 
     [Fact]
-    public void A_shape_that_cannot_be_walked_by_chunk_gets_neither()
+    public void A_mixin_without_values_gets_a_view_with_no_component_and_no_Of()
     {
         var text = Generated(
             """
@@ -149,7 +149,10 @@ public class ViewFromComponentTests(ITestOutputHelper output)
             public readonly partial struct Nothing;
             """);
 
-        Assert.DoesNotContain("NothingView", text);
+        Assert.Contains("readonly ref struct NothingView", text);
+        Assert.DoesNotContain("ComponentChunk _", text);
+        Assert.DoesNotContain("NothingView Of(", text);
+        Assert.DoesNotContain("NothingViewOf", text);
         Assert.DoesNotContain("AsView", text);
     }
 
@@ -207,12 +210,13 @@ public class ViewFromComponentTests(ITestOutputHelper output)
         """;
 
     [Fact]
-    public void A_public_component_makes_a_public_Of_and_AsView()
+    public void Of_and_the_extension_class_are_internal_even_over_a_public_component()
     {
         var text = Generated(Core + Shapes);
 
-        Assert.Contains("public static global::Mod.ReadingView Of(ref global::Mod.CoreComponent component", text);
-        Assert.Contains("public static class ReadingViewOf", text);
+        Assert.Contains("internal static global::Mod.ReadingView Of(ref global::Mod.CoreComponent component", text);
+        Assert.Contains("internal static class ReadingViewOf", text);
+        Assert.DoesNotContain("public static class ReadingViewOf", text);
     }
 
     [Fact]
@@ -223,9 +227,6 @@ public class ViewFromComponentTests(ITestOutputHelper output)
             public static class Use
             {
                 internal static bool Harvested(ref FloraStateComponent flora, in Entity entity, EntityHandle world) => flora.AsView(in entity, world).IsHarvested;
-
-                internal static float Hp(ref HealthComponent health, ref WalletComponent wallet, in RawEntity entity, EntityHandle world)
-                    => HeroView.Of(ref health, ref wallet, in entity, world).Value;
 
                 public static int Read(ref CoreComponent core, in Entity entity, EntityHandle world) => core.AsReadingView(in entity, world).Value;
             }

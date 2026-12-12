@@ -731,61 +731,6 @@ internal sealed class DeclarationModel
         }
     }
 
-    /// <summary>
-    /// Whether every component this shape carries can be reached from a chunk.
-    /// </summary>
-    /// <remarks>
-    /// The order is always known, since there are no optional includes and an included archetype is
-    /// flattened in the order its own set lists them. What can still stop it is a contributor
-    /// declared in an assembly compiled without the server SDK, which has no chunk accessors.
-    /// </remarks>
-    public bool SupportsChunks
-        => ComponentOwners().Count > 0
-           && Contributors().All(contributor => contributor.HasChunkAccessors);
-
-    /// <summary>
-    /// Every declaration whose component this shape carries, itself included when it has one.
-    /// </summary>
-    /// <remarks>
-    /// Walks includes transitively, so a contributor from an assembly without the server SDK is
-    /// caught however deep it sits. Including an archetype that has no components of its own is not
-    /// a problem: it simply contributes nothing.
-    /// </remarks>
-    private IEnumerable<DeclarationModel> Contributors()
-    {
-        if (HasOwnComponent)
-            yield return this;
-
-        // A marker has no accessors, so nothing about it can be unreachable.
-        foreach (var owner in ComponentOwners())
-            if (owner is { IsMarker: false, Include: not null })
-                yield return For(owner.Include.Type);
-    }
-
-    /// <summary>
-    /// Whether this declaration's values can be reached from a chunk at all.
-    /// </summary>
-    /// <remarks>
-    /// One declared here will have the accessors emitted alongside it. One that arrived as metadata
-    /// only has them if the assembly that declared it was itself compiled against the server SDK, so
-    /// the accessor class is what has to be asked.
-    /// </remarks>
-    private bool HasChunkAccessors
-        => !Symbol.DeclaringSyntaxReferences.IsEmpty || AccessorClassTakesChunks(Symbol);
-
-    private static bool AccessorClassTakesChunks(INamedTypeSymbol symbol)
-    {
-        var accessors = symbol.ContainingNamespace?
-            .GetTypeMembers(AccessorEmitter.ClassNameOf(symbol.Name))
-            .FirstOrDefault();
-
-        return accessors is not null && accessors.GetMembers()
-            .OfType<IMethodSymbol>()
-            .Any(method => method.IsStatic
-                           && method.Parameters.Length > 1
-                           && method.Parameters[0].Type.Name == "ComponentChunk");
-    }
-
     public static DeclarationModel For(INamedTypeSymbol symbol) => new(symbol);
 
     /// <summary>The forwards a mixin contributes, flattened onto whatever includes it.</summary>

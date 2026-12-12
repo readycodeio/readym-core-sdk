@@ -33,7 +33,7 @@ public sealed class WriteAdviceAnalyzer : DiagnosticAnalyzer
     private static void Start(CompilationStartAnalysisContext context)
     {
         // A client already gets READYM017
-        if (SdkRuntime.IsClient(context.Options.AnalyzerConfigOptionsProvider))
+        if (SdkRuntime.RestrictsWrites(SdkRuntime.Of(context.Compilation, context.Options.AnalyzerConfigOptionsProvider)))
             return;
 
         var advice = new ConcurrentDictionary<INamedTypeSymbol, ImmutableDictionary<string, string>>(SymbolEqualityComparer.Default);
