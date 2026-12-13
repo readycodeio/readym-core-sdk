@@ -29,6 +29,8 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
 
     internal RawEntity RawEntity => _rawEntity;
 
+    internal IEntityApi? Api => _api;
+
     /// <summary>Names the entity in a message without putting its raw id on the public surface.</summary>
     public override string ToString()
         => $"entity {_rawEntity.Id}";
@@ -113,12 +115,6 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
     public bool Mirrors<TComponent, TValue>(Field<TComponent, TValue> field)
         where TComponent : struct, IComponent
         => _api!.Mirrors(_rawEntity, in GetComponent<TComponent>(), field);
-
-    internal bool Allows(Type component, WriteKind kind)
-        => _api!.Allows(_rawEntity, component, kind);
-
-    internal bool ShouldApplyToGame(Type component)
-        => _api!.ShouldApplyToGame(_rawEntity, component);
 
     /// <summary>Writes the whole component, which is what moves it in the index kept on it.</summary>
     public void ReplaceIndexed<TComponent, TKey>(in TComponent component)

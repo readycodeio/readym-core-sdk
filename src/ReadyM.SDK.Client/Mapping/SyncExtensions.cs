@@ -24,7 +24,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return handle.ShouldApplyToGame(value.Access.Component) || value.Access.WasSetFromApi(handle);
+            return ClientAccess.ShouldApplyToGame(handle, value.Access.Component) || value.Access.WasSetFromApi(handle);
         }
 
         /// <summary>Whether this collection should be applied from the ECS to the game.</summary>
@@ -35,7 +35,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return handle.ShouldApplyToGame(collection.Value.Component) || collection.Value.WasSetFromApi(handle);
+            return ClientAccess.ShouldApplyToGame(handle, collection.Value.Component) || collection.Value.WasSetFromApi(handle);
         }
 
         /// <summary>Whether this collection should be loaded from the game into the ECS.</summary>
@@ -47,7 +47,7 @@ public static class SyncExtensions
             var handle = EntityHandle.Of(shape);
 
             return !collection.Value.WasSetFromApi(handle)
-                   && handle.Allows(collection.Value.Component, WriteKind.Mirror);
+                   && ClientAccess.Allows(handle, collection.Value.Component, WriteKind.Mirror);
         }
 
         /// <summary>
@@ -91,7 +91,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return handle.ShouldApplyToGame(whole.Access.Component) || whole.Access.WasOverridden(handle);
+            return ClientAccess.ShouldApplyToGame(handle, whole.Access.Component) || whole.Access.WasOverridden(handle);
         }
 
         /// <summary>Whether this value should be loaded from the game into the ECS.</summary>
@@ -100,7 +100,7 @@ public static class SyncExtensions
             var handle = EntityHandle.Of(shape);
 
             return !value.Access.WasSetFromApi(handle)
-                   && handle.Allows(value.Access.Component, WriteKind.Mirror);
+                   && ClientAccess.Allows(handle, value.Access.Component, WriteKind.Mirror);
         }
 
         /// <summary>Whether this shape should be loaded from the game into the ECS.</summary>
@@ -108,7 +108,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return !whole.Access.WasOverridden(handle) && handle.Allows(whole.Access.Component, WriteKind.Mirror);
+            return !whole.Access.WasOverridden(handle) && ClientAccess.Allows(handle, whole.Access.Component, WriteKind.Mirror);
         }
 
         /// <summary>Applies value the ECS holds to the game.</summary>

@@ -19,7 +19,7 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal sealed class ServerEntityApi : IEntityApi, IChunkSource
+internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
 {
     private readonly QueryDelegate _query;
     private readonly GetComponentSlotDelegate _getComponentSlot;
@@ -265,10 +265,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 
         return true;
     }
-
-    public bool Allows(RawEntity rawEntity, Type component, WriteKind kind) => true;
-
-    public bool ShouldApplyToGame(RawEntity rawEntity, Type component) => false;
 
     public bool Mirrors<TComponent, TValue>(
         RawEntity rawEntity,
