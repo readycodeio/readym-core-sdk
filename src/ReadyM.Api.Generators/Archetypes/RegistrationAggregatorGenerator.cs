@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
@@ -7,19 +8,29 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>
-/// Gathers every registration a compilation emits into one entry point a host can call: what a shape
-/// adds to an archetype, what it handles as it is created, and every service the assembly declares.
+/// Gathers the registrations a compilation emits into one well-known type per concern, which a loader calls with its
+/// container: the shapes' components, and their replication. The kinds that still fill the SDK's statics are gathered
+/// into ShapeRegistrations.RegisterAll.
 /// </summary>
-/// <remarks>
-/// Each registration also runs from a module initializer where the target has them, but that only
-/// fires once something in the assembly is touched, and a netstandard2.0 target has none at all. A
-/// single well-known type gives a loader something to call outright, before any entity exists.
-/// </remarks>
 [Generator]
 internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 {
     private const string Namespace = "ReadyM.SDK.Generated";
     private const string ClassName = "ShapeRegistrations";
+    private const string ComponentClassName = "GeneratedComponentRegistrationHelper";
+    private const string ReplicationClassName = "GeneratedReplicationRegistrationHelper";
+
+    /// <summary>The registration classes one shape produces, by the generated type that lists them.</summary>
+    private sealed class ShapeNames
+    {
+        public readonly List<string> Components = [];
+        public readonly List<string> Replication = [];
+
+        // FixMe(2026-10-19-twins-scan-sdk): the kinds ShapeRegistrations.RegisterAll still lists, which fill the SDK's
+        // statics: archetypes until 2026-10-18-twins-archetypes, native init, handlers, mod entries, configs, services
+        // and RPC handlers. Each gets a list and a helper of its own.
+        public readonly List<string> RegisterAllFixMe = [];
+    }
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -53,69 +64,95 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax,
             ReadRpcHandlers);
 
-        var all = archetypes.Collect().Combine(mixins.Collect())
-            .Combine(services.Collect()).Combine(entries.Collect()).Combine(configs.Collect())
-            .Combine(handlers.Collect());
+        // Each joined into one flat list as it comes, so the output reads two lists and no nested pairs
+        var shapes = Join(archetypes.Collect(), mixins);
+        var others = Join(Join(Join(Flatten(services), entries), configs), handlers);
 
-        context.RegisterSourceOutput(all, static (spc, found) =>
+        context.RegisterSourceOutput(shapes.Combine(others), static (spc, found) =>
         {
-            var declared = found.Left;
+            var (declared, otherNames) = found;
 
-            var names = declared.Left.Left.Left.Left.Concat(declared.Left.Left.Left.Right)
-                .Concat(declared.Left.Left.Right).Concat(declared.Left.Right).Concat(declared.Right)
-                .Concat(found.Right)
-                .SelectMany(entry => entry)
-                .Distinct()
-                .OrderBy(name => name, System.StringComparer.Ordinal)
-                .ToList();
+            var components = Sorted(declared.SelectMany(names => names.Components));
+            var replication = Sorted(declared.SelectMany(names => names.Replication));
 
-            if (names.Count == 0)
-                return;
+            if (components.Count > 0)
+                spc.AddSource($"{Namespace}.{ComponentClassName}.g.cs", EmitHelper(ComponentClassName, components));
 
-            spc.AddSource($"{Namespace}.{ClassName}.g.cs", Emit(names));
+            if (replication.Count > 0)
+                spc.AddSource($"{Namespace}.{ReplicationClassName}.g.cs", EmitHelper(ReplicationClassName, replication));
+
+            {
+                // FixMe(2026-10-19-twins-scan-sdk): these kinds still fill the SDK's statics through RegisterAll, and
+                // archetypes until 2026-10-18-twins-archetypes. Each gets a helper of its own that registers in the
+                // container.
+                var registerAll = Sorted(declared.SelectMany(names => names.RegisterAllFixMe).Concat(otherNames));
+
+                if (registerAll.Count > 0)
+                    spc.AddSource($"{Namespace}.{ClassName}.g.cs", Emit(registerAll));
+            }
         });
     }
 
-    /// <summary>The registration classes one declaration produces, by the names that emit them.</summary>
-    private static ImmutableArray<string> Read(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    private static IncrementalValueProvider<ImmutableArray<T>> Join<T>(
+        IncrementalValueProvider<ImmutableArray<T>> found, IncrementalValuesProvider<T> more)
+        => found.Combine(more.Collect()).Select(static (pair, _) =>
+        {
+            var (before, after) = pair;
+            return before.AddRange(after);
+        });
+
+    private static IncrementalValueProvider<ImmutableArray<string>> Join(
+        IncrementalValueProvider<ImmutableArray<string>> found, IncrementalValuesProvider<ImmutableArray<string>> more)
+        => Join(found, more.SelectMany(static (names, _) => names));
+
+    private static IncrementalValueProvider<ImmutableArray<string>> Flatten(IncrementalValuesProvider<ImmutableArray<string>> names)
+        => names.SelectMany(static (found, _) => found).Collect();
+
+    // Each name once, in ordinal order, so the generated lists do not depend on declaration order
+    private static List<string> Sorted(IEnumerable<string> names)
+        => names.Distinct().OrderBy(name => name, System.StringComparer.Ordinal).ToList();
+
+    /// <summary>The registration classes one shape produces, by the names that emit them.</summary>
+    private static ShapeNames Read(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
+        var found = new ShapeNames();
+
         if (context.TargetSymbol is not INamedTypeSymbol { ContainingType: null } symbol)
-            return [];
+            return found;
 
         var model = DeclarationModel.For(symbol);
-        var found = ImmutableArray.CreateBuilder<string>();
         var ns = ArchetypeNames.NamespaceOf(symbol);
         var prefix = ns.Length == 0 ? "global::" : $"global::{ns}.";
 
+        if (ComponentRegistrationEmitter.Applies(model))
+            found.Components.Add($"{prefix}{ComponentRegistrationEmitter.NameOf(symbol)}");
+
+        if (model.RegistersReplication)
+            found.Replication.Add($"{prefix}{symbol.Name}Replication");
+
         if (model.IsArchetype)
-            found.Add($"{prefix}{symbol.Name}Declared");
+            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Declared");
 
         // An archetype's [Extends] and a mixin's [Tag] are errors (ShapeAttributeRules), and nothing is emitted for them
         if (model.Extends.Count > 0 && !model.IsArchetype)
-            found.Add($"{prefix}{symbol.Name}Extends");
+            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Extends");
 
         if (model.Tags.Count > 0 && model.IsArchetype)
-            found.Add($"{prefix}{symbol.Name}Tags");
-
-        if (model.IndexedBy is not null)
-            found.Add($"{prefix}{symbol.Name}Index");
-
-        if (model.RegistersReplication)
-            found.Add($"{prefix}{symbol.Name}Replication");
+            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Tags");
 
         if (NativeInitEmitter.Applies(model))
-            found.Add($"{prefix}{symbol.Name}NativeInit");
+            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}NativeInit");
 
         // Handlers the shape declared for itself, which sit inside the shape rather than beside it.
         if (CreateHandlerEmitter.Check(model).Length == 0)
             foreach (var handler in model.CreateHandlers)
-                found.Add($"{prefix}{symbol.Name}.{handler.Name}Registration");
+                found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}.{handler.Name}Registration");
 
         if (DeleteHandlerEmitter.Check(model).Length == 0)
             foreach (var handler in model.DeleteHandlers)
-                found.Add($"{prefix}{symbol.Name}.{handler.Name}DeleteRegistration");
+                found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}.{handler.Name}DeleteRegistration");
 
-        return found.ToImmutable();
+        return found;
     }
 
     /// <summary>The registration an RPC class produces, if a generator will complete it.</summary>
@@ -180,7 +217,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
         return [$"{prefix}{symbol.Name}.Registration"];
     }
 
-    private static string Emit(System.Collections.Generic.IReadOnlyList<string> names)
+    private static string Emit(IReadOnlyList<string> names)
     {
         var writer = new SourceWriter();
 
@@ -195,6 +232,26 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
         using (writer.Braces("public static void RegisterAll()"))
             foreach (var name in names)
                 writer.Line($"{name}.Register();");
+
+        return writer.ToString();
+    }
+
+    /// <summary>One concern's helper: calls each of its registrations with the container a loader passes.</summary>
+    private static string EmitHelper(string className, IReadOnlyList<string> names)
+    {
+        var writer = new SourceWriter();
+
+        writer.Line("// <auto-generated/>");
+        writer.Line("#nullable enable");
+        writer.Line();
+        writer.Line($"namespace {Namespace};");
+        writer.Line();
+        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+
+        using (writer.Braces($"internal static class {className}"))
+        using (writer.Braces($"public static void Register({ArchetypeNames.DependencyContainer} services)"))
+            foreach (var name in names)
+                writer.Line($"{name}.Register(services);");
 
         return writer.ToString();
     }

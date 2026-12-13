@@ -37,7 +37,10 @@ internal sealed class ServerNetworkedEventScopes(IEntityApi api)
     private bool TryFind<TScope, TId>(TId id, out TScope scope)
         where TScope : struct, IArchetypeQueryable, IIndexed<TId>
     {
-        if (IndexRegistry.TryFind<TScope, TId>(api, id, out var raw))
+        // On the scope's own struct type: a constrained call, so nothing is boxed
+        var finder = new EntityApiIndexFinder<TId>(api);
+
+        if (default(TScope).TryFind(ref finder, id, out var raw))
         {
             scope = new TScope { Handle = new EntityHandle(raw, api) };
             return true;
