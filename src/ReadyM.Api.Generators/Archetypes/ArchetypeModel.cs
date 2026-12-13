@@ -13,7 +13,13 @@ internal enum IncludeKind
 }
 
 /// <summary>One partial property an author declared on a mixin or archetype.</summary>
-internal sealed class AccessorModel(string name, string type, bool hasSetter, string? field = null)
+internal sealed class AccessorModel(
+    string name,
+    string type,
+    bool hasSetter,
+    string? field = null,
+    bool isPredictable = false,
+    bool explicitField = false)
 {
     public AccessorModel(IPropertySymbol property, INamedTypeSymbol? component)
         : this(
@@ -59,7 +65,7 @@ internal sealed class AccessorModel(string name, string type, bool hasSetter, st
     /// beside the entity, so the getter reads it in front of the replicated value and the setter puts it there
     /// instead of writing one a client does not own.
     /// </summary>
-    public bool IsPredictable { get; }
+    public bool IsPredictable { get; } = isPredictable;
 
     /// <summary>The component member an undocumented value takes its doc comment from, as a cref.</summary>
     public string? InheritsDocFrom { get; }
@@ -92,7 +98,7 @@ internal sealed class AccessorModel(string name, string type, bool hasSetter, st
     /// What the component's Fields class calls this value. A generated component turns the shape's
     /// own name into the property, and one named by [ExplicitComponent] already had its own.
     /// </summary>
-    public string FieldEntry => Component is null ? Name : Field;
+    public string FieldEntry => Component is null && !explicitField ? Name : Field;
 
     /// <summary>
     /// Whether the value sits in the component as a base type of the one the shape declared, which
@@ -1157,11 +1163,29 @@ internal sealed class DeclarationModel
 
         return methods
             .Where(method => method.Name.StartsWith("Get", System.StringComparison.Ordinal) && method.Parameters.Length == 1)
-            .Select(method => new AccessorModel(
-                method.Name.Substring(3),
-                method.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                setters.Contains(method.Name.Substring(3))))
+            .Select(method => FromCompiled(symbol, method, setters))
             .ToList();
+    }
+
+    /// <summary>
+    /// An accessor read back from the accessor class. What the accessor class does not say is on the property the shape
+    /// compiled to, which carries the attributes of both parts of the partial declaration: whether it is [Predictable],
+    /// and which member of an explicit component holds it.
+    /// </summary>
+    private static AccessorModel FromCompiled(INamedTypeSymbol symbol, IMethodSymbol get, HashSet<string> setters)
+    {
+        var name = get.Name.Substring(3);
+        var type = get.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var property = symbol.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
+
+        if (property is null)
+            return new AccessorModel(name, type, setters.Contains(name));
+
+        var predictable = property.GetAttributes().Any(attribute
+            => attribute.AttributeClass?.ToDisplayString() == ArchetypeNames.PredictableAttribute);
+        var held = ExplicitComponentOf(symbol) is { } component ? AccessorModel.Target(component, property) : null;
+
+        return new AccessorModel(name, type, setters.Contains(name), held?.Name, predictable, held is not null);
     }
 
     private static IReadOnlyList<IncludeModel> ReadIncludes(INamedTypeSymbol symbol)

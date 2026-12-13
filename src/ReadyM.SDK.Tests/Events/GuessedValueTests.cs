@@ -1,4 +1,5 @@
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.SDK.Client;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Tests.Client;
@@ -30,7 +31,7 @@ public class GuessedValueTests : ClientSdkTest
     }
 
     private static void Guess(Settlement town, int hour)
-        => EntityHandle.Of(town).Predict(LockdownComponent.Fields.Hour, hour, "Curfew.Hour");
+        => ClientAccess.Predict(EntityHandle.Of(town), LockdownComponent.Fields.Hour, hour, "Curfew.Hour");
 
     [Fact]
     public void A_guess_reads_back_as_the_value()

@@ -56,11 +56,6 @@ internal interface IEntityApi
         WriteKind kind)
         where TComponent : struct, IComponent;
 
-    /// <summary>Writes a guess at a predictable value, inside a <c>.Predicting()</c> callback.</summary>
-    /// <param name="member">The predictable member, as an exception names it.</param>
-    void Predict<TComponent, TValue>(RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
-        where TComponent : struct, INetworkedComponent;
-
     bool IsAlive(RawEntity rawEntity);
 
     /// <summary>Whether the entity carries every component of the set. An empty set matches anything.</summary>

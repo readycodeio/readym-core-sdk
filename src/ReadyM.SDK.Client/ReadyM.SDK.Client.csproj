@@ -8,6 +8,11 @@
         <!-- Never packed itself. Named apart from the ReadyM.SDK.Client package that ships this assembly, whose
              project references this one: NuGet restore refuses two projects of the same name. -->
         <PackageId>ReadyM.SDK.Client.Assembly</PackageId>
+        <!-- States what side this project is for, which the generators otherwise guess (a project that references
+             only ReadyM.SDK is guessed Common, which has no side), and that it is the companion of ReadyM.SDK: it
+             generates the client's members of that assembly's shapes. ReadyM.SDK gives it InternalsVisibleTo. -->
+        <SdkRuntime>ClientHost</SdkRuntime>
+        <SdkCompanionOf>ReadyM.SDK</SdkCompanionOf>
     </PropertyGroup>
 
     <ItemGroup>
@@ -35,6 +40,8 @@
     </ItemGroup>
 
     <ItemGroup>
+        <CompilerVisibleProperty Include="SdkRuntime" />
+        <CompilerVisibleProperty Include="SdkCompanionOf" />
     </ItemGroup>
 
 </Project>

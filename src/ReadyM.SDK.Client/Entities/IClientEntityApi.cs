@@ -19,6 +19,6 @@ internal interface IClientEntityApi : IEntityApi
     /// <param name="field">The field the member is stored in.</param>
     /// <param name="value">The guess.</param>
     /// <param name="member">The predictable member, as an exception names it.</param>
-    new void Predict<TComponent, TValue>(RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
+    void Predict<TComponent, TValue>(RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
         where TComponent : struct, INetworkedComponent;
 }

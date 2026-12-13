@@ -285,11 +285,6 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         return true;
     }
 
-    public void Predict<TComponent, TValue>(
-        RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
-        where TComponent : struct, INetworkedComponent
-        => throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
-
     public int ComponentIdOf(Type type) => _registry.GetComponentId(type);
 
     public unsafe ComponentRef Locate(RawEntity rawEntity, int componentId)

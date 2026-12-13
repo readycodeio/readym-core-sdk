@@ -394,7 +394,7 @@ public class ShapeMappingTests : ClientSdkTest
         public void Predict<TComponent, TValue>(
             RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
             where TComponent : struct, INetworkedComponent
-            => inner.Predict(rawEntity, field, value, member);
+            => ((IClientEntityApi)inner).Predict(rawEntity, field, value, member);
 
         public bool Mirrors<TComponent, TValue>(
             RawEntity rawEntity,
