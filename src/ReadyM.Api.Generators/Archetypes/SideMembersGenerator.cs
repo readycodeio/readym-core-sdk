@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -41,17 +42,6 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
         isEnabledByDefault: true,
         description: "The shapes to generate for are read from the assembly the property names, so the project has to "
             + "reference it.");
-
-    public static readonly DiagnosticDescriptor CompanionWithoutAccess = new(
-        "READYM060",
-        "SdkCompanionOf names an assembly that does not give this project access to its internals",
-        "SdkCompanionOf names '{0}', which does not give this assembly InternalsVisibleTo: what is generated for its shapes "
-        + "names their internal components and will not compile",
-        "ReadyM",
-        DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "A shared assembly gives each of its companions InternalsVisibleTo, because the members generated for "
-            + "its shapes name the shapes' components, which are internal to it.");
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -115,7 +105,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
 
         public static Plan Of(
             Compilation compilation,
-            Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptionsProvider options,
+            AnalyzerConfigOptionsProvider options,
             ImmutableArray<INamedTypeSymbol> declared)
         {
             var kind = SdkRuntime.Of(compilation, options);
@@ -141,10 +131,6 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
                     problems.Add(new Problem(CompanionNotReferenced, name));
                     continue;
                 }
-
-                // Reported in addition: what is generated for it still is, and the compiler names what cannot be reached.
-                if (!assembly.GivesAccessTo(compilation.Assembly))
-                    problems.Add(new Problem(CompanionWithoutAccess, name));
 
                 foreach (var symbol in Shapes(assembly.GlobalNamespace))
                     Add(targets, symbol, views);
@@ -197,6 +183,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
     internal sealed class Target(INamedTypeSymbol symbol, string? client, string? server) : IEquatable<Target>
     {
         private readonly string _namespace = ArchetypeNames.NamespaceOf(symbol);
+        private readonly string _assembly = symbol.ContainingAssembly.Name;
 
         public string Name { get; } = symbol.Name;
 
@@ -204,10 +191,16 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
 
         public string? Server { get; } = server;
 
-        public string HintName(string kind) => _namespace.Length == 0 ? $"{Name}.{kind}.g.cs" : $"{_namespace}.{Name}.{kind}.g.cs";
+        /// <summary>
+        /// Unique across everything this generator emits: two assemblies may declare shapes of one name in one
+        /// namespace, and the name of the assembly is what tells them apart.
+        /// </summary>
+        public string HintName(string kind)
+            => _namespace.Length == 0 ? $"{_assembly}.{Name}.{kind}.g.cs" : $"{_assembly}.{_namespace}.{Name}.{kind}.g.cs";
 
         public bool Equals(Target? other)
             => other is not null
+               && _assembly == other._assembly
                && _namespace == other._namespace
                && Name == other.Name
                && Client == other.Client

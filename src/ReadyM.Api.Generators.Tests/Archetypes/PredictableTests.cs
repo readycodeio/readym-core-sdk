@@ -41,19 +41,19 @@ public class PredictableTests(ITestOutputHelper output)
         """;
 
     /// <summary>
-    /// A guess goes through the client's entry point, which knows its world's guesses, with the field it is written
-    /// into and the member's own name, so a guess that cannot be made says which value it was about. Nothing is kept
-    /// per member.
+    /// A guess goes through the entity, which knows its world's guesses, with the field it is written into and the
+    /// member's own name, so a guess that cannot be made says which value it was about. Nothing is kept per member. The
+    /// helper is the shape's accessors', whatever side the project is for.
     /// </summary>
-    [Fact]
-    public void A_guess_names_its_field_and_member_and_keeps_nothing_static()
+    [Theory]
+    [InlineData("Client")]
+    [InlineData("Server")]
+    public void A_guess_names_its_field_and_member_and_keeps_nothing_static(string runtime)
     {
-        var generated = Generated(Run(Shapes, runtime: "Client"));
+        var generated = Generated(Run(Shapes, runtime: runtime));
 
         Assert.Contains(
-            "=> global::ReadyM.SDK.Client.ClientAccess.Predict(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), "
-            + "global::Mod.CurseComponent.Fields.Active, value, \"Curse.Active\");",
-            generated);
+            "=> handle.Predict(global::Mod.CurseComponent.Fields.Active, value, \"Curse.Active\");", generated);
         Assert.DoesNotContain("private static readonly", generated);
     }
 
@@ -84,8 +84,8 @@ public class PredictableTests(ITestOutputHelper output)
         var curse = Assert.Single(ClientMembers(run), text => text.Contains("class CurseClientMembers"));
 
         Assert.Contains("public void PredictActive(bool value)", curse);
+        Assert.Contains("public static void PredictActive(in global::ReadyM.SDK.Entities.EntityHandle handle, bool value)", Generated(run));
         Assert.DoesNotContain("PredictTurns", Generated(run));
-        Assert.DoesNotContain("public static void PredictActive(", Generated(run));
     }
 
     /// <summary>The setter keeps meaning the write it always meant, on both sides.</summary>
@@ -113,14 +113,14 @@ public class PredictableTests(ITestOutputHelper output)
         Assert.Contains(members, text => text.Contains("class VictimClientMembers") && text.Contains("public void PredictCurseActive(bool value)"));
     }
 
-    /// <summary>A server has no guess to make, so nothing it generates has one.</summary>
+    /// <summary>A server has no guess to make, so it gets no member that makes one: only the hidden helper on the accessors.</summary>
     [Fact]
-    public void A_server_gets_no_guess_at_all()
+    public void A_server_gets_no_guess_on_its_surface()
     {
         var run = Run(Shapes, runtime: "Server");
 
-        Assert.DoesNotContain("Predict", Generated(run));
         Assert.Empty(ClientMembers(run));
+        Assert.DoesNotContain("public void Predict", Generated(run));
     }
 
     /// <summary>

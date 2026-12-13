@@ -46,20 +46,6 @@ public class ClientAccessTests : ClientSdkTest, IDisposable
     }
 
     [Fact]
-    public void A_guess_made_through_the_client_reads_back_as_the_value()
-    {
-        var town = Entities.Create<Settlement>();
-        var handle = EntityHandle.Of(town);
-
-        handle.GetComponent<LockdownComponent>().ClearDirty();
-
-        PredictedRaises.StartRaise(Code, 0).Predicting(() =>
-            ClientAccess.Predict(handle, LockdownComponent.Fields.Hour, 6, "Curfew.Hour"));
-
-        Assert.Equal(6, town.LockdownHour);
-    }
-
-    [Fact]
     public void Allows_gives_what_the_policy_gives()
     {
         var handle = HandleWith(new Policy { GameCopiesIn = true, SetsFromApi = false });
@@ -76,15 +62,15 @@ public class ClientAccessTests : ClientSdkTest, IDisposable
     }
 
     [Fact]
-    public void A_handle_from_a_server_world_is_refused()
+    public void A_guess_on_a_handle_from_a_server_world_is_refused()
     {
         var server = new ServerHarness();
         var handle = EntityHandle.Of(server.AnNpc());
 
         var thrown = Assert.Throws<InvalidOperationException>(() =>
-            ClientAccess.Predict(handle, LockdownComponent.Fields.Hour, 6, "Curfew.Hour"));
+            handle.Predict(LockdownComponent.Fields.Hour, 6, "Curfew.Hour"));
 
-        Assert.Contains(handle.ToString(), thrown.Message);
+        Assert.Contains("Curfew.Hour", thrown.Message);
     }
 
     /// <summary>A server world, for the one handle the client must not be given.</summary>

@@ -18,8 +18,7 @@ internal sealed class AccessorModel(
     string type,
     bool hasSetter,
     string? field = null,
-    bool isPredictable = false,
-    bool explicitField = false)
+    bool isPredictable = false)
 {
     public AccessorModel(IPropertySymbol property, INamedTypeSymbol? component)
         : this(
@@ -98,7 +97,7 @@ internal sealed class AccessorModel(
     /// What the component's Fields class calls this value. A generated component turns the shape's
     /// own name into the property, and one named by [ExplicitComponent] already had its own.
     /// </summary>
-    public string FieldEntry => Component is null && !explicitField ? Name : Field;
+    public string FieldEntry => Component is null ? Name : Field;
 
     /// <summary>
     /// Whether the value sits in the component as a base type of the one the shape declared, which
@@ -1169,8 +1168,7 @@ internal sealed class DeclarationModel
 
     /// <summary>
     /// An accessor read back from the accessor class. What the accessor class does not say is on the property the shape
-    /// compiled to, which carries the attributes of both parts of the partial declaration: whether it is [Predictable],
-    /// and which member of an explicit component holds it.
+    /// compiled to, which carries the attributes of both parts of the partial declaration: whether it is [Predictable].
     /// </summary>
     private static AccessorModel FromCompiled(INamedTypeSymbol symbol, IMethodSymbol get, HashSet<string> setters)
     {
@@ -1183,9 +1181,8 @@ internal sealed class DeclarationModel
 
         var predictable = property.GetAttributes().Any(attribute
             => attribute.AttributeClass?.ToDisplayString() == ArchetypeNames.PredictableAttribute);
-        var held = ExplicitComponentOf(symbol) is { } component ? AccessorModel.Target(component, property) : null;
 
-        return new AccessorModel(name, type, setters.Contains(name), held?.Name, predictable, held is not null);
+        return new AccessorModel(name, type, setters.Contains(name), isPredictable: predictable);
     }
 
     private static IReadOnlyList<IncludeModel> ReadIncludes(INamedTypeSymbol symbol)

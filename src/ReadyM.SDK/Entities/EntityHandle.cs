@@ -88,6 +88,22 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
         return true;
     }
 
+    /// <summary>Writes a guess at a predictable value, inside a <c>.Predicting()</c> callback.</summary>
+    /// <param name="field">The field the member is stored in.</param>
+    /// <param name="value">The guess.</param>
+    /// <param name="member">The predictable member, as an exception names it.</param>
+    /// <exception cref="InvalidOperationException">The entity is not the client's: only a client predicts.</exception>
+    public void Predict<TComponent, TValue>(Field<TComponent, TValue> field, TValue value, string member)
+        where TComponent : struct, INetworkedComponent
+    {
+        if (_api is IClientEntityApi client)
+            client.Predict(_rawEntity, field, value, member);
+        else if (_api is null)
+            throw new NullReferenceException($"{this} holds no entity api");
+        else
+            throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
+    }
+
     /// <summary>Writes a value of a field, as the game reporting it or as an override of it.</summary>
     /// <returns><c>false</c> when the write does not belong on this side.</returns>
     public bool Write<TComponent, TValue>(Field<TComponent, TValue> field, TValue value, WriteKind kind)

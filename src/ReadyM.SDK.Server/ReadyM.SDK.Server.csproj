@@ -11,7 +11,7 @@
         <PackageId>ReadyM.SDK.Server.Assembly</PackageId>
         <!-- States what side this project is for, which the generators otherwise guess (a project that references
              only ReadyM.SDK is guessed Common, which has no side), and that it is the companion of ReadyM.SDK: it
-             generates the server's members of that assembly's shapes. ReadyM.SDK gives it InternalsVisibleTo. -->
+             generates the server's members of that assembly's shapes. -->
         <SdkRuntime>ServerHost</SdkRuntime>
         <SdkCompanionOf>ReadyM.SDK</SdkCompanionOf>
     </PropertyGroup>

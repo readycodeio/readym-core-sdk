@@ -9,10 +9,12 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// work on a side is not on that side's surface at all, which is why it is not on the shape: a shape is declared
 /// once, in a project both sides compile, and a member put on it is on both.
 /// </summary>
+/// <remarks>
+/// Every member defers to the accessors of the shape that declares the value, the way each member of a shape does, so
+/// that a project in another assembly reaches the value without naming the component the declaring assembly keeps it in.
+/// </remarks>
 internal static class SideMemberEmitter
 {
-    private const string ClientAccess = "global::ReadyM.SDK.Client.ClientAccess";
-
     public static string ClientClassOf(INamedTypeSymbol shape) => shape.Name + "ClientMembers";
 
     /// <summary>
@@ -80,8 +82,12 @@ internal static class SideMemberEmitter
                     writer.Line();
 
                 writer.Line("/// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>");
+
+                if (guess.Hidden)
+                    writer.Line(ArchetypeNames.Hidden);
+
                 writer.Line($"public void Predict{guess.Name}({guess.Type} value)");
-                writer.Line($"    => {ClientAccess}.Predict({handle}, {guess.Entry}, value, \"{guess.Member}\");");
+                writer.Line($"    => {guess.Accessors}.Predict{guess.Value}({handle}, value);");
             }
         }
     }
@@ -92,23 +98,12 @@ internal static class SideMemberEmitter
         var guesses = new List<Guess>();
 
         foreach (var accessor in model.Accessors.Where(accessor => accessor.IsPredictable))
-            guesses.Add(Guess.Of(accessor, accessor.Name, model.QualifiedComponent, model.Name));
-
-        var components = new Dictionary<string, string>();
+            guesses.Add(new Guess(accessor.Name, accessor.Name, accessor.Type, model.QualifiedAccessors, hidden: false));
 
         foreach (var (include, accessor) in model.FlattenedAccessors())
-        {
-            if (!accessor.IsPredictable || !accessor.IsExposed)
-                continue;
-
-            // What the include's shape calls its component, which the shape that took it cannot be asked.
-            var key = include.TypeName;
-
-            if (!components.TryGetValue(key, out var component))
-                components[key] = component = DeclarationModel.For(include.Type).QualifiedComponent;
-
-            guesses.Add(Guess.Of(accessor, include.Named(accessor.Name), component, include.Type.Name));
-        }
+            if (accessor.IsPredictable && accessor.IsExposed)
+                guesses.Add(new Guess(
+                    include.Named(accessor.Name), accessor.Name, accessor.Type, include.Accessors, include.IsHidden));
 
         return guesses;
     }
@@ -122,7 +117,7 @@ internal static class SideMemberEmitter
         {
             var guesses = model.Accessors
                 .Where(accessor => accessor.IsPredictable && accessor.IsExposed)
-                .Select(accessor => Guess.Of(accessor, prefix + accessor.Name, model.QualifiedComponent, model.Name))
+                .Select(accessor => new Guess(prefix + accessor.Name, accessor.Name, accessor.Type, model.QualifiedAccessors, hidden: false))
                 .ToList();
 
             if (guesses.Count > 0)
@@ -132,20 +127,19 @@ internal static class SideMemberEmitter
         return extended;
     }
 
-    /// <summary>One guess: the name it is made under, and what it writes.</summary>
-    private sealed class Guess(string name, string type, string entry, string member)
+    /// <summary>One guess: the name it is made under, and the accessors of the shape that declares the value it goes to.</summary>
+    private sealed class Guess(string name, string value, string type, string accessors, bool hidden)
     {
         public string Name { get; } = name;
 
+        /// <summary>What the declaring shape calls the value, which its accessors name the helper after.</summary>
+        public string Value { get; } = value;
+
         public string Type { get; } = type;
 
-        /// <summary>The field of the declaring shape's component the guess goes into.</summary>
-        public string Entry { get; } = entry;
+        public string Accessors { get; } = accessors;
 
-        /// <summary>The value as its declaring shape names it, so a guess that cannot be made says which one it was about.</summary>
-        public string Member { get; } = member;
-
-        public static Guess Of(AccessorModel accessor, string name, string component, string declaring)
-            => new(name, accessor.Type, $"{component}.Fields.{accessor.FieldEntry}", $"{declaring}.{accessor.Name}");
+        /// <summary>Whether the declaring shape is hidden, which hides what it brings onto the shape that took it.</summary>
+        public bool Hidden { get; } = hidden;
     }
 }

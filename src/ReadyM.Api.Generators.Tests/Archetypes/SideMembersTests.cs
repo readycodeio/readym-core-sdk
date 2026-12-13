@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis.CSharp;
 using ReadyM.Api.Generators.Archetypes;
 using Xunit;
@@ -61,13 +62,6 @@ public class SideMembersTests(ITestOutputHelper output)
         }
         """;
 
-    /// <summary>The shared assembly gives its companions access to the components the generated members name.</summary>
-    private const string Access =
-        """
-        [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Mod.Client")]
-        [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Mod.Server")]
-        """;
-
     private const string Calls =
         """
         namespace Mod;
@@ -98,7 +92,8 @@ public class SideMembersTests(ITestOutputHelper output)
         string? companionOf = null,
         MetadataReference[]? references = null,
         bool client = true,
-        bool server = true)
+        bool server = true,
+        bool components = false)
     {
         var properties = new Dictionary<string, string> { ["build_property.SdkRuntime"] = kind };
 
@@ -107,7 +102,9 @@ public class SideMembersTests(ITestOutputHelper output)
 
         return SourceGeneratorTestHelper.RunGenerators(
             extra is null ? [($"{name}.cs", source)] : [($"{name}.cs", source), ("Extra.cs", extra)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator()],
+            components
+                ? [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator(), new DeriveINetworkedComponentGenerator()]
+                : [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator()],
             output,
             Sdk,
             assemblyName: name,
@@ -117,8 +114,8 @@ public class SideMembersTests(ITestOutputHelper output)
     }
 
     /// <summary>The shared project: a mod's Common, which references neither half and is the companion of nothing.</summary>
-    private SourceGeneratorTestHelper.GeneratorRunResult Shared(string name = "Mod.Common", string shapes = Shapes, string access = Access)
-        => Project(name, "Common", shapes, extra: access, client: false, server: false);
+    private SourceGeneratorTestHelper.GeneratorRunResult Shared(string name = "Mod.Common", string shapes = Shapes)
+        => Project(name, "Common", shapes, client: false, server: false);
 
     private static MetadataReference Image(SourceGeneratorTestHelper.GeneratorRunResult run)
     {
@@ -154,17 +151,46 @@ public class SideMembersTests(ITestOutputHelper output)
     // -- the shared project ---------------------------------------------------------------------------------
 
     /// <summary>
-    /// The shape is compiled for both sides, so nothing on it may be for one: no guess on the accessors, on the shape, on
-    /// an including shape or in the block that puts a mixin's values on an archetype.
+    /// The shape is compiled for both sides, so nothing an author sees on it may be for one: no guess on the shape, on an
+    /// including shape, on a view or in the block that puts a mixin's values on an archetype. The accessors class is the
+    /// shape's hidden helper for whoever reaches it from another assembly, and has the guess.
     /// </summary>
     [Fact]
-    public void A_shared_project_generates_no_Predict_anywhere()
+    public void A_shared_project_has_the_helper_on_the_accessors_and_no_guess_on_the_surface()
     {
         var shared = Shared();
+        var compilation = shared.OutputCompilation;
 
-        Assert.DoesNotContain("Predict", Generated(shared));
+        Assert.Contains("PredictActive", MembersOf(compilation, "Mod.CurseAccessors"));
+        Assert.Contains("PredictPower", MembersOf(compilation, "Mod.HexAccessors"));
+
+        foreach (var surface in new[] { "Mod.Curse", "Mod.Victim", "Mod.Hex", "Mod.VictimView", "Mod.CurseView", "Mod.HexView", "Mod.HexOnVictim" })
+            Assert.DoesNotContain(MembersOf(compilation, surface), name => name.StartsWith("Predict", StringComparison.Ordinal));
+
         Assert.Empty(Members(shared, "ClientMembers"));
         AssertCompiles(shared);
+    }
+
+    /// <summary>Every member of a type, and of the types nested in it, by name.</summary>
+    private static string[] MembersOf(Compilation compilation, string type)
+    {
+        var symbol = compilation.GetTypeByMetadataName(type);
+
+        Assert.NotNull(symbol);
+
+        return [.. All(symbol!).Select(member => member.Name)];
+
+        static IEnumerable<ISymbol> All(INamedTypeSymbol container)
+        {
+            foreach (var member in container.GetMembers())
+            {
+                yield return member;
+
+                if (member is INamedTypeSymbol nested)
+                    foreach (var inner in All(nested))
+                        yield return inner;
+            }
+        }
     }
 
     [Fact]
@@ -195,8 +221,7 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Contains("extension(in global::Mod.Curse shape)", curse);
         Assert.Contains("public void PredictActive(bool value)", curse);
         Assert.Contains(
-            "=> global::ReadyM.SDK.Client.ClientAccess.Predict(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), "
-            + "global::Mod.CurseComponent.Fields.Active, value, \"Curse.Active\");",
+            "=> global::Mod.CurseAccessors.PredictActive(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), value);",
             curse);
         Assert.DoesNotContain("PredictTurns", curse);
 
@@ -214,7 +239,7 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Contains("extension(in global::Mod.Victim shape)", victim);
         Assert.Contains("public void PredictCurseActive(bool value)", victim);
-        Assert.Contains("global::Mod.CurseComponent.Fields.Active, value, \"Curse.Active\");", victim);
+        Assert.Contains("=> global::Mod.CurseAccessors.PredictActive(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), value);", victim);
 
         var hex = Assert.Single(Members(client, "ClientMembers"), text => text.Contains("class HexClientMembers"));
 
@@ -223,8 +248,8 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Contains("extension(in global::Mod.Victim shape)", hex);
         Assert.Contains("public void PredictHexPower(int value)", hex);
         Assert.Contains("extension(in global::Mod.VictimView view)", hex);
-        Assert.Contains("global::ReadyM.SDK.Entities.EntityHandle.Of(shape), global::Mod.HexComponent.Fields.Power, value, \"Hex.Power\");", hex);
-        Assert.Contains("(view.Handle, global::Mod.HexComponent.Fields.Power, value, \"Hex.Power\");", hex);
+        Assert.Contains("=> global::Mod.HexAccessors.PredictPower(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), value);", hex);
+        Assert.Contains("=> global::Mod.HexAccessors.PredictPower(view.Handle, value);", hex);
 
         AssertCompiles(client);
     }
@@ -250,6 +275,7 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Empty(Members(server, "ClientMembers"));
         Assert.Empty(Members(server, "ServerMembers"));
+        Assert.DoesNotContain("Predict", Generated(server));
         Assert.Contains(Errors(server), error => error.Contains("CS1061") && error.Contains("PredictActive"));
         Assert.Contains(Errors(server), error => error.Contains("CS1061") && error.Contains("PredictCurseActive"));
         Assert.Contains(Errors(server), error => error.Contains("CS1061") && error.Contains("PredictHexPower"));
@@ -305,7 +331,7 @@ public class SideMembersTests(ITestOutputHelper output)
     public void A_project_names_two_assemblies_and_gets_both()
     {
         var first = Image(Shared("Mod.CommonA", Shapes.Replace("namespace Mod;", "namespace ModA;")));
-        var second = Image(Shared("Mod.CommonB", Shapes.Replace("namespace Mod;", "namespace ModB;"), Access));
+        var second = Image(Shared("Mod.CommonB", Shapes.Replace("namespace Mod;", "namespace ModB;")));
 
         var client = Project(
             "Mod.Client", "Client", "namespace Mod; public static class Calls { }",
@@ -333,19 +359,184 @@ public class SideMembersTests(ITestOutputHelper output)
         AssertCompiles(run);
     }
 
-    /// <summary>A project that has no client, or is nobody's, has nothing that only the client has.</summary>
+    /// <summary>
+    /// A project that has no client, or is nobody's, has nothing that only the client has on its surface: no class of
+    /// client members, and no guess on a shape, a view or an extension block. The accessors class keeps the hidden helper
+    /// the shape's other assemblies reach it through.
+    /// </summary>
     [Theory]
     [InlineData("Common")]
     [InlineData("CommonHost")]
     [InlineData("Server")]
     [InlineData("ServerHost")]
-    public void No_text_generated_in_a_project_without_a_client_mentions_Predict(string kind)
+    public void A_project_without_a_client_has_no_guess_on_its_surface(string kind)
     {
         var run = Project("Mod.Own", kind, Shapes, client: false, server: false);
 
-        Assert.DoesNotContain("Predict", Generated(run));
         Assert.Empty(Members(run, "ClientMembers"));
         Assert.Empty(Members(run, "ServerMembers"));
+
+        foreach (var surface in new[] { "Mod.Curse", "Mod.Victim", "Mod.Hex", "Mod.VictimView", "Mod.HexOnVictim" })
+            Assert.DoesNotContain(MembersOf(run.OutputCompilation, surface), name => name.StartsWith("Predict", StringComparison.Ordinal));
+
+        Assert.Contains("PredictActive", MembersOf(run.OutputCompilation, "Mod.CurseAccessors"));
+    }
+
+    /// <summary>
+    /// Every guess defers to the accessors of the shape that declares the value, which is the one thing a companion can
+    /// reach: it names no component and no entry point of the client's half.
+    /// </summary>
+    [Fact]
+    public void A_client_members_class_names_no_component_and_no_entry_point()
+    {
+        var shared = Image(Shared());
+        var client = Project("Mod.Client", "Client", Calls, companionOf: "Mod.Common", references: [shared], server: false);
+        var own = Project("Mod.Own", "Client", Shapes + OwnCalls);
+
+        foreach (var text in Members(client, "ClientMembers").Concat(Members(own, "ClientMembers")))
+        {
+            Assert.DoesNotMatch(new Regex(@"[A-Za-z]Component\b"), text);
+            Assert.DoesNotContain(".Fields.", text);
+            Assert.DoesNotContain("ClientAccess", text);
+            Assert.Contains("Accessors.Predict", text);
+        }
+    }
+
+    // -- a shape of another assembly ----------------------------------------------------------------------------
+
+    /// <summary>
+    /// A shape includes a predictable mixin of an assembly that gives nobody access to its internals. The including
+    /// shape's companion has no access to the mixin's component, and does not need it: the guess defers to the mixin's
+    /// public accessors.
+    /// </summary>
+    [Fact]
+    public void A_shape_including_a_mixin_of_an_assembly_with_no_internals_access_gets_its_guess()
+    {
+        var mixins = Shared("Mod.A", Shapes.Replace("namespace Mod;", "namespace ModA;"));
+        var a = Image(mixins);
+        var aClient = Project("Mod.A.Client", "Client", "namespace ModA; public static class Nothing { }", companionOf: "Mod.A", references: [a], server: false);
+
+        AssertCompiles(aClient);
+        Assert.Contains(Members(aClient, "ClientMembers"), text => text.Contains("class CurseClientMembers"));
+
+        var archetype = Project(
+            "Mod.B",
+            "Common",
+            """
+            using ReadyM.SDK.Attributes;
+
+            namespace ModB;
+
+            [Archetype(Replication = Replication.ServerAuthoritative)]
+            [Include(typeof(ModA.Curse), "Curse")]
+            public readonly partial struct Patient
+            {
+                public partial int Age { get; set; }
+            }
+            """,
+            references: [a],
+            client: false,
+            server: false);
+
+        AssertCompiles(archetype);
+
+        var b = Image(archetype);
+        var bClient = Project(
+            "Mod.B.Client",
+            "Client",
+            "namespace ModB; public static class Calls { public static void Run(Patient patient) => patient.PredictCurseActive(true); }",
+            companionOf: "Mod.B",
+            references: [a, b],
+            server: false);
+
+        var patient = Assert.Single(Members(bClient, "ClientMembers"));
+
+        Assert.Contains("=> global::ModA.CurseAccessors.PredictActive(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), value);", patient);
+        Assert.Contains("public void PredictCurseActive(bool value)", patient);
+        AssertCompiles(bClient);
+    }
+
+    /// <summary>
+    /// A value of a shape over a component declared elsewhere, read from the shape's metadata by the companion: the
+    /// guess is generated, compiles, and defers to the accessors, which name the component the shape's assembly owns.
+    /// </summary>
+    [Fact]
+    public void A_predictable_value_of_a_shape_over_an_explicit_component_gets_its_guess_from_the_companion()
+    {
+        // A component is compiled before the shape over it, the way a game's own is: what its generator adds is in
+        // its metadata for the shape to name.
+        var components = Project(
+            "Mod.Components",
+            "Common",
+            """
+            using ReadyM.Api.Multiplayer.ECS.Components;
+            using ReadyM.Api.Multiplayer.Generators;
+
+            namespace Core;
+
+            [DeriveINetworkedComponent]
+            public partial struct HpComponent : INetworkedComponent
+            {
+                private float _hp;
+            }
+            """,
+            client: false,
+            server: false,
+            components: true);
+
+        AssertCompiles(components);
+
+        // The one assembly name the SDK gives access to its internal attributes, which [ExplicitComponent] is.
+        var core = Project(
+            SourceGeneratorTestHelper.SdkInternalsAssembly,
+            "Common",
+            """
+            using ReadyM.SDK.Attributes;
+
+            namespace Core;
+
+            [ArchetypeMixin(Replication.OwnershipBased)]
+            [ExplicitComponent(typeof(HpComponent))]
+            public readonly partial struct Vitals
+            {
+                [Predictable]
+                public partial float Hp { get; set; }
+            }
+            """,
+            references: [Image(components)],
+            client: false,
+            server: false);
+
+        AssertCompiles(core);
+        Assert.Contains("PredictHp", MembersOf(core.OutputCompilation, "Core.VitalsAccessors"));
+
+        var client = Project(
+            "Mod.Client",
+            "Client",
+            "namespace Core; public static class Calls { public static void Run(Vitals vitals) => vitals.PredictHp(1f); }",
+            companionOf: SourceGeneratorTestHelper.SdkInternalsAssembly,
+            references: [Image(components), Image(core)],
+            server: false);
+
+        var vitals = Assert.Single(Members(client, "ClientMembers"));
+
+        Assert.Contains("=> global::Core.VitalsAccessors.PredictHp(global::ReadyM.SDK.Entities.EntityHandle.Of(shape), value);", vitals);
+        AssertCompiles(client);
+    }
+
+    /// <summary>Two shapes of one name in one namespace, from two assemblies, are both generated for.</summary>
+    [Fact]
+    public void Two_shapes_of_the_same_name_from_two_assemblies_are_both_generated_for()
+    {
+        var first = Image(Shared("Mod.CommonA"));
+        var second = Image(Shared("Mod.CommonB"));
+
+        var client = Project(
+            "Mod.Client", "Client", "namespace Elsewhere; public static class Nothing { }",
+            companionOf: "Mod.CommonA;Mod.CommonB", references: [first, second], server: false);
+
+        Assert.Equal(6, Members(client, "ClientMembers").Length);
+        Assert.Equal(6, client.GeneratedSyntaxTrees.Select(tree => tree.FilePath).Distinct().Count(path => path.EndsWith(".ClientMembers.g.cs", StringComparison.Ordinal)));
     }
 
     // -- what is reported ---------------------------------------------------------------------------------------
@@ -374,25 +565,8 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Contains("'Mod.Missing'", error.GetMessage());
     }
 
-    /// <summary>
-    /// What is generated names the shape's internal component, so without the access it does not compile. The extension is
-    /// still generated, because the report is in addition to what the generator was asked for.
-    /// </summary>
     [Fact]
-    public void An_assembly_without_access_is_reported_and_the_members_are_generated_anyway()
-    {
-        var shared = Image(Shared(access: string.Empty));
-        var client = Project("Mod.Client", "Client", "namespace Mod; public static class Nothing { }", companionOf: "Mod.Common", references: [shared], server: false);
-
-        var error = Assert.Single(Reported(client), d => d.Id == "READYM060");
-
-        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
-        Assert.Contains("'Mod.Common'", error.GetMessage());
-        Assert.Contains(Members(client, "ClientMembers"), text => text.Contains("public void PredictActive(bool value)"));
-    }
-
-    [Fact]
-    public void A_companion_with_access_is_reported_for_nothing()
+    public void A_companion_is_reported_for_nothing()
     {
         var shared = Image(Shared());
         var client = Project("Mod.Client", "Client", Calls, companionOf: "Mod.Common", references: [shared], server: false);

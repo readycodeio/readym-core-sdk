@@ -1,9 +1,8 @@
 using Friflo.Engine.ECS;
 using ReadyM.Api.Mapping.Data;
 using ReadyM.Api.Multiplayer.ECS.Components;
-using ReadyM.SDK.Entities;
 
-namespace ReadyM.SDK.Client.Entities;
+namespace ReadyM.SDK.Entities;
 
 /// <summary>What only the client can answer or do, on top of what both sides share.</summary>
 internal interface IClientEntityApi : IEntityApi
@@ -11,7 +10,7 @@ internal interface IClientEntityApi : IEntityApi
     /// <summary>Whether a write of this kind would be applied to the component.</summary>
     bool Allows(RawEntity rawEntity, Type component, WriteKind kind);
 
-    /// <summary>Does this component's data sync direction is from ECS to game?</summary>
+    /// <summary>Whether the data of this component syncs from the ECS to the game.</summary>
     bool ShouldApplyToGame(RawEntity rawEntity, Type component);
 
     /// <summary>Writes a guess at a predictable value, inside a <c>.Predicting()</c> callback.</summary>

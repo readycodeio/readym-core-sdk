@@ -372,7 +372,7 @@ public class ShapeMappingTests : ClientSdkTest
     }
 
     /// <summary>Answers the direction questions itself, standing in for the policies a client would hold.</summary>
-    private sealed class Deciding(IEntityApi inner, bool ecsDrives) : IClientEntityApi
+    private sealed class Deciding(IClientEntityApi inner, bool ecsDrives) : IClientEntityApi
     {
         // The ownership policy in miniature: the side that does not drive the value from the game
         // is the side whose ECS is authoritative, and only the other may report or claim it.
@@ -394,7 +394,7 @@ public class ShapeMappingTests : ClientSdkTest
         public void Predict<TComponent, TValue>(
             RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
             where TComponent : struct, INetworkedComponent
-            => ((IClientEntityApi)inner).Predict(rawEntity, field, value, member);
+            => inner.Predict(rawEntity, field, value, member);
 
         public bool Mirrors<TComponent, TValue>(
             RawEntity rawEntity,

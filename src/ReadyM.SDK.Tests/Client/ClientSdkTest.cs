@@ -60,7 +60,7 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<IEntities, ClientEntities>();
 
         Store = _container.Resolve<EntityStore>();
-        Api = _container.Resolve<IEntityApi>();
+        Api = (IClientEntityApi)_container.Resolve<IEntityApi>();
         Entities = _container.Resolve<IEntities>();
         DeltaHooks = _container.Resolve<PredictionDeltaHooks>();
         PredictedRaises = _container.Resolve<PredictedRaiseRegistry>();
@@ -70,7 +70,7 @@ public abstract class ClientSdkTest : IDisposable
 
     protected EntityStore Store { get; }
 
-    internal IEntityApi Api { get; }
+    internal IClientEntityApi Api { get; }
 
     protected IEntities Entities { get; }
 
