@@ -64,6 +64,7 @@ public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistratio
         public void RegisterSingleton<TService>(Type implementationType, bool replace = false) => throw new NotSupportedException();
         public void RegisterSingleton<TService, TImplementation>(bool replace = false) where TImplementation : TService => throw new NotSupportedException();
         public void RegisterSingleton<TService, TImplementation>(TImplementation instance, bool replace = false) where TImplementation : TService => throw new NotSupportedException();
+        public void RegisterMapping<TRole, TService>() where TService : TRole => throw new NotSupportedException();
         public T Resolve<T>() => throw new NotSupportedException();
         public IEnumerable<T> ResolveAll<T>() => throw new NotSupportedException();
     }

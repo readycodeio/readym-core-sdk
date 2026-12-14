@@ -42,6 +42,10 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
     public void RegisterSingleton<TService, TImplementation>(bool replace = false) where TImplementation : TService
         => Container.Register<TService, TImplementation>(ifAlreadyRegistered: RegistrationMode(replace));
 
+    // Builds nothing: DryIoc points the role at the service's own factory
+    public void RegisterMapping<TRole, TService>() where TService : TRole
+        => Container.RegisterMapping<TRole, TService>();
+
     // null defers to the container rules, which append rather than replace
     private static IfAlreadyRegistered? RegistrationMode(bool replace)
         => replace ? IfAlreadyRegistered.Replace : null;

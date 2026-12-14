@@ -193,6 +193,8 @@ public class ServiceTests : ClientSdkTest
             where TImplementation : TService
             => throw Refused();
 
+        public void RegisterMapping<TRole, TService>() where TService : TRole => throw Refused();
+
         private static InvalidOperationException Refused()
             => new("Container does not allow further registrations.");
     }

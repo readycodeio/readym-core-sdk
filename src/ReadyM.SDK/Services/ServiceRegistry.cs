@@ -40,7 +40,11 @@ public static class ServiceRegistry
         foreach (var declaration in Declared.Values)
             declaration.Register(container);
 
-        container.RegisterSingleton<IServices>(new ServiceSwitchboard(container), replace: true);
+        {
+            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's switchboard is built over the container. The client
+            // registers its services under IService and maps IServices to ServiceSwitchboard; ServiceRegistry goes.
+            container.RegisterSingleton<IServices>(new ServiceSwitchboardFixMe(container), replace: true);
+        }
 
         InUpdateOrder(logger);
     }

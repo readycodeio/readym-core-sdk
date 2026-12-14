@@ -20,6 +20,13 @@ public interface IDependencyContainer
     void RegisterSingleton<TService>(Type implementationType, bool replace = false);
     void RegisterSingleton<TService, TImplementation>(bool replace = false) where TImplementation : TService;
     void RegisterSingleton<TService, TImplementation>(TImplementation instance, bool replace = false) where TImplementation : TService;
+
+    /// <summary>
+    /// <typeparamref name="TRole"/> resolves to <typeparamref name="TService"/>'s registration, so a service registered
+    /// under several types is one instance, built when first resolved under any of them. Appended like every
+    /// registration, so <see cref="ResolveAll{T}"/> of <typeparamref name="TRole"/> keeps registration order.
+    /// </summary>
+    void RegisterMapping<TRole, TService>() where TService : TRole;
     T Resolve<T>();
     IEnumerable<T> ResolveAll<T>();
 }

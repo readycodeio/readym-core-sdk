@@ -1,0 +1,64 @@
+using ReadyM.Relay.Server.Sdk.Ecs.Systems;
+using ReadyM.SDK.Server;
+using ReadyM.SDK.Server.Systems;
+using ReadyM.SDK.Services;
+
+namespace ReadyM.SDK.Tests.Server.Services;
+
+/// <summary>The one updater ServerSdk.Register declares, over the updating services the scan registered.</summary>
+public class ModSystemUpdatesTests
+{
+    private static ServiceContainer Declared(Journal journal)
+    {
+        var container = new ServiceContainer(journal);
+        var services = container.Services;
+
+        ServerSdk.Register(services);
+        ServiceRegistrationHelper.RegisterUpdating<Forge>(services, priority: 200);
+        ServiceRegistrationHelper.RegisterUpdating<Bellows>(services, after: [typeof(Hammer)]);
+        ServiceRegistrationHelper.RegisterUpdating<Hammer>(services);
+        ServiceRegistrationHelper.Register<Quiet>(services);
+
+        return container;
+    }
+
+    [Fact]
+    public void The_one_updater_ticks_the_updating_services_in_update_order()
+    {
+        var journal = new Journal();
+        using var container = Declared(journal);
+
+        var updater = Assert.IsType<ModSystemUpdates>(Assert.Single(container.Services.ResolveAll<ModSystemBase>()));
+        updater.Update(0.1f, 0.1f);
+
+        Assert.Equal(["updated Hammer", "updated Bellows", "updated Forge"], journal.Entries.Where(entry => entry.StartsWith("updated")));
+        Assert.DoesNotContain("built Quiet", journal.Entries);
+    }
+
+    [Fact]
+    public void Each_container_has_its_own_updater()
+    {
+        using var first = Declared(new Journal());
+        using var second = Declared(new Journal());
+
+        Assert.NotSame(
+            Assert.Single(first.Services.ResolveAll<ModSystemBase>()),
+            Assert.Single(second.Services.ResolveAll<ModSystemBase>()));
+    }
+
+    [Fact]
+    public void A_cycle_fails_building_the_updater()
+    {
+        using var container = new ServiceContainer(new Journal());
+        var services = container.Services;
+
+        ServerSdk.Register(services);
+        ServiceRegistrationHelper.RegisterUpdating<Forge>(services, before: [typeof(Hammer)]);
+        ServiceRegistrationHelper.RegisterUpdating<Hammer>(services, before: [typeof(Forge)]);
+
+        var thrown = Record.Exception(() => services.ResolveAll<ModSystemBase>().ToList());
+
+        Assert.NotNull(thrown);
+        Assert.Contains(thrown.GetBaseException().GetType(), new[] { typeof(ServiceOrderException) });
+    }
+}

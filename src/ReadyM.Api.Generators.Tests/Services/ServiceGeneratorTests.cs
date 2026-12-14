@@ -12,7 +12,8 @@ namespace ReadyM.Api.Generators.Tests.Services;
 /// </summary>
 public class ServiceGeneratorTests(ITestOutputHelper output)
 {
-    private static readonly Assembly[] Sdk = [typeof(SDK.Attributes.ServiceAttribute).Assembly];
+    private static readonly Assembly[] Sdk =
+        [typeof(SDK.Attributes.ServiceAttribute).Assembly, typeof(SDK.Server.Seeding.ICellSeeder).Assembly];
 
     private static string Source(string service) =>
         $$"""
@@ -58,6 +59,64 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
 
         // Nothing is written for a class the analyzer refuses, so the two never disagree.
         Assert.Empty(Generated(service));
+    }
+
+    [Fact]
+    public void A_service_that_declares_no_update_is_registered_by_its_ServiceRegistration()
+    {
+        var generated = Generated("""
+            [Service]
+            public sealed partial class Ledger
+            {
+                private void Start() { }
+            }
+            """);
+
+        Assert.Contains("internal static class ServiceRegistration", generated);
+        Assert.Contains("global::ReadyM.SDK.Services.ServiceRegistrationHelper.Register<global::Mod.Ledger>(services);", generated);
+        Assert.DoesNotContain("RegisterUpdating", generated);
+        Assert.DoesNotContain("RegisterAs", generated);
+    }
+
+    [Fact]
+    public void A_service_that_updates_is_registered_with_its_order()
+    {
+        var generated = Generated("""
+            [Service]
+            public sealed partial class Regeneration
+            {
+                [UpdateOrder(50)]
+                private void Update() { }
+            }
+            """);
+
+        Assert.Contains(
+            "global::ReadyM.SDK.Services.ServiceRegistrationHelper.RegisterUpdating<global::Mod.Regeneration>(services, 50, null, null);",
+            generated);
+    }
+
+    [Fact]
+    public void A_seeder_is_registered_once_per_seeder_interface_it_implements()
+    {
+        var generated = Generated("""
+            [Service]
+            public sealed partial class Orchard : ReadyM.SDK.Server.Seeding.ICellSeeder, ReadyM.SDK.Server.Seeding.IAreaSeeder
+            {
+                public void Seed(ReadyM.SDK.Archetypes.Core.Area area) { }
+
+                public void Seed(ReadyM.SDK.Archetypes.Core.Cell cell) { }
+            }
+            """);
+
+        var area = generated.IndexOf(
+            "ServiceRegistrationHelper.RegisterAs<global::Mod.Orchard, global::ReadyM.SDK.Server.Seeding.IAreaSeeder>(services);",
+            StringComparison.Ordinal);
+        var cell = generated.IndexOf(
+            "ServiceRegistrationHelper.RegisterAs<global::Mod.Orchard, global::ReadyM.SDK.Server.Seeding.ICellSeeder>(services);",
+            StringComparison.Ordinal);
+
+        Assert.True(area >= 0 && cell > area, "Area's registration comes before Cell's:\n" + generated);
+        Assert.Contains("ServiceRegistrationHelper.Register<global::Mod.Orchard>(services);", generated);
     }
 
     [Fact]

@@ -92,6 +92,16 @@ internal static class ArchetypeNames
 
     public const string ServiceRegistry = "global::ReadyM.SDK.Services.ServiceRegistry";
 
+    public const string ServiceRegistrationHelper = "global::ReadyM.SDK.Services.ServiceRegistrationHelper";
+
+    public const string WorldSeeder = "global::ReadyM.SDK.Server.Seeding.IWorldSeeder";
+
+    public const string DimensionSeeder = "global::ReadyM.SDK.Server.Seeding.IDimensionSeeder";
+
+    public const string AreaSeeder = "global::ReadyM.SDK.Server.Seeding.IAreaSeeder";
+
+    public const string CellSeeder = "global::ReadyM.SDK.Server.Seeding.ICellSeeder";
+
     public const string Time = "global::ReadyM.SDK.Services.UpdateTime";
 
     public const string HostedService = "global::ReadyM.Api.DI.IHostedService";

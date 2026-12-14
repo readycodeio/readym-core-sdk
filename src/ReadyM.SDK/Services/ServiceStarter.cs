@@ -1,0 +1,36 @@
+using Microsoft.Extensions.Logging;
+using ReadyM.Api.DI;
+using ReadyM.SDK.Attributes;
+
+namespace ReadyM.SDK.Services;
+
+/// <summary>
+/// Starts the [Service]s on the managed mod side, as the one hosted service that does. DI hands it every [Service] in
+/// registration order, so building it builds them all.
+/// </summary>
+internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger logger) : IHostedService
+{
+    private readonly IReadOnlyList<IService> _services = [.. services];
+
+    /// <summary>
+    /// Starts each service that declared a Start, in the order ServiceOrdering gives the default start order of each,
+    /// which is registration order. Start phase.
+    /// </summary>
+    public void OnScopeStart()
+    {
+        var started = ServiceOrdering.Sort(
+            _services.OfType<IStartedService>().ToList(),
+            service => service.GetType(),
+            _ => new ServiceOrder(UpdateOrderAttribute.DefaultPriority, null, null));
+
+        foreach (var service in started)
+            service.Start();
+
+        logger.LogInformation("Started {Count} service(s)", started.Count);
+    }
+
+    // The container disposes the services themselves
+    public void Dispose()
+    {
+    }
+}

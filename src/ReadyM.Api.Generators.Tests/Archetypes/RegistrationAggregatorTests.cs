@@ -153,6 +153,65 @@ public class RegistrationAggregatorTests(ITestOutputHelper output)
             }
             """));
 
+    // The services' helper calls each service's ServiceRegistration, in ordinal order of their full names
+    [Fact]
+    public void The_service_helper_lists_every_service_in_ordinal_order()
+    {
+        var generated = Generated("""
+            using ReadyM.SDK.Attributes;
+
+            namespace Mod;
+
+            [Service]
+            public sealed partial class Zeal
+            {
+                private void Update() { }
+            }
+
+            [Service]
+            public sealed partial class Abacus
+            {
+                private void Start() { }
+            }
+            """);
+
+        Assert.Contains("internal static class GeneratedServiceRegistrationHelper", generated);
+
+        var abacus = generated.IndexOf("global::Mod.Abacus.ServiceRegistration.Register(services);", StringComparison.Ordinal);
+        var zeal = generated.IndexOf("global::Mod.Zeal.ServiceRegistration.Register(services);", StringComparison.Ordinal);
+
+        Assert.True(abacus >= 0 && zeal > abacus, generated);
+    }
+
+    [Fact]
+    public void A_compilation_without_services_gets_no_service_helper()
+        => Assert.DoesNotContain("GeneratedServiceRegistrationHelper", Generated(Replicated));
+
+    [Fact]
+    public void The_service_helper_leaves_out_a_service_that_was_refused()
+    {
+        var generated = Generated("""
+            using ReadyM.SDK.Attributes;
+
+            namespace Mod;
+
+            [Service]
+            public sealed partial class Fine
+            {
+                private void Update() { }
+            }
+
+            [Service]
+            public partial class Broken
+            {
+                private void Update() { }
+            }
+            """);
+
+        Assert.Contains("global::Mod.Fine.ServiceRegistration.Register(services);", generated);
+        Assert.DoesNotContain("Broken", generated);
+    }
+
     private const string Replicated = """
         using ReadyM.SDK.Attributes;
 
