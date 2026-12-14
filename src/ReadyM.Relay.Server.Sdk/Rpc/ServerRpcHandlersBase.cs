@@ -20,14 +20,24 @@ public abstract class ServerRpcHandlersBase : IHostedService
     protected abstract void InitRpc();
     protected abstract void DeInitRpc();
 
+    private bool _handlersAdded;
+
     public void OnScopeStart()
     {
         InitRpc();
+        _handlersAdded = true;
     }
 
+    // A container disposes a service once per registration that owns it, so a mod that registers this instance again
+    // under an interface gets here twice. The relay refuses to remove a handler it does not have.
     public virtual void Dispose()
     {
-        DeInitRpc();
+        if (_handlersAdded)
+        {
+            _handlersAdded = false;
+            DeInitRpc();
+        }
+
         GC.SuppressFinalize(this);
     }
 }
