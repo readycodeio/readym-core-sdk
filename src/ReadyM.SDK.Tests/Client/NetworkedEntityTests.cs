@@ -56,8 +56,12 @@ public class NetworkedEntityTests : IDisposable
         World = _container.Resolve<Store>();
         World.SetThread(Thread.CurrentThread);
 
-        _bound = shapes.Bind(World);
-        ArchetypeBindings.Use(_bound);
+        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
+        // built from the sealed Store replaces the table.
+        {
+            _bound = shapes.Bind(World);
+            ArchetypeBindings.Use(_bound);
+        }
 
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();

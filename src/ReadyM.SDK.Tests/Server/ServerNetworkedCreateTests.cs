@@ -20,6 +20,8 @@ public class ServerNetworkedCreateTests : ServerSdkTest
     {
         // What a game does for each of its shapes. Beacon replicates, so without this the create is
         // refused rather than landing on an id only this side knows.
+        // FixMe(2026-10-18-twins-archetypes): binds the shapes to ids the fake host hands out late. The shapes register
+        // before the host seals instead.
         Relay.Bind(typeof(Beacon), Relay.RegisterArchetype(ComponentsOf<Beacon>().Types));
         Relay.Bind(typeof(Waypoint), Relay.RegisterArchetype(ComponentsOf<Waypoint>().Types));
     }
@@ -73,6 +75,7 @@ public class ServerNetworkedCreateTests : ServerSdkTest
     }
 
     /// <summary>It lands on the archetype the game registered, not on a fresh one only the server knows.</summary>
+    // FixMe(2026-10-18-twins-archetypes): compares against an id the fake host hands out late. It goes with the late hand-out.
     [Fact]
     public void A_networked_entity_is_made_of_the_archetype_the_game_bound()
     {
@@ -97,6 +100,8 @@ public class ServerNetworkedCreateTests : ServerSdkTest
     }
 
     /// <summary>Unless the SDK registered one under its name as the mods started, which a client does too.</summary>
+    // FixMe(2026-10-18-twins-archetypes): the SDK's pass registers the shapes on the host after it sealed. It goes with the
+    // late path.
     [Fact]
     public void A_replicating_shape_the_game_never_bound_is_registered_as_the_mods_start()
     {

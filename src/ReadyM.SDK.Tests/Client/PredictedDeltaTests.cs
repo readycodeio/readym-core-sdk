@@ -61,7 +61,11 @@ public class PredictedDeltaTests : IDisposable
         var world = _container.Resolve<Store>();
         world.SetThread(Thread.CurrentThread);
 
-        ArchetypeBindings.Use(shapes.Bind(world));
+        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
+        // built from the sealed Store replaces the table.
+        {
+            ArchetypeBindings.Use(shapes.Bind(world));
+        }
 
         Entities = _container.Resolve<IEntities>();
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();
