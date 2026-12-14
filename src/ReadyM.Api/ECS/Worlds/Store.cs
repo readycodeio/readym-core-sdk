@@ -152,6 +152,21 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     public int EntityCount => _wrapped.Count;
 
     /// <summary>
+    /// How many archetypes the store holds: the distinct sets of components and tags its entities have had. An
+    /// archetype stays once created, so this never falls.
+    /// </summary>
+    public int ArchetypeCount => _wrapped.Archetypes.Length;
+
+    /// <summary>The most component types a schema can hold: a set of them is 256 bits, and bit 0 is not a type.</summary>
+    public const int MaxComponentTypes = 255;
+
+    /// <summary>
+    /// How many component types this process's schema holds, the engine's and the mods' together, of
+    /// <see cref="MaxComponentTypes"/>. Fixed once the schema is created.
+    /// </summary>
+    public static int ComponentTypeCount => EntityStore.GetEntitySchema().Components.Length - 1;
+
+    /// <summary>
     /// Records every registration, then seals as the constructor ends: before the seal archetypes have names, after it
     /// ids.
     /// </summary>
