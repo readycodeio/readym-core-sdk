@@ -1,4 +1,5 @@
 using ReadyM.Api.DI;
+using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Seeding;
 using ReadyM.SDK.Services;
 
@@ -15,13 +16,14 @@ public class ServiceStarterTests
         var container = new ServiceContainer(journal);
         var services = container.Services;
 
-        ServiceRegistrationHelper.Register<Anvil>(services);
+        // Not in name order, so what follows is registration order
+        ServerSdk.Register(services);
+        ServiceRegistrationHelper.Register<Kiln>(services);
         ServiceRegistrationHelper.Register<Quiet>(services);
         ServiceRegistrationHelper.Register<Orchard>(services);
         ServiceRegistrationHelper.RegisterAs<Orchard, IAreaSeeder>(services);
         ServiceRegistrationHelper.RegisterAs<Orchard, ICellSeeder>(services);
-        ServiceRegistrationHelper.Register<Kiln>(services);
-        services.RegisterSingleton<IHostedService, ServiceStarter>();
+        ServiceRegistrationHelper.Register<Anvil>(services);
 
         return container;
     }
@@ -43,9 +45,9 @@ public class ServiceStarterTests
         using var container = Declared(journal);
         var services = container.Services;
 
-        services.Resolve<IHostedService>();
+        Assert.IsType<ServiceStarter>(Assert.Single(services.ResolveAll<IHostedService>()));
 
-        Assert.Equal(["built Anvil", "built Quiet", "built Orchard", "built Kiln"], journal.Entries);
+        Assert.Equal(["built Kiln", "built Quiet", "built Orchard", "built Anvil"], journal.Entries);
 
         var orchard = services.Resolve<Orchard>();
         Assert.Same(orchard, services.ResolveAll<IService>().OfType<Orchard>().Single());
@@ -62,6 +64,6 @@ public class ServiceStarterTests
 
         container.StartHostedServices();
 
-        Assert.Equal(["started Anvil", "started Kiln"], journal.Entries.Where(entry => entry.StartsWith("started")));
+        Assert.Equal(["started Kiln", "started Anvil"], journal.Entries.Where(entry => entry.StartsWith("started")));
     }
 }

@@ -90,7 +90,16 @@ public static class ServiceRegistry
 
     private static List<Declaration> InUpdateOrder(ILogger? logger)
     {
-        var updating = Declared.Values.Where(declaration => declaration.Order is not null).ToList();
+        List<Declaration> updating;
+        {
+            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's declarations sit in a ConcurrentDictionary, so they are
+            // put in type-name order before sorting. The client registers its services in mod load order and passes
+            // that order.
+            updating = Declared.Values
+                .Where(declaration => declaration.Order is not null)
+                .OrderBy(declaration => declaration.Service.FullName, StringComparer.Ordinal)
+                .ToList();
+        }
 
         return ServiceOrdering.Sort(
             updating,

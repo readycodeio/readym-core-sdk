@@ -36,6 +36,24 @@ public class ModSystemUpdatesTests
     }
 
     [Fact]
+    public void Equal_priorities_tick_in_registration_order()
+    {
+        var journal = new Journal();
+        using var container = new ServiceContainer(journal);
+        var services = container.Services;
+
+        // Not in name order, so what follows is registration order
+        ServerSdk.Register(services);
+        ServiceRegistrationHelper.RegisterUpdating<Hammer>(services);
+        ServiceRegistrationHelper.RegisterUpdating<Forge>(services);
+        ServiceRegistrationHelper.RegisterUpdating<Bellows>(services);
+
+        Assert.Single(services.ResolveAll<ModSystemBase>()).Update(0.1f, 0.1f);
+
+        Assert.Equal(["updated Hammer", "updated Forge", "updated Bellows"], journal.Entries.Where(entry => entry.StartsWith("updated")));
+    }
+
+    [Fact]
     public void Each_container_has_its_own_updater()
     {
         using var first = Declared(new Journal());
