@@ -37,7 +37,8 @@ public static class InternedStringCodec
         // An id the reader cannot resolve has already been read past, so the rest of the message reads correctly
         if (InternedStrings.Current is not { } index)
         {
-            // Nothing to report through; registration keeps marked fields out of the managed mod side, the one reader without an index
+            // Nothing to report through; registration keeps marked fields out of the managed mod side, the one reader
+            // without an index
             value = default;
         }
         else if (index.TryResolve(id, out var name))
