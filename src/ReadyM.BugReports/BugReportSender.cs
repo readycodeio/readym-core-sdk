@@ -74,11 +74,11 @@ public sealed class BugReportSender : IBugReports
             using var response = await Send(HttpMethod.Post, uploadUrl, token, form, cancellation).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("Bug report refused by {Url} with HTTP {Status}; it is dropped.", uploadUrl, (int)response.StatusCode);
+                _logger.LogWarning("Bug report refused by {Url} with HTTP {Status}; it is dropped.", WithoutQuery(uploadUrl), (int)response.StatusCode);
                 return BugReportSendResult.Rejected;
             }
 
-            _logger.LogInformation("Bug report sent to {Url} (HTTP {Status}).", uploadUrl, (int)response.StatusCode);
+            _logger.LogInformation("Bug report sent to {Url} (HTTP {Status}).", WithoutQuery(uploadUrl), (int)response.StatusCode);
             return BugReportSendResult.Sent;
         }
         catch (HttpRequestException exception)
@@ -95,6 +95,9 @@ public sealed class BugReportSender : IBugReports
 
     public Task<byte[]?> CaptureScreenshot(CancellationToken cancellation = default)
         => Task.Run(() => _capture.TryCapture(out var shot) == ScreenshotCaptureResult.Captured ? shot!.Png : null, cancellation);
+
+    // The address without its ticket, for the log: the log is one of the files a report carries.
+    private static string WithoutQuery(Uri url) => url.GetLeftPart(UriPartial.Path);
 
     // True when enough time has passed since the last report that got this far, which then becomes this one.
     private bool TakeTurn()

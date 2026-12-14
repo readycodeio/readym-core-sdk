@@ -202,6 +202,24 @@ public sealed class BugReportSenderTests
         Assert.Equal(BugReportSendResult.Rejected, result);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Created)]
+    [InlineData(HttpStatusCode.BadRequest)]
+    public async Task TheUploadTicketIsUsedAndNeverLogged(HttpStatusCode upload)
+    {
+        // The log is one of the files a report carries, so a ticket in it would travel with the next report.
+        var logger = new CapturingLogger();
+        var handler = new RecordingHttpHandler(request => request.Method == HttpMethod.Get
+            ? RecordingHttpHandler.Json("{\"url\":\"" + UploadUrl + "?ticket=5.123.secret\"}")
+            : new HttpResponseMessage(upload));
+
+        await Sender(handler, logger: logger).SendBugReport("title", null, BugReportKind.Ordinary, null);
+
+        Assert.Equal(UploadUrl + "?ticket=5.123.secret", handler.Requests[1].Uri);
+        Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("secret"));
+        Assert.Contains(logger.Entries, entry => entry.Message.Contains(UploadUrl));
+    }
+
     [Fact]
     public async Task AServerThatCannotBeReachedIsUnreachable()
     {
