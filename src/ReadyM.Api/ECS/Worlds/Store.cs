@@ -157,8 +157,8 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     /// </summary>
     public int ArchetypeCount => _wrapped.Archetypes.Length;
 
-    /// <summary>The most component types a schema can hold: a set of them is 256 bits, and bit 0 is not a type.</summary>
-    public const int MaxComponentTypes = 255;
+    /// <summary>The most component types a schema can hold: a set of them is 512 bits, and bit 0 is not a type.</summary>
+    public const int MaxComponentTypes = Friflo.Engine.ECS.Utils.BitSet.MaxIndex;
 
     /// <summary>
     /// How many component types this process's schema holds, the engine's and the mods' together, of
