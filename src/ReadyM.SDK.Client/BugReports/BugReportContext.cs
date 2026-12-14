@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>What the game knows about where a report comes from.</summary>
 public sealed class BugReportContext

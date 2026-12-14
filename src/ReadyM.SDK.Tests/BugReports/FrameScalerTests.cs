@@ -1,6 +1,8 @@
-using ReadyM.BugReports.Screenshots;
+using ReadyM.SDK.Client.BugReports.Screenshots;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 public sealed class FrameScalerTests
 {

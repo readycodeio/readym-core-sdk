@@ -2,7 +2,9 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 public sealed class BugReportSenderTests
 {

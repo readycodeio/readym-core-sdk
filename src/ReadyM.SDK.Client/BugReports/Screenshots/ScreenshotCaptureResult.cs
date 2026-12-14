@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 public enum ScreenshotCaptureResult
 {

@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 /// <summary>Encodes top-down 32-bit BGRA pixels as an 8-bit RGB PNG.</summary>
 /// <remarks>The zlib wrapper and the checksums are written here because netstandard2.0 has a raw deflater only.</remarks>

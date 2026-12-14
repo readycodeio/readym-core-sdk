@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 /// <summary>A captured image, PNG-encoded.</summary>
 public sealed class Screenshot

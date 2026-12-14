@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>What the caller gave for one report, and whether it may be sent.</summary>
 public sealed class BugReportDraft

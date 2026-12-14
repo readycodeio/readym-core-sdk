@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 /// <summary>
 /// Shrinks a captured frame before it is encoded. A 4K frame as a PNG is tens of megabytes, more than a report may

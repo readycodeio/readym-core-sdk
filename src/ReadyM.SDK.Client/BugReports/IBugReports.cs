@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>
 /// Sends a bug report to ReadyM. A mod asks its game's SDK for this and wires it to whatever UI its server has. The

@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
-using static ReadyM.BugReports.Screenshots.Win32Capture;
+using static ReadyM.SDK.Client.BugReports.Screenshots.Win32Capture;
 
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 /// <summary>Captures this process's main window through Windows, whatever engine draws it.</summary>
 public sealed class WindowScreenshotCapture(ILogger logger)

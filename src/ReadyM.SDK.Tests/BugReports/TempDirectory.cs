@@ -1,4 +1,6 @@
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 /// <summary>A fresh directory per test, removed afterwards.</summary>
 internal sealed class TempDirectory : IDisposable

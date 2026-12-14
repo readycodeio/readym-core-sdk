@@ -1,4 +1,6 @@
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 public sealed class BugReportDraftTests
 {

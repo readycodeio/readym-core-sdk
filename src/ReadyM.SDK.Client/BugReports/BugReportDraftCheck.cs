@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 public enum BugReportDraftCheck
 {

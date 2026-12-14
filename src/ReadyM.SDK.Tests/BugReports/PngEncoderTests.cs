@@ -1,9 +1,11 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.IO.Hashing;
-using ReadyM.BugReports.Screenshots;
+using ReadyM.SDK.Client.BugReports.Screenshots;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 public sealed class PngEncoderTests
 {

@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>What became of a report. Nothing of a report is kept on the player's machine, whatever the result.</summary>
 public enum BugReportSendResult

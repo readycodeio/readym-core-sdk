@@ -1,8 +1,10 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
-using ReadyM.BugReports.Logs;
+using ReadyM.SDK.Client.BugReports.Logs;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 public sealed class LogTailReaderTests
 {

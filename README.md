@@ -43,7 +43,8 @@ projects build the same standalone as they do inside a game SDK checkout.
 
 ## Bug reports to ReadyM
 
-`ReadyM.BugReports` lets a mod send a bug report to ReadyM. A mod asks its game's SDK for `IBugReports` and wires
+The client SDK (`ReadyM.SDK.Client`, namespace `ReadyM.SDK.Client.BugReports`) lets a mod send a bug report to ReadyM.
+A mod asks its game's SDK for `IBugReports` and wires
 `SendBugReport(title, description, kind, screenshot)` to whatever UI its server has:
 
 - **title**: required, 100 characters at most. **description**: optional, 1000 at most.

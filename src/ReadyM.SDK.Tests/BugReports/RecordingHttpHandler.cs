@@ -1,6 +1,8 @@
 using System.Net;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 /// <summary>Answers each request through a function, and keeps what it was sent.</summary>
 internal sealed class RecordingHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler

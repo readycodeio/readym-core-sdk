@@ -3,10 +3,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using ReadyM.BugReports.Logs;
-using ReadyM.BugReports.Screenshots;
+using ReadyM.SDK.Client.BugReports.Logs;
+using ReadyM.SDK.Client.BugReports.Screenshots;
 
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>
 /// <see cref="IBugReports"/> for any game: checks a report, adds the logs and the context, asks the ReadyM API where

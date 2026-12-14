@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>The JSON part of a report, as the server reads it.</summary>
 internal sealed class BugReportDocument

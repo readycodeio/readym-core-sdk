@@ -1,4 +1,4 @@
-namespace ReadyM.BugReports;
+namespace ReadyM.SDK.Client.BugReports;
 
 /// <summary>What a game's SDK supplies for sending reports. A mod supplies none of it.</summary>
 public sealed class BugReportSettings

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace ReadyM.BugReports.Logs;
+namespace ReadyM.SDK.Client.BugReports.Logs;
 
 /// <summary>Reads the end of a log file that the game may still be writing.</summary>
 internal sealed class LogTailReader(ILogger logger)

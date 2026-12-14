@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 
-namespace ReadyM.BugReports.Tests;
+using ReadyM.SDK.Client.BugReports;
+
+namespace ReadyM.SDK.Tests.BugReports;
 
 /// <summary>Fails the test on anything logged at Error or above.</summary>
 internal sealed class FailOnErrorLogger : ILogger

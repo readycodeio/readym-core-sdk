@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace ReadyM.BugReports.Screenshots;
+namespace ReadyM.SDK.Client.BugReports.Screenshots;
 
 /// <summary>The user32 and gdi32 calls a window capture needs.</summary>
 internal static class Win32Capture
