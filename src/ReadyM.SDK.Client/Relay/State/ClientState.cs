@@ -187,9 +187,7 @@ internal class ClientState : IDisposable
         Store world,
         INetworkedEntityManager netEntity,
         IRelayClient relayClient,
-        DefaultAreaArchetypeRegistration areaArchetype,
-        DefaultPlayerArchetypeRegistration playerArchetype,
-        DefaultCellArchetypeRegistration cellArchetype,
+        CoreArchetypes core,
         ILogger logger)
     {
         _world = world;
@@ -197,9 +195,9 @@ internal class ClientState : IDisposable
         _relayClient = relayClient;
         _logger = logger;
 
-        AreaArchetype = areaArchetype.AreaArchetype;
-        PlayerArchetype = playerArchetype.PlayerArchetype;
-        CellArchetype = cellArchetype.CellArchetype;
+        AreaArchetype = core.AreaArchetype;
+        PlayerArchetype = core.PlayerArchetype;
+        CellArchetype = core.CellArchetype;
 
         _system = new ReconcileSystem(this);
 

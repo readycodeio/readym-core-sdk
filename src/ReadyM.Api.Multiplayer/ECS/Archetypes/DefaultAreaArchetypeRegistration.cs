@@ -2,7 +2,6 @@
 using Friflo.Engine.ECS;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
-using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 
@@ -24,10 +23,8 @@ internal sealed class DefaultAreaArchetypeRegistration(IAreaComponentRegistry ar
         }
     }
 
-    public ArchetypeId AreaArchetype { get; private set; }
-
     public void Register(IArchetypeRegistry registry)
-        => AreaArchetype = registry.RegisterArchetype(CoreArchetypeNames.Area, new ArchetypeBuilder()
+        => registry.RegisterArchetype(CoreArchetypeNames.Area, new ArchetypeBuilder()
             .Add<MetadataComponent>()
             .Add<AreaScopeComponent>()
             .Add<InParentDimensionScopeComponent>()

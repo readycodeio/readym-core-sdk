@@ -229,8 +229,10 @@ internal sealed class ClientEntityApi : IEntityApi
 
             var components = ArchetypeRegistry.SetFor(shape, queryable.Components);
 
+            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
+            // become part of a registration Store receives before it seals.
             if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetype(id, builder => builder.AddTags(tags));
+                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
 
             applied++;
         }
@@ -270,8 +272,10 @@ internal sealed class ClientEntityApi : IEntityApi
 
         if (shape is not null && ArchetypeBindings.Of(shape) is { } id)
         {
+            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
+            // become part of a registration Store receives before it seals.
             if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetype(id, builder => builder.AddTags(tags));
+                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
 
             return id;
         }

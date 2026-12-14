@@ -40,8 +40,11 @@ public class NetworkedEntityTests : IDisposable
 
         var store = new EntityStore();
 
+        // What a game does for each of its shapes, so a create lands on an archetype both sides name.
+        var shapes = new BoundShapes(typeof(Area), typeof(Prop), typeof(Rig), typeof(Borrowed), typeof(Signpost));
+
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, Array.Empty<IArchetypeRegistration>()));
+        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -53,12 +56,7 @@ public class NetworkedEntityTests : IDisposable
         World = _container.Resolve<Store>();
         World.SetThread(Thread.CurrentThread);
 
-        Bind<Area>();
-        Bind<Prop>();
-        Bind<Rig>();
-        Bind<Borrowed>();
-        Bind<Signpost>();
-
+        _bound = shapes.Bind(World);
         ArchetypeBindings.Use(_bound);
 
         Entities = _container.Resolve<IEntities>();
@@ -73,19 +71,7 @@ public class NetworkedEntityTests : IDisposable
 
     public void Dispose() => _container.Dispose();
 
-    /// <summary>What a game does for each of its shapes, so a create lands on an archetype both sides name.</summary>
-    private void Bind<T>() where T : struct, IArchetype
-    {
-        var components = ArchetypeRegistry.SetFor(typeof(T), default(T).Components);
-        var builder = new ArchetypeBuilder();
-
-        foreach (var type in components.Types)
-            builder.Add(type);
-
-        _bound[typeof(T).FullName!] = World.RegisterArchetype(builder);
-    }
-
-    private readonly Dictionary<string, ArchetypeId> _bound = [];
+    private readonly Dictionary<string, ArchetypeId> _bound;
 
     // -- what decides it ---------------------------------------------------------------------------
 
@@ -258,7 +244,7 @@ public class NetworkedEntityTests : IDisposable
 
         ArchetypeBindings.Use(_bound);
 
-        Assert.True(World.TryGetArchetypeId(typeof(Unbound).FullName!, out var registered));
+        Assert.True(World.TryGetArchetypeId(ArchetypeName.Of<Unbound>(), out var registered));
         Assert.Equal(registered, Archetype(Entities.Create<Unbound>()));
     }
 
