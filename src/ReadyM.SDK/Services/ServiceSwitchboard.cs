@@ -3,45 +3,79 @@ using Microsoft.Extensions.Logging;
 namespace ReadyM.SDK.Services;
 
 /// <summary>
-/// The IServices a mod resolves on the managed mod side, and the one class holding Switch. Every dependency is a
-/// constructor parameter: the services DI built under IService, and the logger. It resolves nothing.
+/// The IServices a mod resolves on the managed mod side: what mods asked to switch since the last switch phase, and
+/// what is switched off now. It depends on nothing but the logger and calls nothing; ModSystemUpdates' switch phase
+/// applies the requests.
 /// </summary>
-internal sealed class ServiceSwitchboard : IServices
+/// <remarks>Game thread: mods request from their services and handlers, and the switch phase runs on the same thread.</remarks>
+internal sealed class ServiceSwitchboard(ILogger logger) : IServices
 {
-    private readonly Dictionary<Type, IService> _byType;
-    private readonly ILogger _logger;
+    // Applied: the services switched off now
+    private readonly HashSet<Type> _off = [];
 
-    public ServiceSwitchboard(IEnumerable<IService> services, ILogger logger)
+    // Requested, in request order
+    private readonly List<Type> _toEnable = [];
+    private readonly List<Type> _toDisable = [];
+
+    public void Enable<TService>() where TService : class, IService => Request(typeof(TService), on: true);
+
+    public void Disable<TService>() where TService : class, IService => Request(typeof(TService), on: false);
+
+    /// <summary>The applied state, which changes only in the switch phase.</summary>
+    public bool IsEnabled<TService>() where TService : class, IService => !_off.Contains(typeof(TService));
+
+    /// <summary>Takes the oldest enable request, including one made while the switch phase runs, and marks it applied.</summary>
+    internal bool TryTakeEnable(out Type service)
     {
-        _byType = services.ToDictionary(service => service.GetType());
-        _logger = logger;
+        if (!TryTake(_toEnable, out service))
+            return false;
+
+        _off.Remove(service);
+        return true;
     }
 
-    public void Enable<TService>() where TService : class, IService => Switch<TService>(true);
-
-    public void Disable<TService>() where TService : class, IService => Switch<TService>(false);
-
-    public bool IsEnabled<TService>() where TService : class, IService => Get<TService>().Switch.On;
-
-    private IService Get<TService>() where TService : class, IService
-        => _byType.TryGetValue(typeof(TService), out var service)
-            ? service
-            : throw new InvalidOperationException($"{typeof(TService).Name} is not a [Service] of these mods.");
-
-    private void Switch<TService>(bool enabled) where TService : class, IService
+    /// <summary>Takes the oldest disable request, including one made while the switch phase runs, and marks it applied.</summary>
+    internal bool TryTakeDisable(out Type service)
     {
-        var service = Get<TService>();
+        if (!TryTake(_toDisable, out service))
+            return false;
 
-        if (service.Switch.On == enabled)
+        _off.Add(service);
+        return true;
+    }
+
+    // A request opposite to a pending one cancels it; asking for the state a service is already in, counting a pending
+    // request, warns and does nothing
+    private void Request(Type service, bool on)
+    {
+        var opposite = on ? _toDisable : _toEnable;
+
+        if (opposite.Remove(service))
+            return;
+
+        var pending = on ? _toEnable : _toDisable;
+
+        // Saying it twice is one mod disagreeing with another, or with itself: worth seeing, not worth bringing the
+        // game down over
+        if (pending.Contains(service) || !_off.Contains(service) == on)
         {
-            // Saying it twice is one mod disagreeing with another, or with itself: worth seeing, not worth bringing
-            // the game down over
-            _logger.LogWarning("{Service} is already {State}, so nothing was done.",
-                typeof(TService).Name, enabled ? "enabled" : "disabled");
+            logger.LogWarning("{Service} is already {State}, so nothing was done.", service.Name, on ? "enabled" : "disabled");
             return;
         }
 
-        service.Switch.Set(enabled);
-        service.Switched(enabled);
+        pending.Add(service);
+    }
+
+    private static bool TryTake(List<Type> requests, out Type service)
+    {
+        if (requests.Count == 0)
+        {
+            service = null!;
+            return false;
+        }
+
+        service = requests[0];
+        requests.RemoveAt(0);
+        return true;
     }
 }

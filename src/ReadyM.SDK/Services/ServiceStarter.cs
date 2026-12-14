@@ -6,7 +6,7 @@ namespace ReadyM.SDK.Services;
 
 /// <summary>
 /// Starts the [Service]s on the managed mod side, as the one hosted service that does. DI hands it every [Service] in
-/// registration order, so building it builds them all.
+/// registration order, all built in Bind step 5 with ModSystemUpdates.
 /// <para>
 /// ServerSdk.Register declares it first among the hosted services, so the services start before ModArchetypeRegistry,
 /// the RPC handlers and the networked event coordinators.

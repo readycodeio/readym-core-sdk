@@ -41,8 +41,8 @@ public static class ServiceRegistry
             declaration.Register(container);
 
         {
-            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's switchboard is built over the container. The client
-            // registers its services under IService and maps IServices to ServiceSwitchboard; ServiceRegistry goes.
+            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's switchboard is built over the container and switches at
+            // once. Row 8 moves the client onto the ServiceSwitchboard record and the switch phase; ServiceRegistry goes.
             container.RegisterSingleton<IServices>(new ServiceSwitchboardFixMe(container), replace: true);
         }
 
@@ -105,10 +105,7 @@ public static class ServiceRegistry
             updating,
             declaration => declaration.Service,
             declaration => declaration.Order!.Value,
-            (named, by) => logger?.LogWarning(
-                "{Service} orders its update against {Named}, which updates nothing here, so the "
-                + "constraint is ignored. The mod declaring it is probably not installed.",
-                by.Name, named.Name));
+            ServiceOrdering.WarnUnknown(logger));
     }
 
     private abstract class Declaration

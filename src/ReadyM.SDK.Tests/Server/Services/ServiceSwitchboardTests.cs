@@ -1,68 +1,178 @@
+using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Tests.Server.Services;
 
-/// <summary>The switches a mod reaches through IServices on the managed mod side, over the services DI built.</summary>
+/// <summary>
+/// IServices on the managed mod side records requests, and ModSystemUpdates' switch phase applies them at the start of
+/// each frame: enables, then disables, each pass draining in request order.
+/// </summary>
 public class ServiceSwitchboardTests
 {
-    private static ServiceContainer Declared(Journal journal, Warnings warnings)
+    private sealed class Server : IDisposable
     {
-        var container = new ServiceContainer(journal, warnings);
+        private readonly ServiceContainer _container;
 
-        ServerSdk.Register(container.Services);
-        ServiceRegistrationHelper.Register<Quiet>(container.Services);
-        ServiceRegistrationHelper.Register<Kiln>(container.Services);
+        public Server()
+        {
+            _container = new ServiceContainer(Journal, Warnings);
+            var services = _container.Services;
 
-        return container;
+            ServerSdk.Register(services);
+            ServiceRegistrationHelper.Register<Quiet>(services);
+            ServiceRegistrationHelper.Register<Kiln>(services);
+            ServiceRegistrationHelper.Register<Anvil>(services);
+            ServiceRegistrationHelper.Register<Chain>(services);
+            ServiceRegistrationHelper.Register<Lever>(services);
+
+            Updater = Assert.Single(services.ResolveAll<ModSystemBase>());
+            Switches = services.Resolve<IServices>();
+        }
+
+        public Journal Journal { get; } = new();
+
+        public Warnings Warnings { get; } = new();
+
+        public ModSystemBase Updater { get; }
+
+        public IServices Switches { get; }
+
+        public T Get<T>() => _container.Services.Resolve<T>();
+
+        /// <summary>One frame; returns what it switched.</summary>
+        public List<string> Frame()
+        {
+            var before = Journal.Entries.Count;
+            Updater.Update(0.1f, 0.1f);
+            return Journal.Entries.Skip(before).ToList();
+        }
+
+        public void Dispose() => _container.Dispose();
     }
 
     [Fact]
     public void IServices_is_the_one_switchboard()
     {
-        using var container = Declared(new Journal(), new Warnings());
+        using var server = new Server();
 
-        Assert.Same(container.Services.Resolve<ServiceSwitchboard>(), container.Services.Resolve<IServices>());
+        Assert.Same(server.Get<ServiceSwitchboard>(), server.Switches);
     }
 
     [Fact]
-    public void Disable_and_Enable_move_the_switch_and_run_Switched()
+    public void A_request_changes_nothing_until_the_switch_phase()
     {
-        var journal = new Journal();
-        using var container = Declared(journal, new Warnings());
-        var switches = container.Services.Resolve<IServices>();
+        using var server = new Server();
 
-        switches.Disable<Quiet>();
+        server.Switches.Disable<Quiet>();
 
-        Assert.False(switches.IsEnabled<Quiet>());
-        Assert.False(container.Services.Resolve<Quiet>().Switch.On);
+        Assert.True(server.Switches.IsEnabled<Quiet>());
+        Assert.True(server.Get<Quiet>().Switch.On);
 
-        switches.Enable<Quiet>();
-
-        Assert.True(switches.IsEnabled<Quiet>());
-        Assert.Equal(["disabled Quiet", "enabled Quiet"], journal.Entries.Where(entry => !entry.StartsWith("built")));
+        Assert.Equal(["disabled Quiet"], server.Frame());
+        Assert.False(server.Switches.IsEnabled<Quiet>());
+        Assert.False(server.Get<Quiet>().Switch.On);
     }
 
     [Fact]
-    public void Switching_twice_warns_and_does_nothing()
+    public void Opposite_requests_cancel()
     {
-        var journal = new Journal();
-        var warnings = new Warnings();
-        using var container = Declared(journal, warnings);
-        var switches = container.Services.Resolve<IServices>();
+        using var server = new Server();
 
-        switches.Disable<Kiln>();
-        switches.Disable<Kiln>();
+        server.Switches.Disable<Quiet>();
+        server.Switches.Enable<Quiet>();
 
-        Assert.Equal(["disabled Kiln"], journal.Entries.Where(entry => !entry.StartsWith("built")));
-        Assert.Single(warnings.Logged);
+        Assert.Empty(server.Frame());
+        Assert.Empty(server.Warnings.Logged);
+        Assert.True(server.Switches.IsEnabled<Quiet>());
     }
 
     [Fact]
-    public void A_type_that_is_not_a_registered_service_throws()
+    public void A_repeat_warns_and_does_nothing()
     {
-        using var container = Declared(new Journal(), new Warnings());
+        using var server = new Server();
 
-        Assert.Throws<InvalidOperationException>(() => container.Services.Resolve<IServices>().Enable<Anvil>());
+        server.Switches.Enable<Quiet>();
+        server.Switches.Disable<Quiet>();
+        server.Switches.Disable<Quiet>();
+
+        Assert.Equal(2, server.Warnings.Logged.Count);
+        Assert.Equal(["disabled Quiet"], server.Frame());
+    }
+
+    [Fact]
+    public void Enables_run_before_disables()
+    {
+        using var server = new Server();
+        server.Switches.Disable<Kiln>();
+        server.Frame();
+
+        server.Switches.Disable<Quiet>();
+        server.Switches.Enable<Kiln>();
+
+        Assert.Equal(["enabled Kiln", "disabled Quiet"], server.Frame());
+    }
+
+    [Fact]
+    public void Each_pass_switches_in_request_order()
+    {
+        using var server = new Server();
+
+        server.Switches.Disable<Kiln>();
+        server.Switches.Disable<Quiet>();
+        server.Switches.Disable<Anvil>();
+
+        Assert.Equal(["disabled Kiln", "disabled Quiet", "disabled Anvil"], server.Frame());
+    }
+
+    [Fact]
+    public void An_OnEnabled_that_enables_another_runs_it_in_the_same_pass()
+    {
+        using var server = new Server();
+        server.Switches.Disable<Chain>();
+        server.Switches.Disable<Quiet>();
+        server.Frame();
+
+        server.Switches.Enable<Chain>();
+
+        Assert.Equal(["enabled Chain", "enabled Quiet"], server.Frame());
+    }
+
+    [Fact]
+    public void An_OnEnabled_that_disables_lands_in_the_same_frames_disable_pass()
+    {
+        using var server = new Server();
+        server.Switches.Disable<Lever>();
+        server.Switches.Disable<Kiln>();
+        server.Frame();
+
+        server.Switches.Enable<Lever>();
+        server.Switches.Enable<Kiln>();
+
+        Assert.Equal(["enabled Lever", "enabled Kiln", "disabled Anvil"], server.Frame());
+    }
+
+    [Fact]
+    public void An_OnDisabled_that_enables_waits_for_the_next_frame()
+    {
+        using var server = new Server();
+        server.Switches.Disable<Kiln>();
+        server.Frame();
+
+        server.Switches.Disable<Chain>();
+
+        Assert.Equal(["disabled Chain"], server.Frame());
+        Assert.Equal(["enabled Kiln"], server.Frame());
+    }
+
+    [Fact]
+    public void A_type_that_is_not_a_registered_service_is_logged_and_dropped()
+    {
+        using var server = new Server();
+
+        server.Switches.Disable<Orchard>();
+
+        Assert.Empty(server.Frame());
+        Assert.Contains(server.Warnings.Logged, warning => warning.Contains(nameof(Orchard)));
     }
 }

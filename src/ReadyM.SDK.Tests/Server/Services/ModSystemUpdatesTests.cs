@@ -32,7 +32,7 @@ public class ModSystemUpdatesTests
         updater.Update(0.1f, 0.1f);
 
         Assert.Equal(["updated Hammer", "updated Bellows", "updated Forge"], journal.Entries.Where(entry => entry.StartsWith("updated")));
-        Assert.DoesNotContain("built Quiet", journal.Entries);
+        Assert.Contains("built Quiet", journal.Entries);
     }
 
     [Fact]
@@ -74,9 +74,21 @@ public class ModSystemUpdatesTests
         ServiceRegistrationHelper.RegisterUpdating<Forge>(services, before: [typeof(Hammer)]);
         ServiceRegistrationHelper.RegisterUpdating<Hammer>(services, before: [typeof(Forge)]);
 
-        var thrown = Record.Exception(() => services.ResolveAll<ModSystemBase>().ToList());
+        Assert.Throws<ServiceOrderException>(() => services.ResolveAll<ModSystemBase>().ToList());
+    }
 
-        Assert.NotNull(thrown);
-        Assert.Contains(thrown.GetBaseException().GetType(), new[] { typeof(ServiceOrderException) });
+    [Fact]
+    public void An_updating_service_without_a_declaration_fails_naming_it()
+    {
+        using var container = new ServiceContainer(new Journal());
+        var services = container.Services;
+
+        ServerSdk.Register(services);
+        ServiceRegistrationHelper.Register<Hammer>(services);
+        services.RegisterMapping<IUpdatingService, Hammer>();
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => services.ResolveAll<ModSystemBase>().ToList());
+
+        Assert.Contains(typeof(Hammer).FullName!, thrown.Message);
     }
 }

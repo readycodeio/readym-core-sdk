@@ -6,7 +6,7 @@ namespace ReadyM.SDK.Services;
 
 /// <summary>
 /// Called by each [Service]'s generated ServiceRegistration, in the scan. Registers types and, for an update, one
-/// declaration instance; DI builds the service in Bind, once, under whichever of its types it is first resolved.
+/// declaration instance; DI builds the service once, in Bind step 5, when ModSystemUpdates takes every IService.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ServiceRegistrationHelper

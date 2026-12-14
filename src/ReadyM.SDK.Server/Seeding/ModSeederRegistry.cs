@@ -32,7 +32,7 @@ internal sealed class ModSeederRegistry : IDisposable
     // ModPointersFixMe. The seeders cross through their own callback binding, and the descriptors go.
     private IntPtr _descriptorsFixMe;
 
-    /// <summary>Resolved in Bind step 5, which builds the [Service]s registered under the seeder interfaces.</summary>
+    /// <summary>Resolved in Bind step 5, with the [Service]s registered under the seeder interfaces.</summary>
     public ModSeederRegistry(
         IEnumerable<IWorldSeeder> worldSeeders,
         IEnumerable<IDimensionSeeder> dimensionSeeders,

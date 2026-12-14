@@ -26,7 +26,33 @@ internal abstract class JournaledService : IService
 
     public ServiceSwitch Switch { get; } = new();
 
-    public void Switched(bool enabled) => Journal.Entries.Add($"{(enabled ? "enabled" : "disabled")} {GetType().Name}");
+    public virtual void Switched(bool enabled) => Journal.Entries.Add($"{(enabled ? "enabled" : "disabled")} {GetType().Name}");
+}
+
+/// <summary>Enables Quiet when it is enabled, and Kiln when it is disabled.</summary>
+internal sealed class Chain(Journal journal, IServices services) : JournaledService(journal)
+{
+    public override void Switched(bool enabled)
+    {
+        base.Switched(enabled);
+
+        if (enabled)
+            services.Enable<Quiet>();
+        else
+            services.Enable<Kiln>();
+    }
+}
+
+/// <summary>Disables Anvil when it is enabled.</summary>
+internal sealed class Lever(Journal journal, IServices services) : JournaledService(journal)
+{
+    public override void Switched(bool enabled)
+    {
+        base.Switched(enabled);
+
+        if (enabled)
+            services.Disable<Anvil>();
+    }
 }
 
 internal sealed class Kiln(Journal journal) : JournaledService(journal), IStartedService

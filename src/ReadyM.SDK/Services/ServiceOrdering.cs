@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using Microsoft.Extensions.Logging;
 
 namespace ReadyM.SDK.Services;
 
@@ -14,6 +15,13 @@ namespace ReadyM.SDK.Services;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ServiceOrdering
 {
+    /// <summary>The <c>onUnknown</c> every updater passes: a warning that the constraint is ignored.</summary>
+    public static Action<Type, Type> WarnUnknown(ILogger? logger)
+        => (named, by) => logger?.LogWarning(
+            "{Service} orders its update against {Named}, which updates nothing here, so the "
+            + "constraint is ignored. The mod declaring it is probably not installed.",
+            by.Name, named.Name);
+
     /// <param name="onUnknown">
     /// Ran for a Before or After naming a service that is not updating here, which is a mod that
     /// was not installed. The constraint is dropped.
