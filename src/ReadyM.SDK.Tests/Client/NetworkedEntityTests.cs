@@ -236,6 +236,8 @@ public class NetworkedEntityTests : IDisposable
     }
 
     /// <summary>Unless the SDK's pass registered one under its name, as the server does with the same shapes.</summary>
+    // FixMe(2026-10-18-twins-archetypes): the SDK's pass registers the shape through Store's late path, after the seal.
+    // It goes with the late path.
     [Fact]
     public void A_replicating_shape_the_game_never_bound_is_registered_by_the_sdk()
     {
