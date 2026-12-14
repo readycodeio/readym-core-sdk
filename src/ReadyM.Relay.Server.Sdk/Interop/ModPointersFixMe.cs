@@ -1,7 +1,9 @@
 ﻿namespace ReadyM.Relay.Server.Sdk.Interop;
 
 /// <exclude/>
-public struct ModPointers
+// FixMe(2026-10-20-twins-bindings): every callback crosses in this one struct. Each callback gets its own
+// binding instead.
+public struct ModPointersFixMe
 {
     public IntPtr TickSystems;
 
