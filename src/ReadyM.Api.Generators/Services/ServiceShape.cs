@@ -116,9 +116,22 @@ internal static class ServiceShape
         var watching = ReadWatchers(service, ArchetypeNames.CreateHandlerAttribute, problems);
         var leaving = ReadWatchers(service, ArchetypeNames.DeleteHandlerAttribute, problems);
         var order = ReadOrder(service, update, at, problems);
+        var seeders = ReadSeeders(service);
 
         return new Service(
-            update, start, stop, onEnabled, onDisabled, watching, leaving, order, [.. problems]);
+            update, start, stop, onEnabled, onDisabled, watching, leaving, order, seeders, [.. problems]);
+    }
+
+    /// <summary>The seeder interfaces the class implements, fully qualified: World, Dimension, Area, Cell, as implemented.</summary>
+    private static IReadOnlyList<string> ReadSeeders(INamedTypeSymbol service)
+    {
+        var implemented = service.AllInterfaces
+            .Select(type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+            .ToImmutableHashSet();
+
+        return new[] { ArchetypeNames.WorldSeeder, ArchetypeNames.DimensionSeeder, ArchetypeNames.AreaSeeder, ArchetypeNames.CellSeeder }
+            .Where(implemented.Contains)
+            .ToList();
     }
 
     public static bool IsService(ISymbol symbol)
@@ -303,6 +316,7 @@ internal static class ServiceShape
         IReadOnlyList<(IMethodSymbol Method, INamedTypeSymbol Shape)> watching,
         IReadOnlyList<(IMethodSymbol Method, INamedTypeSymbol Shape)> leaving,
         Ordering order,
+        IReadOnlyList<string> seeders,
         ImmutableArray<Diagnostic> problems)
     {
         public IMethodSymbol? Update { get; } = update;
@@ -326,6 +340,9 @@ internal static class ServiceShape
         /// <summary>Where its update runs relative to the others.</summary>
         public Ordering Order { get; } = order;
 
+        /// <summary>The seeder interfaces the class implements, fully qualified: World, Dimension, Area, Cell, as implemented.</summary>
+        public IReadOnlyList<string> Seeders { get; } = seeders;
+
         public ImmutableArray<Diagnostic> Problems { get; } = problems;
 
         /// <summary>
@@ -338,7 +355,7 @@ internal static class ServiceShape
         public bool Disposable => Stop is not null;
 
         public static Service Refused(Diagnostic problem)
-            => new(null, null, null, null, null, [], [], Ordering.Default, [problem]);
+            => new(null, null, null, null, null, [], [], Ordering.Default, [], [problem]);
     }
 
     /// <summary>What [UpdateOrder] said, or what it means to have left it off.</summary>

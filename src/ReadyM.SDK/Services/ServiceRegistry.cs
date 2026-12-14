@@ -40,7 +40,11 @@ public static class ServiceRegistry
         foreach (var declaration in Declared.Values)
             declaration.Register(container);
 
-        container.RegisterSingleton<IServices>(new ServiceSwitchboard(container), replace: true);
+        {
+            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's switchboard is built over the container and switches at
+            // once. Row 8 moves the client onto the ServiceSwitchboard record and the switch phase; ServiceRegistry goes.
+            container.RegisterSingleton<IServices>(new ServiceSwitchboardFixMe(container), replace: true);
+        }
 
         InUpdateOrder(logger);
     }
@@ -86,16 +90,22 @@ public static class ServiceRegistry
 
     private static List<Declaration> InUpdateOrder(ILogger? logger)
     {
-        var updating = Declared.Values.Where(declaration => declaration.Order is not null).ToList();
+        List<Declaration> updating;
+        {
+            // FixMe(2026-10-19-twins-scan-sdk-mods): the client's declarations sit in a ConcurrentDictionary, so they are
+            // put in type-name order before sorting. The client registers its services in mod load order and passes
+            // that order.
+            updating = Declared.Values
+                .Where(declaration => declaration.Order is not null)
+                .OrderBy(declaration => declaration.Service.FullName, StringComparer.Ordinal)
+                .ToList();
+        }
 
         return ServiceOrdering.Sort(
             updating,
             declaration => declaration.Service,
             declaration => declaration.Order!.Value,
-            (named, by) => logger?.LogWarning(
-                "{Service} orders its update against {Named}, which updates nothing here, so the "
-                + "constraint is ignored. The mod declaring it is probably not installed.",
-                by.Name, named.Name));
+            ServiceOrdering.WarnUnknown(logger));
     }
 
     private abstract class Declaration

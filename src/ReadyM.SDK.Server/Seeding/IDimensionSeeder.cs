@@ -7,7 +7,7 @@ namespace ReadyM.SDK.Server.Seeding;
 /// <c>[Service]</c>. The server calls it once, when the dimension is created.
 /// </summary>
 /// <remarks>
-/// Game thread, inside the dimension's creation, after the World's. A mod has at most one dimension seeder.
+/// Game thread, inside the dimension's creation, after the World's. Seeders run in the order they are registered.
 /// </remarks>
 public interface IDimensionSeeder
 {

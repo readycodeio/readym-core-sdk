@@ -1,5 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 using ReadyM.Api.DI;
+using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
@@ -13,6 +14,19 @@ namespace ReadyM.SDK.Server;
 internal static class ServerSdk
 {
     private static readonly ConditionalWeakTable<IDependencyContainer, object> Bootstrapped = new();
+
+    /// <summary>The SDK's own declarations on the managed mod side, made first in the scan. Types only.</summary>
+    public static void Register(IDependencyContainer services)
+    {
+        services.RegisterSingleton<ServiceSwitchboard>();
+        services.RegisterMapping<IServices, ServiceSwitchboard>();
+
+        // Ticks the updating services, before any mod's system
+        services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
+
+        // Starts the services, as the scan's first hosted service
+        services.RegisterSingleton<IHostedService, ServiceStarter>();
+    }
 
     /// <summary>The services and registries a mod resolves out of, done once for the container they share.</summary>
     public static void Use(IDependencyContainer services)
@@ -29,7 +43,6 @@ internal static class ServerSdk
         ExtensionNativeInit.Use(api);
         ExtensionNativeDelete.Use(api);
 
-        ServiceRegistry.RegisterAll(services);
         RpcHandlerRegistry.RegisterAll(services, RpcSide.Server);
 
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
@@ -49,7 +62,5 @@ internal static class ServerSdk
             server.RegisterReplicatedShapes();
             server.ApplyDeclaredTags();
         }
-
-        ModSystemUpdates.Wire(services);
     }
 }

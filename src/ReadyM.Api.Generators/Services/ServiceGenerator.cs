@@ -125,6 +125,24 @@ internal class ServiceGenerator : IIncrementalGenerator
                         Watch(writer, name, method, shape, "ObserveDeleted");
                 }
             }
+
+            // What the scan registers for it, through the SDK's helper
+            writer.Line();
+            writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+
+            using (writer.Braces("internal static class ServiceRegistration"))
+            using (writer.Braces($"public static void Register({ArchetypeNames.DependencyContainer} services)"))
+            {
+                var order = Order(read.Order);
+
+                if (read.Update is not null)
+                    writer.Line($"{ArchetypeNames.ServiceRegistrationHelper}.RegisterUpdating<{name}>(services{(order.Length > 0 ? ", " + order : "")});");
+                else
+                    writer.Line($"{ArchetypeNames.ServiceRegistrationHelper}.Register<{name}>(services);");
+
+                foreach (var seeder in read.Seeders)
+                    writer.Line($"{ArchetypeNames.ServiceRegistrationHelper}.RegisterAs<{name}, {seeder}>(services);");
+            }
         }
 
         return (ArchetypeNames.HintOf(symbol, "Service"), writer.ToString());

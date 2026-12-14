@@ -9,7 +9,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>
 /// Gathers the registrations a compilation emits into one well-known type per concern, which a loader calls with its
-/// container: the shapes' components, and their replication. The kinds that still fill the SDK's statics are gathered
+/// container: the shapes' components, their replication, and the services. The kinds that still fill the SDK's statics are gathered
 /// into ShapeRegistrations.RegisterAll.
 /// </summary>
 [Generator]
@@ -19,6 +19,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
     private const string ClassName = "ShapeRegistrations";
     private const string ComponentClassName = "GeneratedComponentRegistrationHelper";
     private const string ReplicationClassName = "GeneratedReplicationRegistrationHelper";
+    private const string ServiceClassName = "GeneratedServiceRegistrationHelper";
 
     /// <summary>The registration classes one shape produces, by the generated type that lists them.</summary>
     private sealed class ShapeNames
@@ -64,13 +65,18 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax,
             ReadRpcHandlers);
 
+        var serviceRegistrations = context.SyntaxProvider.ForAttributeWithMetadataName(
+            ArchetypeNames.ServiceAttribute,
+            static (node, _) => node is ClassDeclarationSyntax,
+            ReadServiceRegistration);
+
         // Each joined into one flat list as it comes, so the output reads two lists and no nested pairs
         var shapes = Join(archetypes.Collect(), mixins);
         var others = Join(Join(Join(Flatten(services), entries), configs), handlers);
 
-        context.RegisterSourceOutput(shapes.Combine(others), static (spc, found) =>
+        context.RegisterSourceOutput(shapes.Combine(others).Combine(Flatten(serviceRegistrations)), static (spc, found) =>
         {
-            var (declared, otherNames) = found;
+            var ((declared, otherNames), serviceNames) = found;
 
             var components = Sorted(declared.SelectMany(names => names.Components));
             var replication = Sorted(declared.SelectMany(names => names.Replication));
@@ -80,6 +86,11 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
             if (replication.Count > 0)
                 spc.AddSource($"{Namespace}.{ReplicationClassName}.g.cs", EmitHelper(ReplicationClassName, replication));
+
+            var serviceRegistrations = Sorted(serviceNames);
+
+            if (serviceRegistrations.Count > 0)
+                spc.AddSource($"{Namespace}.{ServiceClassName}.g.cs", EmitHelper(ServiceClassName, serviceRegistrations));
 
             {
                 // FixMe(2026-10-19-twins-scan-sdk): these kinds still fill the SDK's statics through RegisterAll, and
@@ -215,6 +226,21 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
         var prefix = ns.Length == 0 ? "global::" : $"global::{ns}.";
 
         return [$"{prefix}{symbol.Name}.Registration"];
+    }
+
+    /// <summary>The container registration a service produces, unless the analyzer refuses the class.</summary>
+    private static ImmutableArray<string> ReadServiceRegistration(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    {
+        if (context.TargetSymbol is not INamedTypeSymbol { ContainingType: null } symbol)
+            return [];
+
+        if (Services.ServiceShape.Read(symbol).Problems.Any(problem => problem.Severity == DiagnosticSeverity.Error))
+            return [];
+
+        var ns = ArchetypeNames.NamespaceOf(symbol);
+        var prefix = ns.Length == 0 ? "global::" : $"global::{ns}.";
+
+        return [$"{prefix}{symbol.Name}.ServiceRegistration"];
     }
 
     private static string Emit(IReadOnlyList<string> names)

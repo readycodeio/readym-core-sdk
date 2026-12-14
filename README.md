@@ -185,6 +185,11 @@ A disabled service stops updating, and its create and delete handlers stop runni
 
 A service that was off while entities came and went never heard about them, so re-sync whatever state it keeps in `OnEnabled` rather than assuming it is still current.
 
+On the server a switch takes effect in the next switch phase, at the start of the next tick: every enable first, then
+every disable, and `OnEnabled` and `OnDisabled` run there. An `OnEnabled` that enables another service runs it in the
+same phase; an `OnDisabled` that enables one waits for the next tick. `IsEnabled` and `Enabled` read the switched state,
+so a request shows only after its phase.
+
 `OnEnabled` runs before the first tick after each switch on, including the game's own start.
 `OnDisabled` runs after the last tick before each switch off. Neither runs when the container is disposed, which is what `Stop` is for.
 
@@ -199,7 +204,8 @@ Placed on the `Update()` method of a service, it specifies the order in which se
 The default priority is 100. Larger priority = executed **later** in the tick.
 `Before` and `After` parameters specify constraints against other services, and take precedence over the priority value.
 
-Services with otherwise equal priority are updated in the alphabetical order of their type names.
+Services with otherwise equal priority are updated in the order they were registered in, which on the server is the mods'
+load order. The client still orders them by type name until its services register through the scan.
 
 ### CreateHandler
 

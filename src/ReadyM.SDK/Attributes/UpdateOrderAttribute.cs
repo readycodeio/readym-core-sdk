@@ -5,8 +5,8 @@
 /// </summary>
 /// <remarks>
 /// Before and After are always honoured, regardless of priorities. The priority only
-/// decides between services that nothing orders against each other, and equal priorities fall back
-/// to the type name, so a given set of mods always ticks in the same order.
+/// decides between services that nothing orders against each other, and equal priorities keep the
+/// order the services were registered in, so a given set of mods always ticks in the same order.
 /// </remarks>
 /// <param name="priority">Lower runs earlier. 100 by default.</param>
 [AttributeUsage(AttributeTargets.Method)]

@@ -14,7 +14,8 @@ public struct ModPointersFixMe
     public IntPtr EntityDeleted;
 
     /// <summary>
-    /// <c>SeederDescriptor[SeederCount]</c>, in the order the server registers them. Mod host memory, never freed.
+    /// <c>SeederDescriptor[SeederCount]</c>, in the order the server registers them. ModSeederRegistry's memory, freed
+    /// when the mods' container is disposed.
     /// </summary>
     public IntPtr Seeders;
 

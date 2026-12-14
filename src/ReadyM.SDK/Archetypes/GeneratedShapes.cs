@@ -21,6 +21,12 @@ public static class GeneratedShapes
 
     private const string ReplicationHelper = "ReadyM.SDK.Generated.GeneratedReplicationRegistrationHelper";
 
+    // Found by its well-known name, as the components' and replication's helpers are: an assembly has it only when it
+    // declares a [Service]
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    private const string ServiceHelperFixMe = "ReadyM.SDK.Generated.GeneratedServiceRegistrationHelper";
+
     /// <summary>
     /// Registers what the assembly's shapes bring, each concern's helper it has, into the container.
     /// </summary>
@@ -32,6 +38,13 @@ public static class GeneratedShapes
 
         return components || replication;
     }
+
+    /// <summary>Registers the assembly's [Service]s into the container.</summary>
+    /// <returns>False when it declares none.</returns>
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    public static bool RegisterServicesFixMe(IDependencyContainer services, Assembly assembly)
+        => Invoke(ServiceHelperFixMe, services, assembly);
 
     /// <summary>Registers only what the assembly's shapes replicate, for a client's networked registry.</summary>
     internal static bool RegisterReplication(IDependencyContainer services, Assembly assembly)

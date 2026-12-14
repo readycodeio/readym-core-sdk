@@ -3,7 +3,8 @@
 namespace ReadyM.SDK.Tests.Client;
 
 /// <summary>
-/// The order services update in: Before and After are hard, the priority decides the rest.
+/// The order services update in: Before and After are hard, the priority decides the rest, and the input order decides
+/// between equal priorities.
 /// </summary>
 /// <remarks>
 /// Worked on plain names rather than on real services, because what is being pinned is the rule,
@@ -34,10 +35,28 @@ public class ServiceOrderingTests
     public void A_lower_priority_runs_first()
         => Assert.Equal("B A", Sort(Of<A>(100), Of<B>(0)));
 
-    /// <summary>Nothing distinguishes them, so the name does, and the same install always ticks the same way.</summary>
+    /// <summary>Nothing distinguishes them, so the order they were given in does, whatever their names.</summary>
     [Fact]
-    public void Equal_priorities_fall_back_to_the_name()
-        => Assert.Equal("A B", Sort(Of<B>(), Of<A>()));
+    public void Equal_priorities_keep_the_input_order()
+        => Assert.Equal("B C A", Sort(Of<B>(), Of<C>(), Of<A>()));
+
+    [Fact]
+    public void A_priority_beats_the_input_order()
+        => Assert.Equal("C B A", Sort(Of<B>(), Of<A>(), Of<C>(0)));
+
+    /// <summary>Before and After beat a priority, and the input order with it.</summary>
+    [Fact]
+    public void A_constraint_beats_the_priority_and_the_input_order()
+        => Assert.Equal("A C B", Sort(Of<C>(0), Of<B>(0, after: [typeof(A)]), Of<A>(50, before: [typeof(C)])));
+
+    [Fact]
+    public void The_same_input_gives_the_same_output()
+    {
+        Node[] nodes = [Of<D>(), Of<B>(), Of<C>(), Of<A>()];
+
+        Assert.Equal(Sort(nodes), Sort(nodes));
+        Assert.Equal("D B C A", Sort(nodes));
+    }
 
     // -- constraints -------------------------------------------------------------------------------
 

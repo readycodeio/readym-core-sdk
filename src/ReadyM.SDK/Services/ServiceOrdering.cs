@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using Microsoft.Extensions.Logging;
 
 namespace ReadyM.SDK.Services;
 
@@ -8,11 +9,19 @@ namespace ReadyM.SDK.Services;
 /// <remarks>
 /// Kahn's algorithm with the ready set kept sorted: Before and After decide which services are
 /// available at each step, and the priority only chooses among those, so a constraint always wins
-/// over a priority. Equal priorities fall back to the type name, so there is always a deterministic order for a given set of mods.
+/// over a priority. Equal priorities keep the order of the input list, so with no priorities and no constraints the
+/// result is exactly the input order, and the same input always gives the same output.
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ServiceOrdering
 {
+    /// <summary>The <c>onUnknown</c> every updater passes: a warning that the constraint is ignored.</summary>
+    public static Action<Type, Type> WarnUnknown(ILogger? logger)
+        => (named, by) => logger?.LogWarning(
+            "{Service} orders its update against {Named}, which updates nothing here, so the "
+            + "constraint is ignored. The mod declaring it is probably not installed.",
+            by.Name, named.Name);
+
     /// <param name="onUnknown">
     /// Ran for a Before or After naming a service that is not updating here, which is a mod that
     /// was not installed. The constraint is dropped.
@@ -25,9 +34,13 @@ public static class ServiceOrdering
         Action<Type, Type>? onUnknown = null)
     {
         var byType = new Dictionary<Type, T>();
+        var position = new Dictionary<Type, int>();
 
-        foreach (var service in services)
-            byType[typeOf(service)] = service;
+        for (var i = 0; i < services.Count; i++)
+        {
+            byType[typeOf(services[i])] = services[i];
+            position[typeOf(services[i])] = i;
+        }
 
         var after = new Dictionary<Type, List<Type>>();
         var blocking = new Dictionary<Type, int>();
@@ -98,7 +111,7 @@ public static class ServiceOrdering
 
             return byPriority != 0
                 ? byPriority
-                : string.CompareOrdinal(left.FullName, right.FullName);
+                : position[left].CompareTo(position[right]);
         }
 
         string Cycle(List<T> emitted)
