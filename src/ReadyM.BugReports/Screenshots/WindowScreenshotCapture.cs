@@ -28,8 +28,17 @@ public sealed class WindowScreenshotCapture(ILogger logger)
             return ScreenshotCaptureResult.CaptureFailed;
         }
 
-        screenshot = new Screenshot(width, height, PngEncoder.Encode(bgra, width, height));
-        return ScreenshotCaptureResult.Captured;
+        // Shrunk to a full HD frame at most, and further while the PNG is still more than a report may carry: a
+        // noisy frame compresses badly. The loop ends at the latest when the frame is one pixel.
+        for (var factor = FrameScaler.FactorFor(width, height);; factor++)
+        {
+            var frame = FrameScaler.Shrink(bgra, width, height, factor, out var frameWidth, out var frameHeight);
+            var png = PngEncoder.Encode(frame, frameWidth, frameHeight);
+            if (png.Length > BugReportDraft.MaxScreenshotBytes && frameWidth * frameHeight > 1) continue;
+
+            screenshot = new Screenshot(frameWidth, frameHeight, png);
+            return ScreenshotCaptureResult.Captured;
+        }
     }
 
     /// <summary>The largest visible top-level window this process owns, by client area.</summary>
