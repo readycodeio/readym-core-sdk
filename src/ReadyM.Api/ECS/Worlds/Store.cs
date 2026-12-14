@@ -114,14 +114,14 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     private readonly ILogger _logger;
 
     /// <summary>
-    /// Runs native init for components the mod host owns. Those are registered here as opaque stride components, so
-    /// <see cref="NativeInitCallback"/> cannot see them and the mod side has to do it. Null when no mod host is
+    /// Runs native init for components the managed mod side owns. Those are registered here as opaque stride components, so
+    /// <see cref="NativeInitCallback"/> cannot see them and the mod side has to do it. Null when no managed mod side is
     /// attached, which is always the case on the client.
     /// </summary>
     private Action<ArchetypeId, RawEntity, bool>? _modPostCreateInit;
 
     /// <summary>
-    /// Tells the mod host an entity is about to be deleted, so that [DeleteHandler]s can run. Null on the client.
+    /// Tells the managed mod side an entity is about to be deleted, so that [DeleteHandler]s can run. Null on the client.
     /// </summary>
     private Action<RawEntity>? _modEntityDeletedCallback;
 
@@ -289,13 +289,13 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     }
 
     /// <summary>
-    /// Registers the mod host's native init hook. Called once during mod host initialisation.
+    /// Registers the managed mod side's native init hook. Called once while the managed mod side initializes.
     /// </summary>
     public void SetModPostCreateInit(Action<ArchetypeId, RawEntity, bool>? callback)
         => _modPostCreateInit = callback;
 
     /// <summary>
-    /// Registers the mod host's delete hook. Called once during mod host initialisation.
+    /// Registers the managed mod side's delete hook. Called once while the managed mod side initializes.
     /// </summary>
     public void SetModEntityDeletedCallback(Action<RawEntity>? callback) => _modEntityDeletedCallback = callback;
 

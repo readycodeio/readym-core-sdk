@@ -20,7 +20,7 @@ namespace ReadyM.SDK.TestHarness;
 /// It implements the ABI contract rather than reproducing the relay: archetypes of entities, a heap
 /// per component in one of the two kinds the ABI allows, and the entry points the v1 server SDK
 /// binds. Everything is reached the way the real thing is reached, through function pointers, so the
-/// marshalling the mod host really pays is inside the path under test. The call counters are the
+/// marshalling the managed mod side really pays is inside the path under test. The call counters are the
 /// point of the harness: they let a test assert how often the boundary was crossed.
 /// </remarks>
 internal sealed class FakeRelay
@@ -480,7 +480,7 @@ internal sealed class FakeRelay
     internal bool IsManaged<T>(RawEntity entity) where T : struct
         => _entities[entity.Id].Archetype.HeapOf(IdOf(typeof(T))) is ManagedHeap<T>;
 
-    /// <summary>The v1 server api bound to this relay, wired the way the mod host wires it.</summary>
+    /// <summary>The v1 server api bound to this relay, wired the way the managed mod side wires it.</summary>
     internal ServerEntityApi CreateEntityApi()
         => new(Pointers, Archetypes, new ModComponentIds(Pointers.GetComponentIdByName), new DimensionApi(Dimensions));
 
@@ -505,7 +505,7 @@ internal sealed class FakeRelay
 
     // -- the entry points the v1 server SDK binds ----------------------------------------------
 
-    // Keyed by name, as the real one is: the mod host has only the shape's name to ask with.
+    // Keyed by name, as the real one is: the managed mod side has only the shape's name to ask with.
     private readonly Dictionary<string, ArchetypeId> _boundShapes = [];
 
     private int ResolveArchetypeImpl(NativeString256 shape)

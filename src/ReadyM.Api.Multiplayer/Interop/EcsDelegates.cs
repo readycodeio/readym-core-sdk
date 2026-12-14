@@ -76,7 +76,7 @@ internal delegate int GetParentDelegate(int childId);
 internal delegate int GetChildrenDelegate(int parentId, IntPtr buffer, int capacity);
 
 /// <summary>
-/// 1 when the entity is in the world, else 0. The mod host has no store of its own, so
+/// 1 when the entity is in the world, else 0. The managed mod side has no store of its own, so
 /// validity of a handle it kept across ticks can only be answered here.
 /// </summary>
 internal delegate byte IsEntityAliveDelegate(RawEntity entity, byte matchRevision);
