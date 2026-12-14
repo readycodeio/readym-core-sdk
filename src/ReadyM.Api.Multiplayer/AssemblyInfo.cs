@@ -11,7 +11,7 @@
 [assembly: InternalsVisibleTo("ReadyM.SDK.Benchmarks")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Generators.Tests")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Tests.Benchmarks")]
-[assembly: InternalsVisibleTo("ReadyM.Relay.Server.PluginHost")]
+[assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.Wukong")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.Oblivion")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Tests")]

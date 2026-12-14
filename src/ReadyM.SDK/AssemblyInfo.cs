@@ -1,6 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("ReadyM.Modloader")]
+[assembly: InternalsVisibleTo("ReadyM.Client.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Client")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Server")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Tests")]
@@ -14,7 +14,7 @@
 [assembly: InternalsVisibleTo("OblivionMP.SDK.Common")]
 [assembly: InternalsVisibleTo("OblivionMP.SDK.Serverside")]
 [assembly: InternalsVisibleTo("OblivionMpCSharpMod")]
-[assembly: InternalsVisibleTo("ReadyM.Relay.Server.PluginHost")]
+[assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Generators.Tests.Dynamic")]
 
     
