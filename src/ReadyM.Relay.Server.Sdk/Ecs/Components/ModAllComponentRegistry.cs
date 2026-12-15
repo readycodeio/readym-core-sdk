@@ -1,15 +1,62 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
+using ReadyM.Api.Interop;
+using ReadyM.Api.Multiplayer.Interop;
+using ReadyM.Native.Container;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 
 /// <summary>
-/// The "all" twin: the list of every component the mods declared, on <see cref="ComponentRegistryBase{TRegistry,TComponent}"/>
-/// like the AOT side's AllComponentRegistry. A list and nothing else; its consumers do the work.
+/// The managed mod side's twin of AllComponentRegistry: every component the mods declared, on
+/// <see cref="ComponentRegistryBase{TRegistry,TComponent}"/> like it. Bound in step 1, it carries each component it holds
+/// to the AOT side's ModAllComponentRegistration and owns the heaps their storage pointers allocate.
+/// <para>
+/// The AOT side calls AllocHeap each time a new archetype needs a heap. All allocated heaps are tracked here and
+/// disposed in bulk on shutdown.
+/// </para>
 /// </summary>
-internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations)
-    : ComponentRegistryBase<IAllComponentRegistry, IComponent>(registrations), IAllComponentRegistry
+internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations, ILogger logger)
+    : ComponentRegistryBase<IAllComponentRegistry, IComponent>(registrations), IAllComponentRegistry, IDisposable
 {
+    /// <summary>What it calls on the AOT side: ModAllComponentRegistration's methods.</summary>
+    public struct NativeBinding
+    {
+        public required IntPtr RegisterModComponent;   // RegisterModComponentDelegate
+        public required IntPtr Complete;               // CompleteModComponentRegistrationDelegate
+    }
+
+    /// <summary>Builds each component's storage pointers and carries them to ModAllComponentRegistration.</summary>
+    private sealed class CarryCallback(ModAllComponentRegistry owner, RegisterModComponentDelegate registerModComponent)
+        : IAllComponentRegistryCallback
+    {
+        public void AcceptComponent<T>(IAllComponentRegistry registry, T defaultValue = default)
+            where T : struct, IComponent
+        {
+            if (Unsafe.SizeOf<T>() > 256)
+                owner._logger.LogWarning("Component {Component} is {Stride} bytes which exceeds 256 bytes", typeof(T).FullName, Unsafe.SizeOf<T>());
+
+            registerModComponent(owner.CreateModComponentInfo<T>(), new NativeString256(typeof(T).FullName, false));
+        }
+
+        public void AcceptModComponent(IAllComponentRegistry registry, ModComponentInfo info, string typeFullName)
+            => throw new NotSupportedException(
+                $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
+    }
+
+    private readonly ILogger _logger = logger;
+
+    // Keeps factory delegates alive - their IntPtrs live in AOT memory.
+    private readonly PinnedDelegateStore _delegateStore = new();
+
+    // All heaps ever allocated via any factory, for bulk disposal on shutdown; guarded by _heapsLock.
+    private readonly List<IDisposable> _allHeaps = [];
+
+    // AllocHeap adds from the AOT side's world thread while Dispose clears from the shutdown or finalizer thread.
+    private readonly Lock _heapsLock = new();
+
     public void RegisterComponent<T>() where T : struct, IComponent
         => RegisterComponentImpl(default(T));
 
@@ -26,4 +73,88 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     public void RegisterModComponent(ModComponentInfo info, string typeFullName)
         => throw new NotSupportedException(
             $"A mod component with a ready-made info only exists on the AOT side; {typeFullName} is registered by its type here.");
+
+    /// <summary>Carries every component it holds to ModAllComponentRegistration, in registration order, then completes it.</summary>
+    public void Bind(NativeBinding binding)
+    {
+        Accept(new CarryCallback(this, Marshal.GetDelegateForFunctionPointer<RegisterModComponentDelegate>(binding.RegisterModComponent)));
+
+        Marshal.GetDelegateForFunctionPointer<CompleteModComponentRegistrationDelegate>(binding.Complete)();
+    }
+
+    /// <summary>
+    /// The storage pointers of T. The embedded AllocHeap delegate allocates a fresh TypedComponentHeap&lt;T&gt;
+    /// each time an archetype needs one.
+    /// </summary>
+    private ModComponentInfo CreateModComponentInfo<T>() where T : struct
+    {
+        // Bind the factory to this T at registration time. Capturing via method group
+        // means each call creates an independent delegate instance correctly specialized for that T.
+        var factory = new AllocHeapDelegate(AllocHeapImpl<T>);
+
+        return new ModComponentInfo
+        {
+            Stride = Unsafe.SizeOf<T>(),
+            IsBlittable = IsBlittable<T>() ? (byte)1 : (byte)0,
+            AllocHeap = _delegateStore.PinDelegate(factory),
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Heap factory - called from AOT via function pointer
+    // -------------------------------------------------------------------------
+
+    private void AllocHeapImpl<T>(int capacity, IntPtr outPtr) where T : struct
+    {
+        var heap = new TypedComponentHeap<T>(capacity);
+
+        lock (_heapsLock)
+        {
+            _allHeaps.Add(heap);
+        }
+
+        // outPtr is a caller-allocated AOTHeapPointers on the AOT stack.
+        // Writing through the pointer is safe: the call is synchronous and the
+        // AOT stack frame that owns the struct is alive for the duration.
+        unsafe
+        {
+            *(AOTHeapPointers*)outPtr = heap.GetPointers();
+        }
+    }
+
+    private static bool IsBlittable<T>() where T : struct
+    {
+        try
+        {
+            var h = GCHandle.Alloc(new T[1], GCHandleType.Pinned);
+            h.Free();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Lifetime
+    // -------------------------------------------------------------------------
+
+    public void Dispose()
+    {
+        GC.SuppressFinalize(this);
+
+        // Dispose delegates first - stops any in-flight AllocHeap calls from
+        // writing into heaps we are about to tear down.
+        _delegateStore.Dispose();
+
+        lock (_heapsLock)
+        {
+            foreach (var heap in _allHeaps)
+                heap.Dispose();
+            _allHeaps.Clear();
+        }
+    }
+
+    ~ModAllComponentRegistry() => Dispose();
 }
