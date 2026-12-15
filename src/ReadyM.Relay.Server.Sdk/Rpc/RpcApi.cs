@@ -19,7 +19,7 @@ namespace ReadyM.Relay.Server.Sdk.Rpc;
 /// </summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public class RpcApi
+public class RpcApi : IDisposable
 {
     private readonly AddServerRpcMessageHandlerDelegate _addServerRpcMessageHandler;
     private readonly RemoveServerRpcMessageHandlerDelegate _removeServerRpcMessageHandler;
@@ -42,6 +42,12 @@ public class RpcApi
         _sendToOne = Marshal.GetDelegateForFunctionPointer<SendToOneDelegate>(pointers.SendToOne);
         _nameMessageCode = Marshal.GetDelegateForFunctionPointer<NameMessageCodeDelegate>(pointers.NameMessageCode);
     }
+
+    /// <summary>
+    /// Unpins the handlers still added. Its owner disposes it at shutdown, after the mods' handlers removed theirs and once
+    /// no AOT thread calls a handler any more.
+    /// </summary>
+    public void Dispose() => _pinnedDelegateStore.Dispose();
 
     /// <summary>Tells the relay what a code is called, for its metrics.</summary>
     internal void NameMessageCode(RelayMessageCode code, string name)

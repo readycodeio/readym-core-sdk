@@ -11,6 +11,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
@@ -130,7 +131,16 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     private readonly FakeRpcRelay _rpc = new();
 
-    public void Dispose() => _world.Dispose();
+    // Every RpcApi a test built, disposed with the test
+    private readonly List<RpcApi> _rpcApis = [];
+
+    public void Dispose()
+    {
+        foreach (var rpc in _rpcApis)
+            rpc.Dispose();
+
+        _world.Dispose();
+    }
 
     private INetworkedEventEntityReader Reader()
         => new NetworkedEventEntityReader(new RpcEntities(_world.CreateEntityApi(), NullLogger.Instance));
@@ -143,6 +153,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         var api = _world.CreateEntityApi();
         var rpc = _rpc.CreateRpcApi();
+        _rpcApis.Add(rpc);
         var scopes = new ServerNetworkedEventScopes(api);
 
         return new ServerNetworkedEventCoordinator<Blow>(

@@ -128,6 +128,7 @@ public class NetworkedEventRegistryTests
         var relay = new FakeRelay();
         container.RegisterSingleton(relay);
         var api = relay.CreateEntityApi();
+        // The container owns it, so disposing the container disposes it
         var rpc = new FakeRpcRelay().CreateRpcApi();
         container.RegisterSingleton<IEntityApi>(api);
         container.RegisterSingleton(rpc);

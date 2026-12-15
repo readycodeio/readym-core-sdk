@@ -9,6 +9,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
@@ -36,6 +37,8 @@ public class NetworkedEventThreadTests : IDisposable
     // Answers the entity api's lookups for the thread that built it
     private readonly FakeRelay _host = new();
 
+    private readonly RpcApi _rpc = new FakeRpcRelay().CreateRpcApi();
+
     private readonly List<string> _ran = [];
 
     public NetworkedEventThreadTests()
@@ -45,7 +48,6 @@ public class NetworkedEventThreadTests : IDisposable
 
         // A server mod asks the host through its entity api, which the fake relay answers for the thread that built it
         var api = _host.CreateEntityApi();
-        var rpc = new FakeRpcRelay().CreateRpcApi();
         var scopes = new ServerNetworkedEventScopes(api);
 
         _server.Init();
@@ -53,16 +55,17 @@ public class NetworkedEventThreadTests : IDisposable
         _server.RegisterSingleton(new ServerNetworkedEventCoordinator<Ping>(
             new PingContract(),
             [new Handlers(_ran)],
-            rpc,
+            _rpc,
             new NetworkedEventEntityReader(new RpcEntities(api, NullLogger.Instance)),
             new ServerNetworkedEventPolicy(scopes),
             scopes,
-            new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers())));
+            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers())));
     }
 
     public void Dispose()
     {
         _server.Dispose();
+        _rpc.Dispose();
         _host.Dispose();
     }
 
