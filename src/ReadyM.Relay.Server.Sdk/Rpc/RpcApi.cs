@@ -33,6 +33,9 @@ public class RpcApi : IDisposable
     // A code once per time it was added, as the relay holds it
     private readonly Dictionary<Delegate, List<RelayMessageCode>> _toCode = new();
 
+    // Set by Dispose; every member that reaches the relay or the pins throws from then on
+    private bool _disposed;
+
     internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking)
     {
         _netTime = netTime;
@@ -47,11 +50,26 @@ public class RpcApi : IDisposable
     /// Unpins the handlers still added. Its owner disposes it at shutdown, after the mods' handlers removed theirs and once
     /// no AOT thread calls a handler any more.
     /// </summary>
-    public void Dispose() => _pinnedDelegateStore.Dispose();
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _pinnedDelegateStore.Dispose();
+        _pinnedDelegates.Clear();
+        _toCode.Clear();
+    }
 
     /// <summary>Tells the relay what a code is called, for its metrics.</summary>
     internal void NameMessageCode(RelayMessageCode code, string name)
-        => _nameMessageCode(code, new NativeString256(name, false));
+    {
+        ThrowIfDisposed();
+        _nameMessageCode(code, new NativeString256(name, false));
+    }
+
+    private void ThrowIfDisposed()
+        => ObjectDisposedException.ThrowIf(_disposed, this);
 
     /// <exclude/>
     public void AddServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
@@ -76,6 +94,8 @@ public class RpcApi : IDisposable
     private unsafe void Add(
         RelayMessageCode eventCode, Delegate key, Action<ServerEventHeader, DimensionId, NetDataReader> handler)
     {
+        ThrowIfDisposed();
+
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler))
         {
             realHandler = (header, dimension, data, size) =>
@@ -106,6 +126,8 @@ public class RpcApi : IDisposable
 
     private void Remove(RelayMessageCode eventCode, Delegate key)
     {
+        ThrowIfDisposed();
+
         // The handler stays pinned while another code still has it
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler)
             || !_toCode.TryGetValue(key, out var codes)
@@ -133,6 +155,8 @@ public class RpcApi : IDisposable
     /// <param name="deliveryMethod"></param>
     public unsafe void SendToOne(PlayerId player, NetDataWriter data, DeliveryMethod deliveryMethod)
     {
+        ThrowIfDisposed();
+
         fixed (byte* ptr = data.Data)
         {
             _sendToOne(player, ptr, data.Length, deliveryMethod);

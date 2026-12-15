@@ -10,12 +10,15 @@ internal class PinnedDelegateStore : IDisposable
     // By instance: two delegates to the same method are equal, yet each has its own function pointer to keep alive.
     private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new(ByInstance.Comparer);
 
-    // Set by Dispose; the finalizer thread reads it only once nothing else references this
+    // Set by Dispose, after which PinDelegate throws; the finalizer thread reads it only once nothing else references this
     private bool _disposed;
 
     public IntPtr PinDelegate<TDelegate>(TDelegate del)
         where TDelegate : Delegate
     {
+        if (_disposed)
+            throw new ObjectDisposedException(nameof(PinnedDelegateStore));
+
         if (!_pinnedDelegates.TryGetValue(del, out var handle))
         {
             handle = GCHandle.Alloc(del);

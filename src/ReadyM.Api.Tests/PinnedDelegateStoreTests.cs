@@ -25,6 +25,15 @@ public class PinnedDelegateStoreTests
         Assert.True(second.TryGetTarget(out _), "The second delegate was collected although it was pinned");
     }
 
+    [Fact]
+    public void Pinning_after_dispose_throws()
+    {
+        var store = new PinnedDelegateStore();
+        store.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => store.PinDelegate(new Callback(Target)));
+    }
+
     // Outside the test method, so no local of the test keeps the delegate alive.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference<Callback> PinAnother(PinnedDelegateStore store)
