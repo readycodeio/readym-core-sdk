@@ -69,7 +69,7 @@ internal abstract class IdComponentRegistryBase<TRegistry, TComponent, TContext>
 
     protected override TRegistry RegisterComponentImpl<T>(TContext context, T defaultValue = default)
     {
-        ThrowIfFull();
+        ThrowIfFull(typeof(T).FullName!);
         var registry = base.RegisterComponentImpl(context, defaultValue);
         _registered.Add(new RegisteredComponent(typeof(T), context, default, typeof(T).FullName!));
         return registry;
@@ -77,17 +77,20 @@ internal abstract class IdComponentRegistryBase<TRegistry, TComponent, TContext>
 
     protected override TRegistry RegisterModComponentImpl(TContext context, ModComponentInfo info, string typeFullName)
     {
-        ThrowIfFull();
+        ThrowIfFull(typeFullName);
         var registry = base.RegisterModComponentImpl(context, info, typeFullName);
         _registered.Add(new RegisteredComponent(null, context, info, typeFullName));
         return registry;
     }
 
-    private void ThrowIfFull()
+    /// <summary>Refuses a component past the most this registry holds, naming the registry and its count.</summary>
+    private void ThrowIfFull(string typeFullName)
     {
         if (_registered.Count == byte.MaxValue)
         {
-            throw new InvalidOperationException($"Cannot register more than {byte.MaxValue} components");
+            throw new InvalidOperationException(
+                $"{GetType().Name} cannot register {typeFullName}: it already holds {_registered.Count} components, "
+                + $"the most it can hold is {byte.MaxValue}.");
         }
     }
 }
