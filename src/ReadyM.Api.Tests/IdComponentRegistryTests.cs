@@ -9,17 +9,17 @@ public class IdComponentRegistryTests
 {
     private struct Alpha
     {
-        public static byte Id = byte.MaxValue;
+        public static int Id = -1;
     }
 
     private struct Beta
     {
-        public static byte Id = byte.MaxValue;
+        public static int Id = -1;
     }
 
     private struct Gamma
     {
-        public static byte Id = byte.MaxValue;
+        public static int Id = -1;
     }
 
     private sealed class Registration(Action<INativeComponentRegistry> register) : INativeComponentRegistration
@@ -29,29 +29,32 @@ public class IdComponentRegistryTests
 
     // The same base with an order of the test's own, to show the comparison is the one that decides
     private sealed class ReversedRegistry(IEnumerable<INativeComponentRegistration> registrations)
-        : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations,
+        : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations, Bound,
             (left, right) => string.CompareOrdinal(right.TypeFullName, left.TypeFullName)), INativeComponentRegistry
     {
         public INativeComponentRegistry RegisterComponent<T>(T defaultValue = default) where T : struct
             => RegisterComponentImpl(defaultValue);
 
-        public byte IdOf<T>() => GetId(typeof(T).FullName!);
+        public int IdOf<T>() => GetId(typeof(T).FullName!);
 
         public List<Type> GetComponentTypes() => throw new NotSupportedException();
 
         public Type? GetComponentType(int componentId) => throw new NotSupportedException();
     }
 
-    // The same base, registering components by name, so a test can fill it to its limit
+    // A bound past one byte, so the tests show ids are not byte-wide
+    private const int Bound = 300;
+
+    // The same base, registering components by name, so a test can fill it to its bound
     private sealed class NamedRegistry(IEnumerable<INativeComponentRegistration> registrations)
-        : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations), INativeComponentRegistry
+        : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations, Bound), INativeComponentRegistry
     {
         public INativeComponentRegistry RegisterComponent<T>(T defaultValue = default) where T : struct
             => RegisterComponentImpl(defaultValue);
 
         public void RegisterNamed(string typeFullName) => RegisterModComponentImpl(default(ModComponentInfo), typeFullName);
 
-        public byte IdOf(string typeFullName) => GetId(typeFullName);
+        public int IdOf(string typeFullName) => GetId(typeFullName);
 
         public List<Type> GetComponentTypes() => throw new NotSupportedException();
 
@@ -68,22 +71,22 @@ public class IdComponentRegistryTests
         });
 
     [Fact]
-    public void Two_hundred_fifty_five_components_get_ids_0_to_254()
+    public void As_many_components_as_the_bound_get_ids_0_to_the_bound_less_one()
     {
-        var registry = new NamedRegistry([Named(byte.MaxValue)]);
+        var registry = new NamedRegistry([Named(Bound)]);
 
-        for (var index = 0; index < byte.MaxValue; index++)
+        for (var index = 0; index < Bound; index++)
             Assert.Equal(index, registry.IdOf(NameOf(index)));
     }
 
     [Fact]
-    public void The_256th_component_throws_naming_the_registry_and_the_count()
+    public void One_component_past_the_bound_throws_at_the_seal_naming_the_registry_the_count_and_the_bound()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => new NamedRegistry([Named(byte.MaxValue + 1)]));
+        var error = Assert.Throws<InvalidOperationException>(() => new NamedRegistry([Named(Bound + 1)]));
 
         Assert.Contains(nameof(NamedRegistry), error.Message);
-        Assert.Contains(NameOf(byte.MaxValue), error.Message);
-        Assert.Contains("255 components", error.Message);
+        Assert.Contains($"{Bound + 1} components", error.Message);
+        Assert.Contains($"the {Bound} it can hold", error.Message);
     }
 
     [Fact]
