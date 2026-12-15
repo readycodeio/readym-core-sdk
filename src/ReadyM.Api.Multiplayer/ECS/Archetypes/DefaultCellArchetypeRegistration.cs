@@ -2,7 +2,6 @@
 using Friflo.Engine.ECS;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
-using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 
@@ -24,10 +23,8 @@ internal sealed class DefaultCellArchetypeRegistration(ICellComponentRegistry ce
         }
     }
 
-    public ArchetypeId CellArchetype { get; private set; }
-
     public void Register(IArchetypeRegistry registry)
-        => CellArchetype = registry.RegisterArchetype(
+        => registry.RegisterArchetype(
             CoreArchetypeNames.Cell,
             new ArchetypeBuilder()
                 .Add<MetadataComponent>()

@@ -88,6 +88,8 @@ internal sealed class FakeRelay
         => new($"The fake relay does not model {member}.");
 
     // Keyed by the id itself, because ArchetypeId keeps its byte to itself.
+    // FixMe(2026-10-18-twins-archetypes): the fake host hands an id out per component set on first ask, as the real one's late
+    // path does after Store sealed. The fake registers shapes before it seals, with the real host.
     private readonly Dictionary<ArchetypeId, int[]> _archetypeShapes = [];
 
     internal unsafe FakeRelay()
@@ -217,6 +219,7 @@ internal sealed class FakeRelay
     }
 
     /// <summary>Says this game registers an archetype for the shape, the way a game's own bindings do.</summary>
+    // FixMe(2026-10-18-twins-archetypes): binds a shape to an id handed out late. It goes with the late hand-out.
     internal void Bind(Type shape, ArchetypeId archetype) => _boundShapes[shape.FullName!] = archetype;
 
     // -- world building, done by a test rather than across the boundary ------------------------
@@ -511,6 +514,7 @@ internal sealed class FakeRelay
     private int ResolveArchetypeImpl(NativeString256 shape)
         => _boundShapes.TryGetValue(shape.ToString(), out var id) ? id.Raw : -1;
 
+    // FixMe(2026-10-18-twins-archetypes): the mod side registers through this after the host sealed. It goes with the late path.
     private ArchetypeId RegisterArchetypeImpl(NativeString256 name, NativeList<int> componentIds)
     {
         var ids = new int[componentIds.Count];
@@ -528,9 +532,11 @@ internal sealed class FakeRelay
     }
 
     /// <summary>The id this game gives a shape, the way its own archetype registration would.</summary>
+    // FixMe(2026-10-18-twins-archetypes): a test asks for a set's id, handed out on first ask. It goes with the late hand-out.
     internal ArchetypeId RegisterArchetype(params Type[] componentTypes)
         => RegisterArchetype(componentTypes.Select(IdOf).ToArray());
 
+    // FixMe(2026-10-18-twins-archetypes): hands out the next id per new component set, in the order asked. It goes with the late path.
     private ArchetypeId RegisterArchetype(int[] componentIds)
     {
         Array.Sort(componentIds);

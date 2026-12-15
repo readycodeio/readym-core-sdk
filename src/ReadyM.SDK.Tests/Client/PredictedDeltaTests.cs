@@ -32,7 +32,6 @@ public class PredictedDeltaTests : IDisposable
 
     private readonly TestContainer _container;
     private readonly LocalPlayer _player = new();
-    private readonly Dictionary<string, ArchetypeId> _bound = [];
 
     public PredictedDeltaTests()
     {
@@ -44,8 +43,10 @@ public class PredictedDeltaTests : IDisposable
 
         var store = new EntityStore();
 
+        var shapes = new BoundShapes(typeof(Settlement));
+
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, Array.Empty<IArchetypeRegistration>()));
+        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -60,8 +61,11 @@ public class PredictedDeltaTests : IDisposable
         var world = _container.Resolve<Store>();
         world.SetThread(Thread.CurrentThread);
 
-        Bind<Settlement>(world);
-        ArchetypeBindings.Use(_bound);
+        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
+        // built from the sealed Store replaces the table.
+        {
+            ArchetypeBindings.Use(shapes.Bind(world));
+        }
 
         Entities = _container.Resolve<IEntities>();
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();
@@ -75,17 +79,6 @@ public class PredictedDeltaTests : IDisposable
     private PredictionDeltaHooks<LockdownComponent> Hooks { get; }
 
     private PredictedRaiseRegistry PredictedRaises { get; }
-
-    private void Bind<T>(Store world) where T : struct, IArchetype
-    {
-        var components = ArchetypeRegistry.SetFor(typeof(T), default(T).Components);
-        var builder = new ArchetypeBuilder();
-
-        foreach (var type in components.Types)
-            builder.Add(type);
-
-        _bound[typeof(T).FullName!] = world.RegisterArchetype(builder);
-    }
 
     private ApplyDeltaJob<LockdownComponent> Job { get; }
 

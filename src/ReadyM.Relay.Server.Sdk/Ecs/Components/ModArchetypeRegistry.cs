@@ -209,20 +209,22 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
         return componentList;
     }
 
-    public ArchetypeId RegisterArchetype(string name, ArchetypeBuilder builder)
+    public void RegisterArchetype(ArchetypeName name, ArchetypeBuilder builder)
     {
-        if (string.IsNullOrEmpty(name))
+        if (string.IsNullOrEmpty(name.Value))
             throw new ArgumentException("An archetype name must not be empty.", nameof(name));
 
-        // Throws when the UTF-8 encoded name does not fit.
-        return RegisterArchetypeCore(new NativeString256(name, false), builder);
+        // FixMe(2026-10-18-twins-archetypes): a mod's archetype crosses to the host after Store sealed and takes the
+        // next id there. It becomes a registration Store receives before it seals.
+        {
+            // Throws when the UTF-8 encoded name does not fit.
+            RegisterArchetypeLateFixMe(new NativeString256(name.Value, false), builder);
+        }
     }
 
-    [Obsolete("Name the archetype with RegisterArchetype(name, builder). Unnamed archetypes are never persisted.")]
-    public ArchetypeId RegisterArchetype(ArchetypeBuilder builder)
-        => RegisterArchetypeCore(NativeString256.Null, builder);
-
-    private ArchetypeId RegisterArchetypeCore(NativeString256 name, ArchetypeBuilder builder)
+    // FixMe(2026-10-18-twins-archetypes): registers on the host through a pointer, after Store sealed, and keeps the
+    // id the host handed back. Mod archetypes become registrations Store receives before it seals.
+    private ArchetypeId RegisterArchetypeLateFixMe(NativeString256 name, ArchetypeBuilder builder)
     {
         foreach (var filter in _filters)
         {
@@ -245,34 +247,11 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
         return archetypeId;
     }
 
-    public void ModifyArchetype(ArchetypeId archetypeId, Action<ArchetypeBuilder> callback)
-    {
-        if (!_archetypeEntries.TryGetValue(archetypeId, out var entry))
-        {
-            // NOTE: We're optimistically assuming that the corresponding archetype exists on the native server side.
-            // This should work normally, as we're passing only the newly added components, not all.
-            entry = new ArchetypeEntry
-            {
-                Builder = new ArchetypeBuilder(),
-                ComponentIds = [],
-            };
-            _archetypeEntries[archetypeId] = entry;
-        }
-
-        callback(entry.Builder);
-
-        var newComponentList = GetUnsentComponentIds(entry);
-        entry.ComponentIds.AddRange(newComponentList);
-
-        // The builder only holds what this mod put on the archetype, which is exactly what we are responsible for.
-        entry.PostCreateInit = CreatePostCreateInit(entry.Builder);
-        _archetypeEntries[archetypeId] = entry;
-
-        _logger.LogDebug("Modifying archetype {Archetype} {Components}", archetypeId, newComponentList);
-
-        var nativeNewComponentList = ToNative(newComponentList);
-        _modifyArchetypeDelegate(archetypeId, nativeNewComponentList);
-    }
+    // FixMe(2026-10-18-twins-archetypes): a mod cannot modify an archetype by name yet, since its registrations run
+    // after Store sealed. It records the modification for Store's seal, like Store.ModifyArchetype.
+    public void ModifyArchetype(ArchetypeName name, Action<ArchetypeBuilder> callback)
+        => throw new NotSupportedException(
+            $"A mod cannot modify the archetype '{name}' yet: its registrations run after the host's archetypes sealed.");
     
     /// <summary>
     /// Runs for an entity of an archetype no mod registered, which is where a mod's components
@@ -302,6 +281,8 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
     {
         _filters.Add(filter);
 
+        // FixMe(2026-10-18-twins-archetypes): a filter added after a mod's archetypes registered changes them on the
+        // host after Store sealed. Filters reach Store before it seals, with the mods' registrations.
         foreach (var archetypeId in _archetypeEntries.Keys.ToList())
         {
             var entry = _archetypeEntries[archetypeId];

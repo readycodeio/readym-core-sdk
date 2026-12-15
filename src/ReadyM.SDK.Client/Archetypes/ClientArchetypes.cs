@@ -12,7 +12,7 @@ internal static class ClientArchetypes
     /// a shape one mod declared and another extended is built from its component set, which the
     /// SDK has already widened, so there is no archetype here to change.
     /// </param>
-    public static int ApplyExtensions(IArchetypeRegistry registry, Func<Type, ArchetypeId?> idOf)
+    public static int ApplyExtensions(Store store, Func<Type, ArchetypeId?> idOf)
     {
         var applied = 0;
 
@@ -33,11 +33,15 @@ internal static class ClientArchetypes
             if (contributed.Count == 0)
                 continue;
 
-            registry.ModifyArchetype(id, builder =>
+            // FixMe(2026-10-18-twins-archetypes): changes the game's archetype after Store sealed. The extension
+            // becomes a ModifyArchetype by name in a registration Store receives before it seals.
             {
-                foreach (var component in contributed)
-                    builder.Add(component);
-            });
+                store.ModifyArchetypeLateFixMe(id, builder =>
+                {
+                    foreach (var component in contributed)
+                        builder.Add(component);
+                });
+            }
 
             applied += contributed.Count;
         }
@@ -52,7 +56,7 @@ internal static class ClientArchetypes
     /// <param name="bound">The archetype the game registered for each shape, by full name.</param>
     /// <returns>Each archetype registered, by the shape's full name.</returns>
     public static List<(string Shape, ArchetypeId Archetype)> RegisterReplicated(
-        IArchetypeRegistry registry,
+        Store store,
         IReadOnlyDictionary<string, ArchetypeId> bound)
     {
         var registered = new List<(string, ArchetypeId)>();
@@ -67,7 +71,11 @@ internal static class ClientArchetypes
             foreach (var component in components.Types)
                 builder.Add(component);
 
-            registered.Add((name, registry.RegisterArchetype(name, builder)));
+            // FixMe(2026-10-18-twins-archetypes): registers after Store sealed and takes the next id, in the order the
+            // shapes load. The shape's archetype becomes a registration Store receives before it seals.
+            {
+                registered.Add((name, store.RegisterArchetypeLateFixMe(new ArchetypeName(name), builder)));
+            }
         }
 
         return registered;

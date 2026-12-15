@@ -34,6 +34,8 @@ internal sealed class ClientEntityApi : IEntityApi
     private readonly GuessedValueRegistry? _guessedValues;
 
     /// <summary>One archetype per set, worked out on first use the way the server's half does it.</summary>
+    // FixMe(2026-10-18-twins-archetypes): a set's archetype is looked up in the static ArchetypeBindings on first use and cached
+    // here. A holder built from the sealed Store gives the ids instead.
     private readonly ConcurrentDictionary<ComponentSet, ArchetypeId> _archetypes = new();
 
     /// <summary>The tags a shape declared, resolved against this world's schema once per set.</summary>
@@ -211,6 +213,7 @@ internal sealed class ClientEntityApi : IEntityApi
         return _networked;
     }
 
+    // FixMe(2026-10-18-twins-archetypes): fills the per-set cache on first use. It goes with the cache.
     private ArchetypeId Archetype(ComponentSet components)
         => _archetypes.GetOrAdd(components, Bound);
 
@@ -229,8 +232,10 @@ internal sealed class ClientEntityApi : IEntityApi
 
             var components = ArchetypeRegistry.SetFor(shape, queryable.Components);
 
+            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
+            // become part of a registration Store receives before it seals.
             if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetype(id, builder => builder.AddTags(tags));
+                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
 
             applied++;
         }
@@ -270,8 +275,10 @@ internal sealed class ClientEntityApi : IEntityApi
 
         if (shape is not null && ArchetypeBindings.Of(shape) is { } id)
         {
+            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
+            // become part of a registration Store receives before it seals.
             if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetype(id, builder => builder.AddTags(tags));
+                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
 
             return id;
         }

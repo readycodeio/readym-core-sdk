@@ -1,3 +1,5 @@
+using ReadyM.Api.Idents;
+
 namespace ReadyM.Api.Multiplayer.ECS.Archetypes;
 
 /// <summary>
@@ -5,9 +7,9 @@ namespace ReadyM.Api.Multiplayer.ECS.Archetypes;
 /// </summary>
 internal static class CoreArchetypeNames
 {
-    public const string World = "World";
-    public const string Area = "Area";
-    public const string Cell = "Cell";
-    public const string Player = "Player";
-    public const string Dimension = "Dimension";
+    public static readonly ArchetypeName World = new("World");
+    public static readonly ArchetypeName Area = new("Area");
+    public static readonly ArchetypeName Cell = new("Cell");
+    public static readonly ArchetypeName Player = new("Player");
+    public static readonly ArchetypeName Dimension = new("Dimension");
 }

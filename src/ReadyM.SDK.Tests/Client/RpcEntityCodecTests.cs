@@ -37,8 +37,10 @@ public class RpcEntityCodecTests : IDisposable
 
         var store = new EntityStore();
 
+        var shapes = new BoundShapes(typeof(Area), typeof(Prop), typeof(Rig), typeof(Signpost));
+
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, Array.Empty<IArchetypeRegistration>()));
+        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -51,12 +53,11 @@ public class RpcEntityCodecTests : IDisposable
         var world = _container.Resolve<Store>();
         world.SetThread(Thread.CurrentThread);
 
-        Bind<Area>(world);
-        Bind<Prop>(world);
-        Bind<Rig>(world);
-        Bind<Signpost>(world);
-
-        ArchetypeBindings.Use(_bound);
+        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
+        // built from the sealed Store replaces the table.
+        {
+            ArchetypeBindings.Use(shapes.Bind(world));
+        }
 
         Entities = _container.Resolve<IEntities>();
         Rpc = new Handlers { RpcEntities = _container.Resolve<RpcEntities>() };
@@ -68,19 +69,6 @@ public class RpcEntityCodecTests : IDisposable
     private RpcBase Rpc { get; }
 
     public void Dispose() => _container.Dispose();
-
-    private void Bind<T>(Store world) where T : struct, IArchetype
-    {
-        var components = ArchetypeRegistry.SetFor(typeof(T), default(T).Components);
-        var builder = new ArchetypeBuilder();
-
-        foreach (var type in components.Types)
-            builder.Add(type);
-
-        _bound[typeof(T).FullName!] = world.RegisterArchetype(builder);
-    }
-
-    private readonly Dictionary<string, ArchetypeId> _bound = [];
 
     /// <summary>What the receiving end reads off a message one sender wrote.</summary>
     private static NetDataReader Sent(Action<NetDataWriter> write)

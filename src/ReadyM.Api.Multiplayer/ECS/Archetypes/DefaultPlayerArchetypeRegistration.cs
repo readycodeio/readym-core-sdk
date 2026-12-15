@@ -2,7 +2,6 @@
 using Friflo.Engine.ECS;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
-using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 
@@ -24,10 +23,8 @@ internal sealed class DefaultPlayerArchetypeRegistration(IPlayerComponentRegistr
         }
     }
 
-    public ArchetypeId PlayerArchetype { get; private set; }
-
     public void Register(IArchetypeRegistry registry)
-        => PlayerArchetype = registry.RegisterArchetype(CoreArchetypeNames.Player, new ArchetypeBuilder()
+        => registry.RegisterArchetype(CoreArchetypeNames.Player, new ArchetypeBuilder()
             .Add<MetadataComponent>()
             .Add<PlayerScopeComponent>()
             .AddTag<ScopeEntityTag>()

@@ -6,7 +6,6 @@ using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Common;
-using ReadyM.Api.Multiplayer.ECS.Archetypes;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Values;
@@ -179,27 +178,16 @@ internal class ClientState : IDisposable
     public event Action<PlayerId, FullAreaId, OtherPlayerInsideAreaReason>? OnOtherPlayerInsideArea;
     public event Action<PlayerId, FullAreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
 
-    public ArchetypeId AreaArchetype { get; }
-    public ArchetypeId PlayerArchetype { get; }
-    public ArchetypeId CellArchetype { get; }
-
     public ClientState(
         Store world,
         INetworkedEntityManager netEntity,
         IRelayClient relayClient,
-        DefaultAreaArchetypeRegistration areaArchetype,
-        DefaultPlayerArchetypeRegistration playerArchetype,
-        DefaultCellArchetypeRegistration cellArchetype,
         ILogger logger)
     {
         _world = world;
         _netEntity = netEntity;
         _relayClient = relayClient;
         _logger = logger;
-
-        AreaArchetype = areaArchetype.AreaArchetype;
-        PlayerArchetype = playerArchetype.PlayerArchetype;
-        CellArchetype = cellArchetype.CellArchetype;
 
         _system = new ReconcileSystem(this);
 

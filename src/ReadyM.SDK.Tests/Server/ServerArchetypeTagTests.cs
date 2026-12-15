@@ -86,6 +86,7 @@ public class ServerArchetypeTagTests : ServerSdkTest
     }
 
     /// <summary>Interned by component set, so this is the id the create already used rather than a new one.</summary>
+    // FixMe(2026-10-18-twins-archetypes): reads the id the fake host handed the set out late. It goes with the late hand-out.
     private ArchetypeId ArchetypeOf<T>() where T : struct, IArchetypeQueryable
         => Relay.RegisterArchetype(ComponentsOf<T>().Types);
 }

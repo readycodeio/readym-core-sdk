@@ -40,6 +40,8 @@ public sealed class NativeInitTests
         public void Register(IArchetypeRegistry registry) => configure(registry);
     }
 
+    private static readonly ArchetypeName Name = new("Archetype");
+
     private static Store CreateStore(Action<IArchetypeRegistry> configure)
     {
         var store = new Store(new EntityStore(), NullLogger.Instance, [new Registration(configure)]);
@@ -50,10 +52,9 @@ public sealed class NativeInitTests
     [Fact]
     public void NativeFieldsAreAllocatedOnEntityCreation()
     {
-        ArchetypeId archetype = default;
-        var store = CreateStore(r => archetype = r.RegisterArchetype("Archetype", new ArchetypeBuilder().Add<ListComponent>()));
+        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
 
-        var entity = store.CreateEntity(archetype);
+        var entity = store.CreateEntity(store.GetArchetypeId(Name));
 
         Assert.True(entity.GetComponent<ListComponent>().Items.IsCreated);
     }
@@ -61,10 +62,9 @@ public sealed class NativeInitTests
     [Fact]
     public void AllocatedListIsUsable()
     {
-        ArchetypeId archetype = default;
-        var store = CreateStore(r => archetype = r.RegisterArchetype("Archetype2", new ArchetypeBuilder().Add<ListComponent>()));
+        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
 
-        var entity = store.CreateEntity(archetype);
+        var entity = store.CreateEntity(store.GetArchetypeId(Name));
         entity.GetComponent<ListComponent>().Items.Add(7);
 
         var items = entity.GetComponent<ListComponent>().Items;
@@ -75,10 +75,9 @@ public sealed class NativeInitTests
     [Fact]
     public void ComponentsWithoutTheInterfaceAreLeftAlone()
     {
-        ArchetypeId archetype = default;
-        var store = CreateStore(r => archetype = r.RegisterArchetype("Archetype3", new ArchetypeBuilder().Add<PlainComponent>()));
+        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<PlainComponent>()));
 
-        var entity = store.CreateEntity(archetype);
+        var entity = store.CreateEntity(store.GetArchetypeId(Name));
 
         Assert.Equal(0, entity.GetComponent<PlainComponent>().Value);
     }
@@ -88,11 +87,9 @@ public sealed class NativeInitTests
     {
         // The default-value handler has to run before native init, or it assigns a fresh struct over
         // the allocated one and the list goes back to being uncreated.
-        ArchetypeId archetype = default;
-        var store = CreateStore(r =>
-            archetype = r.RegisterArchetype("Archetype4", new ArchetypeBuilder().Add(new ListComponent())));
+        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add(new ListComponent())));
 
-        var entity = store.CreateEntity(archetype);
+        var entity = store.CreateEntity(store.GetArchetypeId(Name));
 
         Assert.True(entity.GetComponent<ListComponent>().Items.IsCreated);
     }

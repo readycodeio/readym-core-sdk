@@ -24,18 +24,14 @@ public sealed class ArchetypeIdCapacityTests
     [Fact]
     public void The_archetype_after_the_last_id_is_refused_rather_than_given_a_used_one()
     {
-        var ids = new List<ArchetypeId>();
-        InvalidOperationException? refused = null;
-
-        _ = new Store(new EntityStore(), NullLogger.Instance, [
-            new Registration(registry => refused = Assert.Throws<InvalidOperationException>(() =>
+        var refused = Assert.Throws<InvalidOperationException>(() => new Store(new EntityStore(), NullLogger.Instance, [
+            new Registration(registry =>
             {
-                for (var i = 0; i < 300; i++)
-                    ids.Add(registry.RegisterArchetype($"Archetype{i}", new ArchetypeBuilder().Add<PlainComponent>()));
-            })),
-        ]);
+                for (var i = 0; i < 257; i++)
+                    registry.RegisterArchetype(new ArchetypeName($"Archetype{i}"), new ArchetypeBuilder().Add<PlainComponent>());
+            }),
+        ]));
 
-        Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.Contains("256", refused!.Message);
+        Assert.Contains("256", refused.Message);
     }
 }
