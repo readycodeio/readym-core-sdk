@@ -23,7 +23,7 @@ namespace ReadyM.SDK.TestHarness;
 /// marshalling the managed mod side really pays is inside the path under test. The call counters are the
 /// point of the harness: they let a test assert how often the boundary was crossed.
 /// </remarks>
-internal sealed class FakeRelay
+internal sealed class FakeRelay : IDisposable
 {
     private readonly Dictionary<string, int> _idsByName = [];
     private readonly List<Func<FakeHeap>> _heapFactories = [];
@@ -46,6 +46,9 @@ internal sealed class FakeRelay
     private readonly MakeResidentOfCellDelegate _makeResidentOfCell;
     private readonly HashSet<int> _residents = [];
     private readonly GetComponentIdByNameDelegate _getComponentIdByName;
+
+    // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup; Dispose frees it
+    private readonly ModAllComponentRegistry _components = new([], NullLogger.Instance);
     private readonly RegisterArchetypeDelegate _registerArchetype;
     private readonly ResolveArchetypeDelegate _resolveArchetype;
     private readonly AddArchetypeTagDelegate _addArchetypeTag;
@@ -119,7 +122,14 @@ internal sealed class FakeRelay
 
         var world = Thread.CurrentThread;
         _isOnWorldThread = () => Thread.CurrentThread == world ? (byte)1 : (byte)0;
+
+        _components.BindIds(new ModAllComponentRegistry.NativeBinding
+        {
+            TryGetComponentId = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
+        });
     }
+
+    public void Dispose() => _components.Dispose();
 
     internal int QueryCalls { get; private set; }
 
@@ -487,15 +497,7 @@ internal sealed class FakeRelay
     /// registrations whose id lookups are bound to this relay's.
     /// </summary>
     internal ServerEntityApi CreateEntityApi()
-    {
-        var components = new ModAllComponentRegistry([], NullLogger.Instance);
-        components.BindIds(new ModAllComponentRegistry.NativeBinding
-        {
-            TryGetComponentId = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
-        });
-
-        return new(Pointers, Archetypes, components, new DimensionApi(Dimensions));
-    }
+        => new(Pointers, Archetypes, _components, new DimensionApi(Dimensions));
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));

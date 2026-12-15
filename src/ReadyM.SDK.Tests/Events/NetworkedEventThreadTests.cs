@@ -33,6 +33,9 @@ public class NetworkedEventThreadTests : IDisposable
 
     private readonly TestContainer _server = new();
 
+    // Answers the entity api's lookups for the thread that built it
+    private readonly FakeRelay _host = new();
+
     private readonly List<string> _ran = [];
 
     public NetworkedEventThreadTests()
@@ -41,8 +44,7 @@ public class NetworkedEventThreadTests : IDisposable
         _world.SetThread(Thread.CurrentThread);
 
         // A server mod asks the host through its entity api, which the fake relay answers for the thread that built it
-        var world = new FakeRelay();
-        var api = world.CreateEntityApi();
+        var api = _host.CreateEntityApi();
         var rpc = new FakeRpcRelay().CreateRpcApi();
         var scopes = new ServerNetworkedEventScopes(api);
 
@@ -58,7 +60,11 @@ public class NetworkedEventThreadTests : IDisposable
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers())));
     }
 
-    public void Dispose() => _server.Dispose();
+    public void Dispose()
+    {
+        _server.Dispose();
+        _host.Dispose();
+    }
 
     private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _world);
 

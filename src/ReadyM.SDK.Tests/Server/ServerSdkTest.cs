@@ -17,7 +17,7 @@ namespace ReadyM.SDK.Tests.Server;
 /// heap kinds are split across the fixture components on purpose, so an ordinary test covers both
 /// branches of slot resolution without saying so.
 /// </remarks>
-public abstract class ServerSdkTest
+public abstract class ServerSdkTest : IDisposable
 {
     protected ServerSdkTest()
     {
@@ -58,6 +58,8 @@ public abstract class ServerSdkTest
             .Concat(ComponentsOf<Peddler>().Types);
 
     internal FakeRelay Relay { get; }
+
+    public void Dispose() => Relay.Dispose();
 
     internal ServerEntityApi Api { get; }
 

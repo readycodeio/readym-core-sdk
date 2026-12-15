@@ -26,7 +26,7 @@ namespace ReadyM.SDK.Tests.Events;
 /// mod before the next stage starts, so a second mod's Validate can still refuse what the first one accepted,
 /// and it checks the policy and fans out once however many mods are listening.
 /// </summary>
-public class NetworkedEventCoordinatorTests
+public class NetworkedEventCoordinatorTests : IDisposable
 {
     private const RelayMessageCode Wire = (RelayMessageCode)ushort.MaxValue;
 
@@ -129,6 +129,8 @@ public class NetworkedEventCoordinatorTests
     private readonly FakeRelay _world = new();
 
     private readonly FakeRpcRelay _rpc = new();
+
+    public void Dispose() => _world.Dispose();
 
     private INetworkedEventEntityReader Reader()
         => new NetworkedEventEntityReader(new RpcEntities(_world.CreateEntityApi(), NullLogger.Instance));

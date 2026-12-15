@@ -48,9 +48,11 @@ public sealed class HandPickedRegistrationTests : IDisposable
     public void A_test_sees_exactly_the_components_it_registered()
     {
         ClimateComponentRegistrationHelper.Register(_services);
+        using var all = AllTwinOf(_services);
+        using var networked = NetworkedTwinOf(_services);
 
-        Assert.Equal([typeof(ClimateComponent)], AllTwinOf(_services).ComponentTypes);
-        Assert.Empty(NetworkedTwinOf(_services).ComponentTypes);
+        Assert.Equal([typeof(ClimateComponent)], all.ComponentTypes);
+        Assert.Empty(networked.ComponentTypes);
     }
 
     [Fact]
@@ -58,11 +60,12 @@ public sealed class HandPickedRegistrationTests : IDisposable
     {
         MotionReplication.Register(_services);
 
-        var networked = NetworkedTwinOf(_services);
+        using var networked = NetworkedTwinOf(_services);
+        using var all = AllTwinOf(_services);
 
         Assert.Equal([typeof(MotionComponent)], networked.ComponentTypes);
         Assert.Equal(DeliveryMethod.Unreliable, networked.GetNetworkedComponentDeliveryMethod<MotionComponent>());
-        Assert.Empty(AllTwinOf(_services).ComponentTypes);
+        Assert.Empty(all.ComponentTypes);
     }
 
     [Fact]
@@ -74,8 +77,11 @@ public sealed class HandPickedRegistrationTests : IDisposable
         TelemetryReplication.Register(_services);
         MotionReplication.Register(other);
 
-        Assert.Equal([typeof(TelemetryComponent)], NetworkedTwinOf(_services).ComponentTypes);
-        Assert.Equal([typeof(MotionComponent)], NetworkedTwinOf(other).ComponentTypes);
+        using var networked = NetworkedTwinOf(_services);
+        using var otherNetworked = NetworkedTwinOf(other);
+
+        Assert.Equal([typeof(TelemetryComponent)], networked.ComponentTypes);
+        Assert.Equal([typeof(MotionComponent)], otherNetworked.ComponentTypes);
     }
 
     [Fact]

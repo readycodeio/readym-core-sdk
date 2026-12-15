@@ -35,6 +35,7 @@ public sealed class GeneratedRegistrationTests : IDisposable
     public void Dispose()
     {
         _all.Dispose();
+        _networked.Dispose();
         _services.Dispose();
     }
 
