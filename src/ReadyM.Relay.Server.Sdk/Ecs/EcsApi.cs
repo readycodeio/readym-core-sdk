@@ -6,11 +6,21 @@ using ReadyM.Relay.Server.Sdk.Interop;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs;
 
-/// <summary>Reads and writes a component of an entity by id, whether the server or a mod owns its type.</summary>
+/// <summary>
+/// Reads and writes a component of an entity by id, whether the server or a mod owns its type.
+/// <para>
+/// Thread affinity: built on the init thread, called from the mod API's thread, the init thread until the relay loop
+/// starts and then the world thread.
+/// </para>
+/// </summary>
 internal sealed class EcsApi
 {
+    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
+    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, so one
+    // thread at a time touches these.
     private readonly GetComponentSlotDelegate _getComponentSlot;
     private readonly ModAllComponentRegistry _components;
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     internal EcsApi(EcsApiPointers pointers, ModAllComponentRegistry components)
     {

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
@@ -17,6 +16,10 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// <para>
 /// The AOT side calls AllocHeap each time a new archetype needs a heap. All allocated heaps are tracked here and
 /// disposed in bulk on shutdown.
+/// </para>
+/// <para>
+/// Thread affinity: the init thread until the relay loop starts, then the world thread; disposed on the stopping
+/// thread after the loop thread is joined.
 /// </para>
 /// </summary>
 internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations)
@@ -46,21 +49,26 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
 
+    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
+    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, so one
+    // thread at a time touches these.
+
     // Keeps factory delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore = new();
 
-    // All heaps ever allocated via any factory, for bulk disposal on shutdown; guarded by _heapsLock.
+    // All heaps ever allocated via any factory, for bulk disposal on shutdown
     private readonly List<IDisposable> _allHeaps = [];
 
-    // AllocHeap adds from the AOT side's world thread while Dispose clears from the shutdown or finalizer thread.
-    private readonly Lock _heapsLock = new();
-
-    // Null until BindIds; set once on the init thread before any mod API call reads it
+    // Null until BindIds
     private GetComponentIdByNameDelegate? _tryGetComponentId;
 
-    // Each answer per type, since ids never change after AllComponentRegistry's seal; concurrent, as mod API calls
-    // come from the world thread and from others
-    private readonly ConcurrentDictionary<Type, int> _ids = new();
+    // Each answer per type, since ids never change after AllComponentRegistry's seal
+    private readonly Dictionary<Type, int> _ids = new();
+
+    // Set by Dispose
+    private bool _disposed;
+
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public void RegisterComponent<T>() where T : struct, IComponent
         => RegisterComponentImpl(default(T));
@@ -110,7 +118,7 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
         if (!TryGetComponentId(type.FullName!, out id))
             return false;
 
-        _ids.TryAdd(type, id);
+        _ids.Add(type, id);
         return true;
     }
 
@@ -151,11 +159,7 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     private void AllocHeapImpl<T>(int capacity, IntPtr outPtr) where T : struct
     {
         var heap = new TypedComponentHeap<T>(capacity);
-
-        lock (_heapsLock)
-        {
-            _allHeaps.Add(heap);
-        }
+        _allHeaps.Add(heap);
 
         // outPtr is a caller-allocated AOTHeapPointers on the AOT stack.
         // Writing through the pointer is safe: the call is synchronous and the
@@ -184,24 +188,16 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     // Lifetime
     // -------------------------------------------------------------------------
 
-    // Set by Dispose; the finalizer thread reads it only once nothing else references this
-    private bool _disposed;
-
     public void Dispose()
     {
         GC.SuppressFinalize(this);
         _disposed = true;
 
-        // Dispose delegates first - stops any in-flight AllocHeap calls from
-        // writing into heaps we are about to tear down.
         _delegateStore.Dispose();
 
-        lock (_heapsLock)
-        {
-            foreach (var heap in _allHeaps)
-                heap.Dispose();
-            _allHeaps.Clear();
-        }
+        foreach (var heap in _allHeaps)
+            heap.Dispose();
+        _allHeaps.Clear();
     }
 
     // Reports an owner that never disposed this; it frees nothing, since that is Dispose's job.

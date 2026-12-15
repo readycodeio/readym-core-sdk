@@ -5,13 +5,19 @@ using System.Runtime.InteropServices;
 
 namespace ReadyM.Api.Interop;
 
+// Thread affinity: its owner's thread.
 internal class PinnedDelegateStore : IDisposable
 {
+    // --- [OWNED] its owner's thread ----------------------------------------------------------------------------------
+    // NO LOCK: only its owner touches these, on its owner's thread.
+
     // By instance: two delegates to the same method are equal, yet each has its own function pointer to keep alive.
     private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new(ByInstance.Comparer);
 
-    // Set by Dispose, after which PinDelegate throws; the finalizer thread reads it only once nothing else references this
+    // Set by Dispose, after which PinDelegate throws
     private bool _disposed;
+
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public IntPtr PinDelegate<TDelegate>(TDelegate del)
         where TDelegate : Delegate

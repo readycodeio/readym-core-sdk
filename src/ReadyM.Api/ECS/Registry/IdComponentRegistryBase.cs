@@ -9,6 +9,10 @@ namespace ReadyM.Api.ECS.Registry;
 /// the comparison it is given: never the order Register ran in. One full name has one id, so a typed and a mod component
 /// under one full name throw at the seal. Each registry gives the base the most components it holds, which its ids are
 /// constrained by; more throw at the seal.
+/// <para>
+/// Thread affinity: filled and sealed on the init thread; read-only after the seal, from the thread that uses it once
+/// initialization ends (the world thread on the relay, the game thread on the client).
+/// </para>
 /// </summary>
 internal abstract class IdComponentRegistryBase<TRegistry, TComponent, TContext>
     : ComponentRegistryBase<TRegistry, TComponent, TContext>
@@ -21,8 +25,12 @@ internal abstract class IdComponentRegistryBase<TRegistry, TComponent, TContext>
     public readonly record struct RegisteredComponent(
         Type? Type, TContext Context, ModComponentInfo ModComponentInfo, string TypeFullName);
 
+    // --- [OWNED] the init thread until the seal, then read-only ------------------------------------------------------
+    // NO LOCK: written only before the seal, and a registration after it throws, so the thread that reads it after
+    // initialization sees a fixed table.
     private readonly List<RegisteredComponent> _registered = [];
     private readonly Dictionary<string, int> _ids = new();
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     protected IdComponentRegistryBase(
         IEnumerable<IComponentRegistrationBase<TRegistry, TComponent>> registrations,

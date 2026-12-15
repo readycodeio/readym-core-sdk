@@ -18,6 +18,10 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// The managed mod side's twin of NetworkedComponentRegistry: every networked component the mods declared, with each
 /// one's delivery method. Bound in step 1, it carries each component, with its delivery method and its five networked
 /// pointers, to the AOT side's ModNetworkedComponentRegistration, and owns the serializers those pointers call.
+/// <para>
+/// Thread affinity: the init thread until the relay loop starts, then the world thread, which calls the five
+/// serializers; disposed on the stopping thread after the loop thread is joined.
+/// </para>
 /// </summary>
 internal sealed class ModNetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations)
     : ComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, DeliveryMethod>(registrations),
@@ -46,13 +50,18 @@ internal sealed class ModNetworkedComponentRegistry(IEnumerable<INetworkedCompon
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
 
+    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
+    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, and the
+    // two setters' only writer is bind step 5, which Transition(Phase.Scanned, Phase.Bound) makes single.
+
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore = new();
 
     // FixMe(2026-10-18-twins-invariant): both set in Bind step 5 after this exists. They become declared dependencies.
-    // Set once on the init thread before the world runs, then read by the serialization delegates on the world thread.
     internal IChangeTrackingStore? ChangeTracking { get; set; }
     internal IInternedStringIndex? InternedStringIndex { get; set; }
+
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public INetworkedComponentRegistry RegisterComponent<T>(DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
         where T : struct, INetworkedComponent
@@ -120,8 +129,7 @@ internal sealed class ModNetworkedComponentRegistry(IEnumerable<INetworkedCompon
         var reader = new NetDataReader(readBuffer);
 
         // Stands in for the component when the AOT side has no entity to apply to and only needs
-        // the byte count. Per-registration, and the serialization callbacks never run concurrently
-        // for one component type.
+        // the byte count.
         var scratch = new T[1];
 
         // The array is the mod runtime's own, so a ref into it is GC-tracked and stays valid.

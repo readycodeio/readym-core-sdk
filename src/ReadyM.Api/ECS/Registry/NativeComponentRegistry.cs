@@ -9,6 +9,9 @@ namespace ReadyM.Api.ECS.Registry;
 /// <summary>
 /// The components the native side shares. Ids are the base's, in full name order; the native side takes each one's id
 /// from its place in <see cref="GetComponentTypes"/>, which is in id order.
+/// <para>
+/// Thread affinity: single-threaded (<c>2026-09-16-public-single-thread</c>), as <see cref="IdComponentRegistryBase{TRegistry,TComponent,TContext}"/>.
+/// </para>
 /// </summary>
 internal class NativeComponentRegistry(IEnumerable<INativeComponentRegistration> registrations)
     : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations, MaxComponents), INativeComponentRegistry

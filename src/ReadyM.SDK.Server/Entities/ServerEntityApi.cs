@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
@@ -19,8 +18,17 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
+/// <summary>
+/// The v1 server entity api a mod reaches the relay's entities through.
+/// <para>
+/// Thread affinity: used from the mod API's thread, the init thread until the relay loop starts and then the world
+/// thread.
+/// </para>
+/// </summary>
 internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 {
+    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
+    // NO LOCK: the relay loop's thread starts after initialization ends, so one thread at a time touches these.
     private readonly QueryDelegate _query;
     private readonly GetComponentSlotDelegate _getComponentSlot;
     private readonly SetComponentDelegate _setComponent;
@@ -45,13 +53,14 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // FixMe(2026-10-18-twins-archetypes): each set's archetype id is resolved or registered on the host on first use, after Store
     // sealed, and cached here. The shapes' archetypes become registrations Store receives before it seals, and a holder
     // built from the sealed Store gives their ids.
-    private readonly ConcurrentDictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
+    private readonly Dictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
     private readonly ModAllComponentRegistry _registry;
-    private readonly ConcurrentDictionary<ComponentSet, int[]> _componentIds = new();
+    private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
 
     private readonly DimensionApi _dimensions;
     private QueryScope _scope = new();
+    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     /// <summary>Whether the caller is on the thread the host runs the world on.</summary>
     internal bool IsOnWorldThread => _isOnWorldThread() != 0;
@@ -156,7 +165,14 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // FixMe(2026-10-18-twins-archetypes): resolves, registers and tags a set's archetype on first use, after Store sealed. It reads
     // the id from a holder built from the sealed Store instead.
     private ArchetypeId ArchetypeOf(ComponentSet components)
-        => _archetypeIds.GetOrAdd(components, static (set, self) => self.Tagged(set, self.Bound(set) ?? self.Local(set)), this);
+    {
+        if (_archetypeIds.TryGetValue(components, out var id))
+            return id;
+
+        id = Tagged(components, Bound(components) ?? Local(components));
+        _archetypeIds.Add(components, id);
+        return id;
+    }
 
     /// <summary>
     /// Registers an archetype under its full name for every replicated shape the game does not bind. A client
@@ -658,19 +674,23 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     };
 
 
-    private int[] ResolveIds(ComponentSet components) => _componentIds.GetOrAdd(components, static (set, self) =>
+    private int[] ResolveIds(ComponentSet components)
     {
-        if (set.Types.Length == 0)
+        if (_componentIds.TryGetValue(components, out var ids))
+            return ids;
+
+        if (components.Types.Length == 0)
             throw new NotSupportedException(
                 "An archetype with no components cannot be queried on the server: its identity there is its component set.");
 
-        var ids = new int[set.Types.Length];
+        ids = new int[components.Types.Length];
 
         for (var i = 0; i < ids.Length; i++)
-            ids[i] = self._registry.GetComponentId(set.Types[i]);
+            ids[i] = _registry.GetComponentId(components.Types[i]);
 
+        _componentIds.Add(components, ids);
         return ids;
-    }, this);
+    }
 
     // A v1 handle always carries the revision it was created with, so every call opts into the
     // check. The relay reports an identity whose id now holds another entity as gone.
