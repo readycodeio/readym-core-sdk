@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer.Interop;
@@ -20,7 +19,7 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// disposed in bulk on shutdown.
 /// </para>
 /// </summary>
-internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations, ILogger logger)
+internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations)
     : ComponentRegistryBase<IAllComponentRegistry, IComponent>(registrations), IAllComponentRegistry, IDisposable
 {
     /// <summary>
@@ -40,19 +39,12 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     {
         public void AcceptComponent<T>(IAllComponentRegistry registry, T defaultValue = default)
             where T : struct, IComponent
-        {
-            if (Unsafe.SizeOf<T>() > 256)
-                owner._logger.LogWarning("Component {Component} is {Stride} bytes which exceeds 256 bytes", typeof(T).FullName, Unsafe.SizeOf<T>());
-
-            registerModComponent(owner.CreateModComponentInfo<T>(), new NativeString256(typeof(T).FullName, false));
-        }
+            => registerModComponent(owner.CreateModComponentInfo<T>(), new NativeString256(typeof(T).FullName, false));
 
         public void AcceptModComponent(IAllComponentRegistry registry, ModComponentInfo info, string typeFullName)
             => throw new NotSupportedException(
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
-
-    private readonly ILogger _logger = logger;
 
     // Keeps factory delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore = new();

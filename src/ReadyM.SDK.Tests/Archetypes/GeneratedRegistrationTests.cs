@@ -1,5 +1,4 @@
 using LiteNetLib;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Registry;
@@ -28,7 +27,7 @@ public sealed class GeneratedRegistrationTests : IDisposable
         Assert.True(GeneratedShapes.Register(_services, typeof(Station).Assembly));
 
         // Built from the registrations, so registering one component twice would throw here
-        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>(), NullLogger.Instance);
+        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>());
         _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>());
     }
 

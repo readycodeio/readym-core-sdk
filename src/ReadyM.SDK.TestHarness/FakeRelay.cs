@@ -31,7 +31,7 @@ internal sealed class FakeRelay : IDisposable
     private readonly List<EntitySlot> _entities = [default];
 
     // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup and freed by Dispose.
-    private readonly ModAllComponentRegistry _components = new([], NullLogger.Instance);
+    private readonly ModAllComponentRegistry _components = new([]);
 
     // Rooted, so the GC cannot collect a delegate whose function pointer is already handed out.
     private readonly QueryDelegate _query;

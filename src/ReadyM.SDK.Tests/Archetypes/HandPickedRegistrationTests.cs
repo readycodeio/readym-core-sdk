@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using LiteNetLib;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Registry;
@@ -39,7 +38,7 @@ public sealed class HandPickedRegistrationTests : IDisposable
     public void Dispose() => _services.Dispose();
 
     private static ModAllComponentRegistry AllTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<IAllComponentRegistration>(), NullLogger.Instance);
+        => new(services.ResolveAll<IAllComponentRegistration>());
 
     private static ModNetworkedComponentRegistry NetworkedTwinOf(IDependencyContainer services)
         => new(services.ResolveAll<INetworkedComponentRegistration>());
