@@ -10,8 +10,15 @@ namespace ReadyM.SDK.TestHarness;
 /// The entity array is pinned because a chunk callback hands out its address, and the ABI says that
 /// address stays good for as long as the mod side holds it.
 /// </remarks>
-internal sealed class FakeArchetype(int[] componentIds, FakeHeap[] heaps)
+internal sealed class FakeArchetype(int[] componentIds, FakeHeap[] heaps) : IDisposable
 {
+    /// <summary>Disposes its heaps; the fake relay disposes it.</summary>
+    public void Dispose()
+    {
+        foreach (var heap in heaps)
+            heap.Dispose();
+    }
+
     internal int[] ComponentIds { get; } = componentIds;
 
     internal RawEntity[] Entities { get; private set; } = GC.AllocateArray<RawEntity>(8, pinned: true);

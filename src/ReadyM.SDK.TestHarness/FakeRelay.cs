@@ -129,7 +129,13 @@ internal sealed class FakeRelay : IDisposable
         });
     }
 
-    public void Dispose() => _components.Dispose();
+    public void Dispose()
+    {
+        foreach (var archetype in _archetypes)
+            archetype.Dispose();
+
+        _components.Dispose();
+    }
 
     internal int QueryCalls { get; private set; }
 
