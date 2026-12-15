@@ -2,11 +2,12 @@
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
 
 namespace ReadyM.Api.Interop;
 
 // Thread affinity: its owner's thread.
-internal class PinnedDelegateStore : IDisposable
+internal class PinnedDelegateStore(ILogger logger) : IDisposable
 {
     // --- [OWNED] its owner's thread ----------------------------------------------------------------------------------
     // NO LOCK: only its owner touches these, on its owner's thread.
@@ -16,6 +17,9 @@ internal class PinnedDelegateStore : IDisposable
 
     // Set by Dispose, after which PinDelegate throws
     private bool _disposed;
+
+    // Reports a missed Dispose from the finalizer
+    private readonly ILogger _logger = logger;
 
     // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
@@ -70,6 +74,6 @@ internal class PinnedDelegateStore : IDisposable
     ~PinnedDelegateStore()
     {
         if (!_disposed)
-            Console.Error.WriteLine("Error: PinnedDelegateStore was not disposed.");
+            _logger.LogError("{Type} was not disposed", nameof(PinnedDelegateStore));
     }
 }

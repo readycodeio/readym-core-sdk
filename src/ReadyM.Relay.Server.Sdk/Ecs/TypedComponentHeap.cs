@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Interop;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs;
@@ -44,6 +45,9 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     // Set by Dispose
     private bool _disposed;
 
+    // Reports a missed Dispose from the finalizer
+    private readonly ILogger _logger;
+
     // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -60,12 +64,13 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     /// <summary>Read fresh every time: a resize swaps in a new array.</summary>
     public Array Components => _components;
 
-    public TypedComponentHeap(int initialCapacity)
+    public TypedComponentHeap(int initialCapacity, ILogger logger)
     {
+        _logger = logger;
         _components = new T[initialCapacity];
         _selfHandle = GCHandle.Alloc(this); // Normal - keeps instance rooted, not pinned
 
-        _delegateStore = new PinnedDelegateStore();
+        _delegateStore = new PinnedDelegateStore(logger);
 
         // Create delegates before pinning so each field captures exactly one closure instance.
         _dGetLength = GetLengthImpl;
@@ -157,7 +162,7 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     ~TypedComponentHeap()
     {
         if (!_disposed)
-            Console.Error.WriteLine($"Error: TypedComponentHeap<{typeof(T).Name}> was not disposed.");
+            _logger.LogError("TypedComponentHeap<{Component}> was not disposed", typeof(T).Name);
     }
 }
 

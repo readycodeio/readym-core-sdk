@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs;
 
@@ -76,7 +77,7 @@ internal sealed class ManagedHeap<T> : FakeHeap where T : struct
 {
     private const int InitialCapacity = 64;
 
-    private readonly TypedComponentHeap<T> _heap = new(InitialCapacity);
+    private readonly TypedComponentHeap<T> _heap = new(InitialCapacity, NullLogger.Instance);
     private readonly HeapResizeDelegate _resize;
     private readonly IntPtr _self;
     private int _capacity = InitialCapacity;

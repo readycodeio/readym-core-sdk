@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer;
@@ -37,7 +38,7 @@ public class RpcApi : IDisposable
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
     private readonly Dictionary<Delegate, ServerRpcHandlerDelegate> _pinnedDelegates = new();
-    private readonly PinnedDelegateStore _pinnedDelegateStore = new();
+    private readonly PinnedDelegateStore _pinnedDelegateStore;
     // A code once per time it was added, as the relay holds it
     private readonly Dictionary<Delegate, List<RelayMessageCode>> _toCode = new();
 
@@ -46,8 +47,9 @@ public class RpcApi : IDisposable
 
     // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
-    internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking)
+    internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
     {
+        _pinnedDelegateStore = new PinnedDelegateStore(logger);
         _netTime = netTime;
         _changeTracking = changeTracking;
         _addServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<AddServerRpcMessageHandlerDelegate>(pointers.AddServerRpcMessageHandler);

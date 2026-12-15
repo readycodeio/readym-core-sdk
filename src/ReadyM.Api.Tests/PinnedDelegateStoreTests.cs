@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.CompilerServices;
 using ReadyM.Api.Interop;
 
@@ -14,7 +15,7 @@ public class PinnedDelegateStoreTests
     [Fact]
     public void ADelegateEqualToOneAlreadyPinnedStaysAlive()
     {
-        using var store = new PinnedDelegateStore();
+        using var store = new PinnedDelegateStore(NullLogger.Instance);
         store.PinDelegate(new Callback(Target));
 
         var second = PinAnother(store);
@@ -28,7 +29,7 @@ public class PinnedDelegateStoreTests
     [Fact]
     public void Pinning_after_dispose_throws()
     {
-        var store = new PinnedDelegateStore();
+        var store = new PinnedDelegateStore(NullLogger.Instance);
         store.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => store.PinDelegate(new Callback(Target)));

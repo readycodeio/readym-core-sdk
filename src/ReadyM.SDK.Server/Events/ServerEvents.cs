@@ -33,7 +33,7 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
 
     private readonly UnsubscribeServerEventsDelegate _unsubscribe;
     private readonly ServerEventHandlerDelegate _dispatch;
-    private readonly PinnedDelegateStore _pinnedDelegates = new();
+    private readonly PinnedDelegateStore _pinnedDelegates;
     private readonly IEntityApi _entities;
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
@@ -54,6 +54,7 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
         _netTime = netTime;
         _changeTracking = changeTracking;
         _logger = logger;
+        _pinnedDelegates = new PinnedDelegateStore(logger);
         _unsubscribe = Marshal.GetDelegateForFunctionPointer<UnsubscribeServerEventsDelegate>(pointers.Unsubscribe);
 
         _dispatch = Dispatch;

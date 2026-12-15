@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer;
@@ -23,7 +24,8 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// serializers; disposed on the stopping thread after the loop thread is joined.
 /// </para>
 /// </summary>
-internal sealed class ModNetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations)
+internal sealed class ModNetworkedComponentRegistry(
+    IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger)
     : ComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, DeliveryMethod>(registrations),
         INetworkedComponentRegistry, IDisposable
 {
@@ -55,7 +57,7 @@ internal sealed class ModNetworkedComponentRegistry(IEnumerable<INetworkedCompon
     // two setters' only writer is bind step 5, which Transition(Phase.Scanned, Phase.Bound) makes single.
 
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
-    private readonly PinnedDelegateStore _delegateStore = new();
+    private readonly PinnedDelegateStore _delegateStore = new(logger);
 
     // FixMe(2026-10-18-twins-invariant): both set in Bind step 5 after this exists. They become declared dependencies.
     internal IChangeTrackingStore? ChangeTracking { get; set; }

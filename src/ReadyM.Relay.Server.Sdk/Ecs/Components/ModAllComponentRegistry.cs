@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer.Interop;
@@ -22,7 +23,8 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// thread after the loop thread is joined.
 /// </para>
 /// </summary>
-internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations)
+internal sealed class ModAllComponentRegistry(
+    IEnumerable<IAllComponentRegistration> registrations, ILogger<ModAllComponentRegistry> logger)
     : ComponentRegistryBase<IAllComponentRegistry, IComponent>(registrations), IAllComponentRegistry, IDisposable
 {
     /// <summary>
@@ -54,7 +56,10 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     // thread at a time touches these.
 
     // Keeps factory delegates alive - their IntPtrs live in AOT memory.
-    private readonly PinnedDelegateStore _delegateStore = new();
+    // Hands the heaps their logger and reports a missed Dispose from the finalizer
+    private readonly ILogger _logger = logger;
+
+    private readonly PinnedDelegateStore _delegateStore = new(logger);
 
     // All heaps ever allocated via any factory, for bulk disposal on shutdown
     private readonly List<IDisposable> _allHeaps = [];
@@ -158,7 +163,7 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
 
     private void AllocHeapImpl<T>(int capacity, IntPtr outPtr) where T : struct
     {
-        var heap = new TypedComponentHeap<T>(capacity);
+        var heap = new TypedComponentHeap<T>(capacity, _logger);
         _allHeaps.Add(heap);
 
         // outPtr is a caller-allocated AOTHeapPointers on the AOT stack.
@@ -204,6 +209,6 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     ~ModAllComponentRegistry()
     {
         if (!_disposed)
-            Console.Error.WriteLine("Error: ModAllComponentRegistry was not disposed.");
+            _logger.LogError("{Type} was not disposed", nameof(ModAllComponentRegistry));
     }
 }

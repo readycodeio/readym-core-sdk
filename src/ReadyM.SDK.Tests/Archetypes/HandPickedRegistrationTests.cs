@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Friflo.Engine.ECS;
 using LiteNetLib;
 using ReadyM.Api.DI;
@@ -38,10 +39,10 @@ public sealed class HandPickedRegistrationTests : IDisposable
     public void Dispose() => _services.Dispose();
 
     private static ModAllComponentRegistry AllTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<IAllComponentRegistration>());
+        => new(services.ResolveAll<IAllComponentRegistration>(), NullLogger<ModAllComponentRegistry>.Instance);
 
     private static ModNetworkedComponentRegistry NetworkedTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<INetworkedComponentRegistration>());
+        => new(services.ResolveAll<INetworkedComponentRegistration>(), NullLogger<ModNetworkedComponentRegistry>.Instance);
 
     [Fact]
     public void A_test_sees_exactly_the_components_it_registered()
