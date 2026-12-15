@@ -5,13 +5,8 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 
 namespace ReadyM.Api.Interop;
-
-// Thread affinity: its owner's thread.
 internal class PinnedDelegateStore(ILogger logger) : IDisposable
 {
-    // --- [OWNED] its owner's thread ----------------------------------------------------------------------------------
-    // NO LOCK: only its owner touches these, on its owner's thread.
-
     // By instance: two delegates to the same method are equal, yet each has its own function pointer to keep alive.
     private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new(ByInstance.Comparer);
 
@@ -20,8 +15,6 @@ internal class PinnedDelegateStore(ILogger logger) : IDisposable
 
     // Reports a missed Dispose from the finalizer
     private readonly ILogger _logger = logger;
-
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public IntPtr PinDelegate<TDelegate>(TDelegate del)
         where TDelegate : Delegate

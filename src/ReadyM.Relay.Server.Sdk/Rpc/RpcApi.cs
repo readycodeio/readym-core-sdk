@@ -17,19 +17,11 @@ namespace ReadyM.Relay.Server.Sdk.Rpc;
 
 /// <summary>
 /// Low-level API for handling RPC messages in the ReadyM Relay Server SDK.
-/// <para>
-/// Thread affinity: used from the mod API's thread, the init thread until the relay loop starts and then the world
-/// thread; its handlers run on the world thread; disposed on the stopping thread after the loop thread is joined.
-/// </para>
 /// </summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
 public class RpcApi : IDisposable
 {
-    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
-    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, so one
-    // thread at a time touches these.
-
     private readonly AddServerRpcMessageHandlerDelegate _addServerRpcMessageHandler;
     private readonly RemoveServerRpcMessageHandlerDelegate _removeServerRpcMessageHandler;
     private readonly SendToOneDelegate _sendToOne;
@@ -44,8 +36,6 @@ public class RpcApi : IDisposable
 
     // Set by Dispose; every member that reaches the relay or the pins throws from then on
     private bool _disposed;
-
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
     {
@@ -118,6 +108,12 @@ public class RpcApi : IDisposable
                 // RPC handler writes are authoritative: auto-mark so overrides reach the owner.
                 using var _ = ComponentWriteContext.EnterServerAuthoring(_netTime.GetCurrentTime(), _changeTracking);
 
+                // NOTE: ATTENTION!!! RPC server-side handlers have been moved to the ECS thread.
+                // The current implementation does the scheduling in a architecturally questionable place inside
+                // `ModHostInitializer` assignment to `ptrToAddServerRpcMessageHandler`. There's probably a better
+                // place to put this.
+                // Being on the wrong thread means that any [ThreadStatic] state such as `ComponentWriteContext.Current`
+                // would have to be carried into the ECS thread inside the scheduling capability
                 handler(header, dimension, reader);
             };
             _pinnedDelegates.Add(key, realHandler);

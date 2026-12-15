@@ -16,17 +16,9 @@ internal interface IComponentArray
 /// CoreCLR-side owner of a typed component array. Exposes all mutations through delegates so
 /// write barriers always fire correctly - even for non-blittable T. The AOT relay holds the
 /// resulting AOTHeapPointers and dispatches through them; it never writes directly into the array.
-/// <para>
-/// Thread affinity: built by its registry on the init thread or the world thread, called through its pointers on the
-/// world thread once the relay loop starts, disposed with its registry on the stopping thread.
-/// </para>
 /// </summary>
 internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where T : struct
 {
-    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
-    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, so one
-    // thread at a time touches these.
-
     private T[] _components;
 
     private GCHandle _selfHandle;
@@ -47,8 +39,6 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
 
     // Reports a missed Dispose from the finalizer
     private readonly ILogger _logger;
-
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     /// <summary>
     /// A tracked reference to an element, for walking the heap from inside this runtime. Unlike a

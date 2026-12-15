@@ -18,10 +18,6 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// The AOT side calls AllocHeap each time a new archetype needs a heap. All allocated heaps are tracked here and
 /// disposed in bulk on shutdown.
 /// </para>
-/// <para>
-/// Thread affinity: the init thread until the relay loop starts, then the world thread; disposed on the stopping
-/// thread after the loop thread is joined.
-/// </para>
 /// </summary>
 internal sealed class ModAllComponentRegistry(
     IEnumerable<IAllComponentRegistration> registrations, ILogger<ModAllComponentRegistry> logger)
@@ -51,14 +47,10 @@ internal sealed class ModAllComponentRegistry(
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
 
-    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
-    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, so one
-    // thread at a time touches these.
-
-    // Keeps factory delegates alive - their IntPtrs live in AOT memory.
     // Hands the heaps their logger and reports a missed Dispose from the finalizer
     private readonly ILogger _logger = logger;
 
+    // Keeps factory delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore = new(logger);
 
     // All heaps ever allocated via any factory, for bulk disposal on shutdown
@@ -72,8 +64,6 @@ internal sealed class ModAllComponentRegistry(
 
     // Set by Dispose
     private bool _disposed;
-
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public void RegisterComponent<T>() where T : struct, IComponent
         => RegisterComponentImpl(default(T));

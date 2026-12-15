@@ -18,17 +18,8 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
-/// <summary>
-/// The v1 server entity api a mod reaches the relay's entities through.
-/// <para>
-/// Thread affinity: used from the mod API's thread, the init thread until the relay loop starts and then the world
-/// thread.
-/// </para>
-/// </summary>
 internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 {
-    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
-    // NO LOCK: the relay loop's thread starts after initialization ends, so one thread at a time touches these.
     private readonly QueryDelegate _query;
     private readonly GetComponentSlotDelegate _getComponentSlot;
     private readonly SetComponentDelegate _setComponent;
@@ -60,7 +51,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 
     private readonly DimensionApi _dimensions;
     private QueryScope _scope = new();
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     /// <summary>Whether the caller is on the thread the host runs the world on.</summary>
     internal bool IsOnWorldThread => _isOnWorldThread() != 0;

@@ -19,10 +19,6 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// The managed mod side's twin of NetworkedComponentRegistry: every networked component the mods declared, with each
 /// one's delivery method. Bound in step 1, it carries each component, with its delivery method and its five networked
 /// pointers, to the AOT side's ModNetworkedComponentRegistration, and owns the serializers those pointers call.
-/// <para>
-/// Thread affinity: the init thread until the relay loop starts, then the world thread, which calls the five
-/// serializers; disposed on the stopping thread after the loop thread is joined.
-/// </para>
 /// </summary>
 internal sealed class ModNetworkedComponentRegistry(
     IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger)
@@ -52,18 +48,12 @@ internal sealed class ModNetworkedComponentRegistry(
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
 
-    // --- [OWNED] the init thread until the relay loop starts, then the world thread ----------------------------------
-    // NO LOCK: the relay loop's thread starts after initialization ends and is joined before Dispose runs, and the
-    // two setters' only writer is bind step 5, which Transition(Phase.Scanned, Phase.Bound) makes single.
-
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore = new(logger);
 
     // FixMe(2026-10-18-twins-invariant): both set in Bind step 5 after this exists. They become declared dependencies.
     internal IChangeTrackingStore? ChangeTracking { get; set; }
     internal IInternedStringIndex? InternedStringIndex { get; set; }
-
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     public INetworkedComponentRegistry RegisterComponent<T>(DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
         where T : struct, INetworkedComponent

@@ -14,9 +14,6 @@ namespace ReadyM.Api.Multiplayer.ECS.Registry;
 /// <summary>
 /// What is networked about each component. Ids are the base's, in full name order, so the client and the server get the
 /// same ids from the same set of networked components whatever order their registrations ran in.
-/// <para>
-/// Thread affinity: single-threaded (<c>2026-09-16-public-single-thread</c>), as <see cref="IdComponentRegistryBase{TRegistry,TComponent,TContext}"/>.
-/// </para>
 /// </summary>
 internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations, ILogger logger)
     : IdComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, NetworkedComponentContext>(registrations, MaxComponents),
@@ -25,11 +22,8 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
     // Each id goes on the wire as one byte
     private const int MaxComponents = byte.MaxValue;
 
-    // --- [OWNED] set by its initializer, read-only after ------------------------------------------------------------
-    // NO LOCK: set before the base constructor runs and never written again.
     // An initializer, so it is set before the base constructor hands out the ids
     private readonly ILogger _logger = logger;
-    // --- END [OWNED] -------------------------------------------------------------------------------------------------
 
     // A typed component logs at debug, a mod one at information
     protected override void OnIdAssigned(int id, RegisteredComponent component)

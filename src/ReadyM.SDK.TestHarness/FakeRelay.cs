@@ -680,15 +680,8 @@ internal sealed class FakeRelay : IDisposable
         }
     }
 
-    // --- [SYNC] the query scratch buffer -----------------------------------------------------------------------------
-    /// PROTECTS:  _scratch, the identities a query hands its callback.
-    /// PRODUCER:  Scratch, on the thread that runs a query against a fake relay.
-    /// CONSUMER:  the same query, on the same thread.
-    /// ATOMICITY: per thread ([ThreadStatic]): test classes run in parallel, each with its own fake relay.
-    /// ORDER:     no lock is taken.
     [ThreadStatic]
     private static RawEntity[]? _scratch;
-    // --- END [SYNC] the query scratch buffer -------------------------------------------------------------------------
 
     private static RawEntity[] Scratch(int count)
     {
