@@ -99,7 +99,7 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     public void BindIds(NativeBinding binding)
         => _tryGetComponentId = Marshal.GetDelegateForFunctionPointer<GetComponentIdByNameDelegate>(binding.TryGetComponentId);
 
-    /// <summary>AllComponentRegistry's id for the name, the mod component first; throws before BindIds.</summary>
+    /// <summary>AllComponentRegistry's id for the name; throws before BindIds.</summary>
     public bool TryGetComponentId(string typeFullName, out int id)
     {
         var tryGetComponentId = _tryGetComponentId ?? throw new InvalidOperationException(

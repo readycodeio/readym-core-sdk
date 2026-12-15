@@ -74,10 +74,10 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
         => pointer == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<TDelegate>(pointer);
 
     public NetworkedComponentId GetNetworkedComponentId(Type type)
-        => new(GetId(type));
+        => new(GetId(type.FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId<T>()
-        => new(GetId(typeof(T)));
+        => new(GetId(typeof(T).FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId(string typeFullName)
         => new(GetId(typeFullName));

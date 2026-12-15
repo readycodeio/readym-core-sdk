@@ -30,6 +30,9 @@ internal sealed class FakeRelay : IDisposable
     private readonly List<FakeArchetype> _archetypes = [];
     private readonly List<EntitySlot> _entities = [default];
 
+    // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup and freed by Dispose.
+    private readonly ModAllComponentRegistry _components = new([], NullLogger.Instance);
+
     // Rooted, so the GC cannot collect a delegate whose function pointer is already handed out.
     private readonly QueryDelegate _query;
     private readonly SetComponentDelegate _setComponent;
@@ -46,9 +49,6 @@ internal sealed class FakeRelay : IDisposable
     private readonly MakeResidentOfCellDelegate _makeResidentOfCell;
     private readonly HashSet<int> _residents = [];
     private readonly GetComponentIdByNameDelegate _getComponentIdByName;
-
-    // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup; Dispose frees it
-    private readonly ModAllComponentRegistry _components = new([], NullLogger.Instance);
     private readonly RegisterArchetypeDelegate _registerArchetype;
     private readonly ResolveArchetypeDelegate _resolveArchetype;
     private readonly AddArchetypeTagDelegate _addArchetypeTag;

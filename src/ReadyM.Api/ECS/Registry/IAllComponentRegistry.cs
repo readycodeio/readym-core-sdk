@@ -19,8 +19,8 @@ internal interface IAllComponentRegistry : IComponentRegistryBase<IAllComponentR
     /// <summary>Collects a mod-defined component. It has no managed type, so its full type name identifies it.</summary>
     void RegisterModComponent(ModComponentInfo info, string typeFullName);
 
-    // The ids AllComponentRegistry hands out at its seal. Each throws until ids exist; TryGet's false means only "no such
-    // component". By type, the typed component; by full name, the mod component first, then the typed one.
+    // The ids AllComponentRegistry hands out at its seal, one per full name; by type means by the type's full name. Each
+    // throws until ids exist; TryGet's false means only "no such component".
     int GetComponentId<T>() where T : struct;
     int GetComponentId(Type type);
     int GetComponentId(string typeFullName);
