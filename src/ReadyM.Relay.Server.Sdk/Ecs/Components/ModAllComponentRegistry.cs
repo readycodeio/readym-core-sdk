@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
@@ -12,7 +13,8 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// <summary>
 /// The managed mod side's twin of AllComponentRegistry: every component the mods declared, on
 /// <see cref="ComponentRegistryBase{TRegistry,TComponent}"/> like it. Bound in step 1, it carries each component it holds
-/// to the AOT side's ModAllComponentRegistration and owns the heaps their storage pointers allocate.
+/// to the AOT side's ModAllComponentRegistration and owns the heaps their storage pointers allocate; bound in step 2b, its
+/// id lookups carry to AllComponentRegistry's.
 /// <para>
 /// The AOT side calls AllocHeap each time a new archetype needs a heap. All allocated heaps are tracked here and
 /// disposed in bulk on shutdown.
@@ -21,11 +23,15 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistration> registrations, ILogger logger)
     : ComponentRegistryBase<IAllComponentRegistry, IComponent>(registrations), IAllComponentRegistry, IDisposable
 {
-    /// <summary>What it calls on the AOT side: ModAllComponentRegistration's methods.</summary>
+    /// <summary>
+    /// What it calls on the AOT side: step 1 fills ModAllComponentRegistration's two, step 2b AllComponentRegistry's
+    /// lookup, which answers -1 for no such component.
+    /// </summary>
     public struct NativeBinding
     {
-        public required IntPtr RegisterModComponent;   // RegisterModComponentDelegate
-        public required IntPtr Complete;               // CompleteModComponentRegistrationDelegate
+        public IntPtr RegisterModComponent;   // RegisterModComponentDelegate
+        public IntPtr Complete;               // CompleteModComponentRegistrationDelegate
+        public IntPtr TryGetComponentId;      // GetComponentIdByNameDelegate
     }
 
     /// <summary>Builds each component's storage pointers and carries them to ModAllComponentRegistration.</summary>
@@ -57,6 +63,13 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     // AllocHeap adds from the AOT side's world thread while Dispose clears from the shutdown or finalizer thread.
     private readonly Lock _heapsLock = new();
 
+    // Null until BindIds; set once on the init thread before any mod API call reads it
+    private GetComponentIdByNameDelegate? _tryGetComponentId;
+
+    // Each answer per type, since ids never change after AllComponentRegistry's seal; concurrent, as mod API calls
+    // come from the world thread and from others
+    private readonly ConcurrentDictionary<Type, int> _ids = new();
+
     public void RegisterComponent<T>() where T : struct, IComponent
         => RegisterComponentImpl(default(T));
 
@@ -81,6 +94,45 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
 
         Marshal.GetDelegateForFunctionPointer<CompleteModComponentRegistrationDelegate>(binding.Complete)();
     }
+
+    /// <summary>From here each id lookup carries to AllComponentRegistry's.</summary>
+    public void BindIds(NativeBinding binding)
+        => _tryGetComponentId = Marshal.GetDelegateForFunctionPointer<GetComponentIdByNameDelegate>(binding.TryGetComponentId);
+
+    /// <summary>AllComponentRegistry's id for the name, the mod component first; throws before BindIds.</summary>
+    public bool TryGetComponentId(string typeFullName, out int id)
+    {
+        var tryGetComponentId = _tryGetComponentId ?? throw new InvalidOperationException(
+            $"ModAllComponentRegistry's id lookups are not bound yet, so {typeFullName} has no id here.");
+
+        id = tryGetComponentId(new NativeString256(typeFullName, false));
+        return id >= 0;
+    }
+
+    /// <summary>By the type's full name, each answer kept.</summary>
+    public bool TryGetComponentId(Type type, out int id)
+    {
+        if (_ids.TryGetValue(type, out id))
+            return true;
+
+        if (!TryGetComponentId(type.FullName!, out id))
+            return false;
+
+        _ids.TryAdd(type, id);
+        return true;
+    }
+
+    public int GetComponentId<T>() where T : struct
+        => GetComponentId(typeof(T));
+
+    public int GetComponentId(Type type)
+        => TryGetComponentId(type, out var id) ? id : throw NotRegistered(type.FullName!);
+
+    public int GetComponentId(string typeFullName)
+        => TryGetComponentId(typeFullName, out var id) ? id : throw NotRegistered(typeFullName);
+
+    private static KeyNotFoundException NotRegistered(string typeFullName)
+        => new($"AllComponentRegistry has no component named '{typeFullName}'.");
 
     /// <summary>
     /// The storage pointers of T. The embedded AllocHeap delegate allocates a fresh TypedComponentHeap&lt;T&gt;

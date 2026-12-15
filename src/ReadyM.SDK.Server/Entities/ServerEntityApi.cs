@@ -46,7 +46,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // sealed, and cached here. The shapes' archetypes become registrations Store receives before it seals, and a holder
     // built from the sealed Store gives their ids.
     private readonly ConcurrentDictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
-    private readonly ModComponentIds _registry;
+    private readonly ModAllComponentRegistry _registry;
     private readonly ConcurrentDictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
 
@@ -60,7 +60,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public ServerEntityApi(
         EcsApiPointers pointers,
         ArchetypePointers archetypes,
-        ModComponentIds registry,
+        ModAllComponentRegistry registry,
         DimensionApi dimensions)
     {
         _registry = registry;
@@ -319,7 +319,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 
         foreach (var component in components.Types)
         {
-            if (ChangeComponents.Of(component) is { } change && _registry.TryResolve(change, out var changeId) && !ids.Contains(changeId))
+            if (ChangeComponents.Of(component) is { } change && _registry.TryGetComponentId(change, out var changeId) && !ids.Contains(changeId))
                 ids.Add(changeId);
         }
 
@@ -455,7 +455,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         where TComponent : struct, INetworkedComponent
         => throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
 
-    public int ComponentIdOf(Type type) => _registry.Resolve(type);
+    public int ComponentIdOf(Type type) => _registry.GetComponentId(type);
 
     public unsafe ComponentRef Locate(RawEntity rawEntity, int componentId)
     {
@@ -475,7 +475,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public unsafe void ReplaceIndexed<TComponent, TKey>(RawEntity rawEntity, TComponent component)
         where TComponent : struct, IIndexedComponent<TKey> where TKey : notnull
     {
-        var id = _registry.Resolve<TComponent>();
+        var id = _registry.GetComponentId<TComponent>();
 
         ComponentSlot slot;
         _getComponentSlot(rawEntity, MatchRevision, id, &slot);
@@ -510,7 +510,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public unsafe bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity)
         where TComponent : struct, IIndexedComponent<TKey> where TKey : notnull
     {
-        var id = _registry.Resolve<TComponent>();
+        var id = _registry.GetComponentId<TComponent>();
 
         if (_indexes.TryFind<TComponent, TKey>(key, out entity))
         {
@@ -667,7 +667,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         var ids = new int[set.Types.Length];
 
         for (var i = 0; i < ids.Length; i++)
-            ids[i] = self._registry.Resolve(set.Types[i]);
+            ids[i] = self._registry.GetComponentId(set.Types[i]);
 
         return ids;
     }, this);

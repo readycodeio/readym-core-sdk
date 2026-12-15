@@ -157,7 +157,6 @@ internal sealed class FakeRelay
         SetParent = Marshal.GetFunctionPointerForDelegate(_setParent),
         GetParent = Marshal.GetFunctionPointerForDelegate(_getParent),
         GetChildren = Marshal.GetFunctionPointerForDelegate(_getChildren),
-        GetComponentIdByName = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
         TryGetAreaScopeEntity = Marshal.GetFunctionPointerForDelegate(_tryGetAreaScope),
         CreateAreaScopeEntity = Marshal.GetFunctionPointerForDelegate(_createAreaScope),
         TryGetCellScopeEntity = Marshal.GetFunctionPointerForDelegate(_tryGetCellScope),
@@ -483,9 +482,20 @@ internal sealed class FakeRelay
     internal bool IsManaged<T>(RawEntity entity) where T : struct
         => _entities[entity.Id].Archetype.HeapOf(IdOf(typeof(T))) is ManagedHeap<T>;
 
-    /// <summary>The v1 server api bound to this relay, wired the way the managed mod side wires it.</summary>
+    /// <summary>
+    /// The v1 server api bound to this relay, wired the way the managed mod side wires it: over an "all" twin with no
+    /// registrations whose id lookups are bound to this relay's.
+    /// </summary>
     internal ServerEntityApi CreateEntityApi()
-        => new(Pointers, Archetypes, new ModComponentIds(Pointers.GetComponentIdByName), new DimensionApi(Dimensions));
+    {
+        var components = new ModAllComponentRegistry([], NullLogger.Instance);
+        components.BindIds(new ModAllComponentRegistry.NativeBinding
+        {
+            TryGetComponentId = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
+        });
+
+        return new(Pointers, Archetypes, components, new DimensionApi(Dimensions));
+    }
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));
