@@ -7,6 +7,7 @@ namespace ReadyM.Api.Saves;
 public interface ISaveReader
 {
     void BeginObject();
+    bool TryBeginObject();
     void EndObject();
 
     void BeginArray();
