@@ -42,7 +42,7 @@ public class IdComponentRegistryTests
         public Type? GetComponentType(int componentId) => throw new NotSupportedException();
     }
 
-    // A bound past one byte, so the tests show ids are not byte-wide
+    // A bound past one byte, so the tests show ids past 255
     private const int Bound = 300;
 
     // The same base, registering components by name, so a test can fill it to its bound
