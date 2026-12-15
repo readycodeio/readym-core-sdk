@@ -25,9 +25,8 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
     // Each id goes on the wire as one byte
     private const int MaxComponents = byte.MaxValue;
 
-    // --- [OWNED] the init thread until the seal, then read-only ------------------------------------------------------
-    // NO LOCK: written only before the seal, and a registration after it throws, so the thread that reads it after
-    // initialization sees a fixed table.
+    // --- [OWNED] set by its initializer, read-only after ------------------------------------------------------------
+    // NO LOCK: set before the base constructor runs and never written again.
     // An initializer, so it is set before the base constructor hands out the ids
     private readonly ILogger _logger = logger;
     // --- END [OWNED] -------------------------------------------------------------------------------------------------

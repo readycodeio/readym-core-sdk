@@ -658,8 +658,16 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         return buffer;
     }
 
+    // --- [SYNC] the buffer CollectChunk fills ------------------------------------------------------------------------
+    /// PROTECTS:  _collectingChunks, the buffer the static callback below appends to.
+    /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
+    /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
+    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    ///            each with its own fake relay) never see each other's buffer.
+    /// ORDER:     no lock is taken.
     [ThreadStatic]
     private static ChunkBuffer? _collectingChunks;
+    // --- END [SYNC] the buffer CollectChunk fills --------------------------------------------------------------------
 
     private static readonly unsafe ChunkCallback CollectChunk = static (entities, comps, n, count) =>
     {
@@ -696,8 +704,16 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // check. The relay reports an identity whose id now holds another entity as gone.
     private const byte MatchRevision = 1;
 
+    // --- [SYNC] the buffer Collect fills ------------------------------------------------------------------------
+    /// PROTECTS:  _collecting, the buffer the static callback below appends to.
+    /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
+    /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
+    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    ///            each with its own fake relay) never see each other's buffer.
+    /// ORDER:     no lock is taken.
     [ThreadStatic]
     private static EntityBuffer? _collecting;
+    // --- END [SYNC] the buffer Collect fills -------------------------------------------------------------------------
 
     private static readonly unsafe ChunkCallback Collect =
         static (entities, _, _, count) => new ReadOnlySpan<RawEntity>((void*)entities, count).CopyTo(_collecting!.Reserve(count));

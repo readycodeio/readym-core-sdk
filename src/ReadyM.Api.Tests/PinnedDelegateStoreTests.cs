@@ -27,12 +27,13 @@ public class PinnedDelegateStoreTests
     }
 
     [Fact]
-    public void Pinning_after_dispose_throws()
+    public void Pinning_or_unpinning_after_dispose_throws()
     {
         var store = new PinnedDelegateStore(NullLogger.Instance);
         store.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => store.PinDelegate(new Callback(Target)));
+        Assert.Throws<ObjectDisposedException>(() => store.UnpinDelegate(new Callback(Target)));
     }
 
     // Outside the test method, so no local of the test keeps the delegate alive.
