@@ -132,14 +132,23 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     // Lifetime
     // -------------------------------------------------------------------------
 
+    // Set by Dispose; the finalizer thread reads it only once nothing else references this
+    private bool _disposed;
+
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+        _disposed = true;
         _delegateStore.Dispose();
         if (_selfHandle.IsAllocated) _selfHandle.Free();
     }
 
-    ~TypedComponentHeap() => Dispose();
+    // Reports an owner that never disposed this; it frees nothing, since that is Dispose's job.
+    ~TypedComponentHeap()
+    {
+        if (!_disposed)
+            Console.Error.WriteLine($"Error: TypedComponentHeap<{typeof(T).Name}> was not disposed.");
+    }
 }
 
 // NOTE - per-heap disposal:

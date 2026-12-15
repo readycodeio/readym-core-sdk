@@ -10,6 +10,9 @@ internal class PinnedDelegateStore : IDisposable
     // By instance: two delegates to the same method are equal, yet each has its own function pointer to keep alive.
     private readonly Dictionary<Delegate, GCHandle> _pinnedDelegates = new(ByInstance.Comparer);
 
+    // Set by Dispose; the finalizer thread reads it only once nothing else references this
+    private bool _disposed;
+
     public IntPtr PinDelegate<TDelegate>(TDelegate del)
         where TDelegate : Delegate
     {
@@ -35,6 +38,7 @@ internal class PinnedDelegateStore : IDisposable
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+        _disposed = true;
 
         foreach (var handle in _pinnedDelegates)
         {
@@ -53,9 +57,10 @@ internal class PinnedDelegateStore : IDisposable
         public int GetHashCode(Delegate obj) => RuntimeHelpers.GetHashCode(obj);
     }
 
+    // Reports an owner that never disposed this; it frees nothing, since that is Dispose's job.
     ~PinnedDelegateStore()
     {
-        Console.WriteLine("Warning: PinnedDelegateStore was not disposed properly. This may lead to memory leaks.");
-        Dispose();
+        if (!_disposed)
+            Console.Error.WriteLine("Error: PinnedDelegateStore was not disposed.");
     }
 }

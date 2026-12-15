@@ -184,9 +184,13 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
     // Lifetime
     // -------------------------------------------------------------------------
 
+    // Set by Dispose; the finalizer thread reads it only once nothing else references this
+    private bool _disposed;
+
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+        _disposed = true;
 
         // Dispose delegates first - stops any in-flight AllocHeap calls from
         // writing into heaps we are about to tear down.
@@ -200,5 +204,10 @@ internal sealed class ModAllComponentRegistry(IEnumerable<IAllComponentRegistrat
         }
     }
 
-    ~ModAllComponentRegistry() => Dispose();
+    // Reports an owner that never disposed this; it frees nothing, since that is Dispose's job.
+    ~ModAllComponentRegistry()
+    {
+        if (!_disposed)
+            Console.Error.WriteLine("Error: ModAllComponentRegistry was not disposed.");
+    }
 }
