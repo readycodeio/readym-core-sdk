@@ -5,12 +5,18 @@ using ReadyM.Api.Idents;
 namespace ReadyM.SDK.Archetypes;
 
 /// <summary>What an [Extends] mixin adds to its target; Store folds it in at its seal, whatever order the two registered in.</summary>
-internal sealed class ExtendsArchetypeRegistration(ArchetypeName target, IReadOnlyList<Type> components) : IArchetypeRegistration
+/// <remarks>One type per target and mixin, since the container keeps one instance registration per implementation type.</remarks>
+internal sealed class ExtendsArchetypeRegistration<TTarget, TShape> : IArchetypeRegistration
+    where TShape : struct, IArchetypeQueryable
 {
     public void Register(IArchetypeRegistry registry)
-        => registry.ModifyArchetype(target, added =>
+    {
+        var components = ArchetypeRegistrationHelper.OwnGenerated<TShape>();
+
+        registry.ModifyArchetype(ArchetypeName.Of<TTarget>(), added =>
         {
             foreach (var component in components)
                 added.Add(component);
         });
+    }
 }

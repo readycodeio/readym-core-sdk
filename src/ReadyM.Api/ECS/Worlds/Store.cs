@@ -174,7 +174,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     {
         _wrapped = wrapped;
         _logger = logger;
-        _pinnedDelegates = new PinnedDelegateStore(logger);
         _bindings = bindings;
         _consCallback = new CreateEntityBatchCallback();
         _nativeInitCallback = new NativeInitCallback();
@@ -191,6 +190,9 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
         }
 
         Seal();
+
+        // After the seal, so a constructor that throws leaves nothing to dispose
+        _pinnedDelegates = new PinnedDelegateStore(logger);
 
         wrapped.OnEntityDelete += ev =>
         {
