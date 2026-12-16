@@ -195,6 +195,9 @@ public class ServiceTests : ClientSdkTest
 
         public void RegisterMapping<TRole, TService>() where TService : TRole => throw Refused();
 
+        public void RegisterSingleton<TService>(Func<IDependencyResolver, TService> factory, bool replace = false)
+            => throw Refused();
+
         private static InvalidOperationException Refused()
             => new("Container does not allow further registrations.");
     }
