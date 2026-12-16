@@ -1,5 +1,4 @@
-﻿using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
@@ -45,9 +44,9 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // FixMe(2026-10-18-twins-archetypes): each set's archetype id is resolved or registered on the host on first use, after Store
     // sealed, and cached here. The shapes' archetypes become registrations Store receives before it seals, and a holder
     // built from the sealed Store gives their ids.
-    private readonly ConcurrentDictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
-    private readonly ModComponentIds _registry;
-    private readonly ConcurrentDictionary<ComponentSet, int[]> _componentIds = new();
+    private readonly Dictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
+    private readonly ModAllComponentRegistry _registry;
+    private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
 
     private readonly DimensionApi _dimensions;
@@ -60,7 +59,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public ServerEntityApi(
         EcsApiPointers pointers,
         ArchetypePointers archetypes,
-        ModComponentIds registry,
+        ModAllComponentRegistry registry,
         DimensionApi dimensions)
     {
         _registry = registry;
@@ -156,7 +155,14 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     // FixMe(2026-10-18-twins-archetypes): resolves, registers and tags a set's archetype on first use, after Store sealed. It reads
     // the id from a holder built from the sealed Store instead.
     private ArchetypeId ArchetypeOf(ComponentSet components)
-        => _archetypeIds.GetOrAdd(components, static (set, self) => self.Tagged(set, self.Bound(set) ?? self.Local(set)), this);
+    {
+        if (_archetypeIds.TryGetValue(components, out var id))
+            return id;
+
+        id = Tagged(components, Bound(components) ?? Local(components));
+        _archetypeIds.Add(components, id);
+        return id;
+    }
 
     /// <summary>
     /// Registers an archetype under its full name for every replicated shape the game does not bind. A client
@@ -319,7 +325,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 
         foreach (var component in components.Types)
         {
-            if (ChangeComponents.Of(component) is { } change && _registry.TryResolve(change, out var changeId) && !ids.Contains(changeId))
+            if (ChangeComponents.Of(component) is { } change && _registry.TryGetComponentId(change, out var changeId) && !ids.Contains(changeId))
                 ids.Add(changeId);
         }
 
@@ -455,7 +461,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         where TComponent : struct, INetworkedComponent
         => throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
 
-    public int ComponentIdOf(Type type) => _registry.Resolve(type);
+    public int ComponentIdOf(Type type) => _registry.GetComponentId(type);
 
     public unsafe ComponentRef Locate(RawEntity rawEntity, int componentId)
     {
@@ -475,7 +481,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public unsafe void ReplaceIndexed<TComponent, TKey>(RawEntity rawEntity, TComponent component)
         where TComponent : struct, IIndexedComponent<TKey> where TKey : notnull
     {
-        var id = _registry.Resolve<TComponent>();
+        var id = _registry.GetComponentId<TComponent>();
 
         ComponentSlot slot;
         _getComponentSlot(rawEntity, MatchRevision, id, &slot);
@@ -510,7 +516,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     public unsafe bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity)
         where TComponent : struct, IIndexedComponent<TKey> where TKey : notnull
     {
-        var id = _registry.Resolve<TComponent>();
+        var id = _registry.GetComponentId<TComponent>();
 
         if (_indexes.TryFind<TComponent, TKey>(key, out entity))
         {
@@ -642,8 +648,16 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         return buffer;
     }
 
+    // --- [SYNC] the buffer CollectChunk fills ------------------------------------------------------------------------
+    /// PROTECTS:  _collectingChunks, the buffer the static callback below appends to.
+    /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
+    /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
+    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    ///            each with its own fake relay) never see each other's buffer.
+    /// ORDER:     no lock is taken.
     [ThreadStatic]
     private static ChunkBuffer? _collectingChunks;
+    // --- END [SYNC] the buffer CollectChunk fills --------------------------------------------------------------------
 
     private static readonly unsafe ChunkCallback CollectChunk = static (entities, comps, n, count) =>
     {
@@ -658,26 +672,38 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     };
 
 
-    private int[] ResolveIds(ComponentSet components) => _componentIds.GetOrAdd(components, static (set, self) =>
+    private int[] ResolveIds(ComponentSet components)
     {
-        if (set.Types.Length == 0)
+        if (_componentIds.TryGetValue(components, out var ids))
+            return ids;
+
+        if (components.Types.Length == 0)
             throw new NotSupportedException(
                 "An archetype with no components cannot be queried on the server: its identity there is its component set.");
 
-        var ids = new int[set.Types.Length];
+        ids = new int[components.Types.Length];
 
         for (var i = 0; i < ids.Length; i++)
-            ids[i] = self._registry.Resolve(set.Types[i]);
+            ids[i] = _registry.GetComponentId(components.Types[i]);
 
+        _componentIds.Add(components, ids);
         return ids;
-    }, this);
+    }
 
     // A v1 handle always carries the revision it was created with, so every call opts into the
     // check. The relay reports an identity whose id now holds another entity as gone.
     private const byte MatchRevision = 1;
 
+    // --- [SYNC] the buffer Collect fills ------------------------------------------------------------------------
+    /// PROTECTS:  _collecting, the buffer the static callback below appends to.
+    /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
+    /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
+    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    ///            each with its own fake relay) never see each other's buffer.
+    /// ORDER:     no lock is taken.
     [ThreadStatic]
     private static EntityBuffer? _collecting;
+    // --- END [SYNC] the buffer Collect fills -------------------------------------------------------------------------
 
     private static readonly unsafe ChunkCallback Collect =
         static (entities, _, _, count) => new ReadOnlySpan<RawEntity>((void*)entities, count).CopyTo(_collecting!.Reserve(count));

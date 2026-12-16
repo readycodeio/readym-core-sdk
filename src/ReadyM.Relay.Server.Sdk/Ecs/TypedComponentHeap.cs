@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Interop;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs;
@@ -33,6 +34,12 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     private readonly HeapSetDefaultDelegate _dSetDefault;
     private readonly HeapClearRangeDelegate _dSetRangeDefault;
 
+    // Set by Dispose
+    private bool _disposed;
+
+    // Reports a missed Dispose from the finalizer
+    private readonly ILogger _logger;
+
     /// <summary>
     /// A tracked reference to an element, for walking the heap from inside this runtime. Unlike a
     /// raw address this survives a collection that relocates the array, because the GC rewrites the
@@ -47,12 +54,13 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     /// <summary>Read fresh every time: a resize swaps in a new array.</summary>
     public Array Components => _components;
 
-    public TypedComponentHeap(int initialCapacity)
+    public TypedComponentHeap(int initialCapacity, ILogger logger)
     {
+        _logger = logger;
         _components = new T[initialCapacity];
         _selfHandle = GCHandle.Alloc(this); // Normal - keeps instance rooted, not pinned
 
-        _delegateStore = new PinnedDelegateStore();
+        _delegateStore = new PinnedDelegateStore(logger);
 
         // Create delegates before pinning so each field captures exactly one closure instance.
         _dGetLength = GetLengthImpl;
@@ -135,11 +143,17 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+        _disposed = true;
         _delegateStore.Dispose();
         if (_selfHandle.IsAllocated) _selfHandle.Free();
     }
 
-    ~TypedComponentHeap() => Dispose();
+    // Reports an owner that never disposed this; it frees nothing, since that is Dispose's job.
+    ~TypedComponentHeap()
+    {
+        if (!_disposed)
+            _logger.LogError("TypedComponentHeap<{Component}> was not disposed", typeof(T).Name);
+    }
 }
 
 // NOTE - per-heap disposal:
@@ -151,7 +165,7 @@ internal sealed class TypedComponentHeap<T> : IDisposable, IComponentArray where
 //   {
 //       var heap = (IDisposable)GCHandle.FromIntPtr(selfHandle).Target!;
 //       heap.Dispose();
-//       lock (_heapsLock) _allHeaps.Remove((IDisposable)heap); // optional bookkeeping
+//       _allHeaps.Remove((IDisposable)heap); // optional bookkeeping
 //   }
 //
 // Call it from ExternallyManagedHeap's finalizer on the AOT side, mirroring the original

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using LiteNetLib;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
@@ -27,11 +28,16 @@ public sealed class GeneratedRegistrationTests : IDisposable
         Assert.True(GeneratedShapes.Register(_services, typeof(Station).Assembly));
 
         // Built from the registrations, so registering one component twice would throw here
-        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>());
-        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>());
+        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>(), NullLogger<ModAllComponentRegistry>.Instance);
+        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>(), NullLogger<ModNetworkedComponentRegistry>.Instance);
     }
 
-    public void Dispose() => _services.Dispose();
+    public void Dispose()
+    {
+        _all.Dispose();
+        _networked.Dispose();
+        _services.Dispose();
+    }
 
     [Fact]
     public void Every_component_a_shape_brings_is_on_the_all_twin()

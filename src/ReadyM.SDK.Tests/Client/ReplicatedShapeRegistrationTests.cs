@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Runtime.Loader;
 using LiteNetLib;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
@@ -15,7 +16,7 @@ public class ReplicatedShapeRegistrationTests
     [Fact]
     public void Each_replicated_shape_component_is_registered_once_with_its_delivery()
     {
-        var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()]);
+        using var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()], NullLogger<ModNetworkedComponentRegistry>.Instance);
 
         Assert.Single(networked.ComponentTypes, typeof(TelemetryComponent));
         Assert.Single(networked.ComponentTypes, typeof(MotionComponent));
@@ -26,7 +27,7 @@ public class ReplicatedShapeRegistrationTests
     [Fact]
     public void A_local_shape_component_is_not_registered()
     {
-        var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()]);
+        using var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()], NullLogger<ModNetworkedComponentRegistry>.Instance);
 
         Assert.DoesNotContain(typeof(ClimateComponent), networked.ComponentTypes);
         Assert.DoesNotContain(typeof(StationComponent), networked.ComponentTypes);
@@ -76,7 +77,7 @@ public class ReplicatedShapeRegistrationReloadTests
             Assert.DoesNotContain(copy, ReplicatedShapeRegistration.OwnAssemblies());
 
             // Walking the copy too would register TelemetryComponent's full name twice, which throws
-            var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()]);
+            using var networked = new ModNetworkedComponentRegistry([new ReplicatedShapeRegistration()], NullLogger<ModNetworkedComponentRegistry>.Instance);
             Assert.Single(networked.ComponentTypes, component => component.FullName == typeof(TelemetryComponent).FullName);
         }
         finally

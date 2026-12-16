@@ -55,6 +55,9 @@ public abstract class ServerWorld
         }
     }
 
+    [GlobalCleanup]
+    public void Cleanup() => Relay.Dispose();
+
     /// <summary>Runs a query and walks its chunks directly, which is the floor for any of this.</summary>
     internal unsafe void WalkChunks(int[] componentIds, ChunkCallback body)
     {

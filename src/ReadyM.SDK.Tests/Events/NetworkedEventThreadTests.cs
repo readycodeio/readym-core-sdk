@@ -9,6 +9,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
@@ -33,6 +34,11 @@ public class NetworkedEventThreadTests : IDisposable
 
     private readonly TestContainer _server = new();
 
+    // Answers the entity api's lookups for the thread that built it
+    private readonly FakeRelay _host = new();
+
+    private readonly RpcApi _rpc = new FakeRpcRelay().CreateRpcApi();
+
     private readonly List<string> _ran = [];
 
     public NetworkedEventThreadTests()
@@ -41,9 +47,7 @@ public class NetworkedEventThreadTests : IDisposable
         _world.SetThread(Thread.CurrentThread);
 
         // A server mod asks the host through its entity api, which the fake relay answers for the thread that built it
-        var world = new FakeRelay();
-        var api = world.CreateEntityApi();
-        var rpc = new FakeRpcRelay().CreateRpcApi();
+        var api = _host.CreateEntityApi();
         var scopes = new ServerNetworkedEventScopes(api);
 
         _server.Init();
@@ -51,14 +55,19 @@ public class NetworkedEventThreadTests : IDisposable
         _server.RegisterSingleton(new ServerNetworkedEventCoordinator<Ping>(
             new PingContract(),
             [new Handlers(_ran)],
-            rpc,
+            _rpc,
             new NetworkedEventEntityReader(new RpcEntities(api, NullLogger.Instance)),
             new ServerNetworkedEventPolicy(scopes),
             scopes,
-            new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers())));
+            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers())));
     }
 
-    public void Dispose() => _server.Dispose();
+    public void Dispose()
+    {
+        _server.Dispose();
+        _rpc.Dispose();
+        _host.Dispose();
+    }
 
     private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _world);
 

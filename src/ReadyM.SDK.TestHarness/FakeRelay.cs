@@ -23,12 +23,15 @@ namespace ReadyM.SDK.TestHarness;
 /// marshalling the managed mod side really pays is inside the path under test. The call counters are the
 /// point of the harness: they let a test assert how often the boundary was crossed.
 /// </remarks>
-internal sealed class FakeRelay
+internal sealed class FakeRelay : IDisposable
 {
     private readonly Dictionary<string, int> _idsByName = [];
     private readonly List<Func<FakeHeap>> _heapFactories = [];
     private readonly List<FakeArchetype> _archetypes = [];
     private readonly List<EntitySlot> _entities = [default];
+
+    // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup and freed by Dispose.
+    private readonly ModAllComponentRegistry _components = new([], NullLogger<ModAllComponentRegistry>.Instance);
 
     // Rooted, so the GC cannot collect a delegate whose function pointer is already handed out.
     private readonly QueryDelegate _query;
@@ -119,6 +122,19 @@ internal sealed class FakeRelay
 
         var world = Thread.CurrentThread;
         _isOnWorldThread = () => Thread.CurrentThread == world ? (byte)1 : (byte)0;
+
+        _components.BindIds(new ModAllComponentRegistry.NativeBinding
+        {
+            TryGetComponentId = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
+        });
+    }
+
+    public void Dispose()
+    {
+        foreach (var archetype in _archetypes)
+            archetype.Dispose();
+
+        _components.Dispose();
     }
 
     internal int QueryCalls { get; private set; }
@@ -157,7 +173,6 @@ internal sealed class FakeRelay
         SetParent = Marshal.GetFunctionPointerForDelegate(_setParent),
         GetParent = Marshal.GetFunctionPointerForDelegate(_getParent),
         GetChildren = Marshal.GetFunctionPointerForDelegate(_getChildren),
-        GetComponentIdByName = Marshal.GetFunctionPointerForDelegate(_getComponentIdByName),
         TryGetAreaScopeEntity = Marshal.GetFunctionPointerForDelegate(_tryGetAreaScope),
         CreateAreaScopeEntity = Marshal.GetFunctionPointerForDelegate(_createAreaScope),
         TryGetCellScopeEntity = Marshal.GetFunctionPointerForDelegate(_tryGetCellScope),
@@ -483,9 +498,12 @@ internal sealed class FakeRelay
     internal bool IsManaged<T>(RawEntity entity) where T : struct
         => _entities[entity.Id].Archetype.HeapOf(IdOf(typeof(T))) is ManagedHeap<T>;
 
-    /// <summary>The v1 server api bound to this relay, wired the way the managed mod side wires it.</summary>
+    /// <summary>
+    /// The v1 server api bound to this relay, wired the way the managed mod side wires it: over an "all" twin with no
+    /// registrations whose id lookups are bound to this relay's.
+    /// </summary>
     internal ServerEntityApi CreateEntityApi()
-        => new(Pointers, Archetypes, new ModComponentIds(Pointers.GetComponentIdByName), new DimensionApi(Dimensions));
+        => new(Pointers, Archetypes, _components, new DimensionApi(Dimensions));
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));

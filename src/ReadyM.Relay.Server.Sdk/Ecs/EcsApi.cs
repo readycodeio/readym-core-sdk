@@ -10,11 +10,11 @@ namespace ReadyM.Relay.Server.Sdk.Ecs;
 internal sealed class EcsApi
 {
     private readonly GetComponentSlotDelegate _getComponentSlot;
-    private readonly ModComponentIds _componentIds;
+    private readonly ModAllComponentRegistry _components;
 
-    internal EcsApi(EcsApiPointers pointers, ModComponentIds componentIds)
+    internal EcsApi(EcsApiPointers pointers, ModAllComponentRegistry components)
     {
-        _componentIds = componentIds;
+        _components = components;
         _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(pointers.GetComponentSlot);
     }
 
@@ -25,7 +25,7 @@ internal sealed class EcsApi
     private unsafe ComponentSlot Locate<T>(int entityId) where T : struct
     {
         ComponentSlot slot;
-        _getComponentSlot(RawEntities.FromId(entityId), 0, _componentIds.Resolve<T>(), &slot);
+        _getComponentSlot(RawEntities.FromId(entityId), 0, _components.GetComponentId<T>(), &slot);
         return slot;
     }
 

@@ -16,16 +16,20 @@ namespace ReadyM.Api.Multiplayer.ECS.Registry;
 /// same ids from the same set of networked components whatever order their registrations ran in.
 /// </summary>
 internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponentRegistration> registrations, ILogger logger)
-    : IdComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, NetworkedComponentContext>(registrations), INetworkedComponentRegistry
+    : IdComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, NetworkedComponentContext>(registrations, MaxComponents),
+        INetworkedComponentRegistry
 {
+    // Each id goes on the wire as one byte
+    private const int MaxComponents = byte.MaxValue;
+
     // An initializer, so it is set before the base constructor hands out the ids
     private readonly ILogger _logger = logger;
 
     // A typed component logs at debug, a mod one at information
-    protected override void OnIdAssigned(byte id, RegisteredComponent component)
+    protected override void OnIdAssigned(int id, RegisteredComponent component)
         => _logger.Log(component.Type is null ? LogLevel.Information : LogLevel.Debug,
             "Registered networked component {Id}: {ComponentFullName} delivery {DeliveryMethod}",
-            new NetworkedComponentId(id), component.TypeFullName, component.Context.DeliveryMethod);
+            new NetworkedComponentId((byte)id), component.TypeFullName, component.Context.DeliveryMethod);
 
     public INetworkedComponentRegistry RegisterComponent(Type componentType, DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
     {
@@ -74,13 +78,13 @@ internal sealed class NetworkedComponentRegistry(IEnumerable<INetworkedComponent
         => pointer == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<TDelegate>(pointer);
 
     public NetworkedComponentId GetNetworkedComponentId(Type type)
-        => new(GetId(type.FullName!));
+        => new((byte)GetId(type.FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId<T>()
-        => new(GetId(typeof(T).FullName!));
+        => new((byte)GetId(typeof(T).FullName!));
 
     public NetworkedComponentId GetNetworkedComponentId(string typeFullName)
-        => new(GetId(typeFullName));
+        => new((byte)GetId(typeFullName));
 
     public Type GetComponentType(NetworkedComponentId componentId)
         => RegisteredComponents[componentId.RawValue].Type!;

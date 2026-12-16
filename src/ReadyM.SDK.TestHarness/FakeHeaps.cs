@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs;
 
@@ -9,9 +10,14 @@ namespace ReadyM.SDK.TestHarness;
 /// <summary>
 /// One component's storage inside the fake relay, in whichever of the two kinds the ABI allows.
 /// </summary>
-internal abstract class FakeHeap
+internal abstract class FakeHeap : IDisposable
 {
     internal int Stride { get; init; }
+
+    /// <summary>Frees whatever the heap owns; its archetype disposes it.</summary>
+    public virtual void Dispose()
+    {
+    }
 
     internal abstract int Add();
 
@@ -76,11 +82,14 @@ internal sealed class ManagedHeap<T> : FakeHeap where T : struct
 {
     private const int InitialCapacity = 64;
 
-    private readonly TypedComponentHeap<T> _heap = new(InitialCapacity);
+    private readonly TypedComponentHeap<T> _heap = new(InitialCapacity, NullLogger.Instance);
     private readonly HeapResizeDelegate _resize;
     private readonly IntPtr _self;
     private int _capacity = InitialCapacity;
     private int _count;
+
+    /// <summary>Disposes the mod-side heap it owns.</summary>
+    public override void Dispose() => _heap.Dispose();
 
     internal ManagedHeap()
     {

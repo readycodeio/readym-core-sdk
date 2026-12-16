@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer;
@@ -19,7 +20,7 @@ namespace ReadyM.Relay.Server.Sdk.Rpc;
 /// </summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public class RpcApi
+public class RpcApi : IDisposable
 {
     private readonly AddServerRpcMessageHandlerDelegate _addServerRpcMessageHandler;
     private readonly RemoveServerRpcMessageHandlerDelegate _removeServerRpcMessageHandler;
@@ -29,12 +30,16 @@ public class RpcApi
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
     private readonly Dictionary<Delegate, ServerRpcHandlerDelegate> _pinnedDelegates = new();
-    private readonly PinnedDelegateStore _pinnedDelegateStore = new();
+    private readonly PinnedDelegateStore _pinnedDelegateStore;
     // A code once per time it was added, as the relay holds it
     private readonly Dictionary<Delegate, List<RelayMessageCode>> _toCode = new();
 
-    internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking)
+    // Set by Dispose; every member that reaches the relay or the pins throws from then on
+    private bool _disposed;
+
+    internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
     {
+        _pinnedDelegateStore = new PinnedDelegateStore(logger);
         _netTime = netTime;
         _changeTracking = changeTracking;
         _addServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<AddServerRpcMessageHandlerDelegate>(pointers.AddServerRpcMessageHandler);
@@ -43,9 +48,30 @@ public class RpcApi
         _nameMessageCode = Marshal.GetDelegateForFunctionPointer<NameMessageCodeDelegate>(pointers.NameMessageCode);
     }
 
+    /// <summary>
+    /// Unpins the handlers still added. Its owner disposes it on the stopping thread after the relay loop has stopped and
+    /// the mods' handlers removed theirs.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _pinnedDelegateStore.Dispose();
+        _pinnedDelegates.Clear();
+        _toCode.Clear();
+    }
+
     /// <summary>Tells the relay what a code is called, for its metrics.</summary>
     internal void NameMessageCode(RelayMessageCode code, string name)
-        => _nameMessageCode(code, new NativeString256(name, false));
+    {
+        ThrowIfDisposed();
+        _nameMessageCode(code, new NativeString256(name, false));
+    }
+
+    private void ThrowIfDisposed()
+        => ObjectDisposedException.ThrowIf(_disposed, this);
 
     /// <exclude/>
     public void AddServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
@@ -70,6 +96,8 @@ public class RpcApi
     private unsafe void Add(
         RelayMessageCode eventCode, Delegate key, Action<ServerEventHeader, DimensionId, NetDataReader> handler)
     {
+        ThrowIfDisposed();
+
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler))
         {
             realHandler = (header, dimension, data, size) =>
@@ -100,6 +128,8 @@ public class RpcApi
 
     private void Remove(RelayMessageCode eventCode, Delegate key)
     {
+        ThrowIfDisposed();
+
         // The handler stays pinned while another code still has it
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler)
             || !_toCode.TryGetValue(key, out var codes)
@@ -127,6 +157,8 @@ public class RpcApi
     /// <param name="deliveryMethod"></param>
     public unsafe void SendToOne(PlayerId player, NetDataWriter data, DeliveryMethod deliveryMethod)
     {
+        ThrowIfDisposed();
+
         fixed (byte* ptr = data.Data)
         {
             _sendToOne(player, ptr, data.Length, deliveryMethod);

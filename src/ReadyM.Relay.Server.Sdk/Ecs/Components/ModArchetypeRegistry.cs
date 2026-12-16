@@ -28,10 +28,10 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
 
     private readonly IEnumerable<IArchetypeRegistration> _registrations;
 
-    public ModArchetypeRegistry(ArchetypePointers pointers, IEnumerable<IArchetypeRegistration> registrations, ModComponentIds componentIds, EcsApi ecs, ILogger logger)
+    public ModArchetypeRegistry(ArchetypePointers pointers, IEnumerable<IArchetypeRegistration> registrations, ModAllComponentRegistry components, EcsApi ecs, ILogger logger)
     {
         _logger = logger;
-        _componentIdCallback = new CollectComponentIdsCallback(componentIds, _logger);
+        _componentIdCallback = new CollectComponentIdsCallback(components, _logger);
         _componentInitCallback = new ComponentInitCallback(ecs);
         _registrations = registrations;
 
@@ -54,14 +54,14 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
         public Action<int>? PostCreateInit;
     }
 
-    private sealed class CollectComponentIdsCallback(ModComponentIds componentIds, ILogger logger) : IArchetypeBuilderCallback
+    private sealed class CollectComponentIdsCallback(ModAllComponentRegistry components, ILogger logger) : IArchetypeBuilderCallback
     {
         public List<int>? ComponentIds;
 
         public void AcceptComponentType<T>(ArchetypeBuilder builder)
             where T : struct, IComponent
         {
-            var componentId = componentIds.Resolve<T>();
+            var componentId = components.GetComponentId<T>();
             if (!ComponentIds!.Contains(componentId))
                 ComponentIds.Add(componentId);
         }
