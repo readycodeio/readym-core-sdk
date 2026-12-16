@@ -54,8 +54,8 @@ public abstract class ServerSdkTest : IDisposable
         Relay.RegisterShapes(typeof(Npc).Assembly);
         Api = Relay.CreateEntityApi();
 
-        // What ServerSdk.Use does: the post-create callback wraps an entity in this api for its create handlers, which
-        // resolve the services they are declared in out of this container
+        // What ServerSdk.Use does for create handlers: the post-create callback wraps an entity in this api, and the
+        // handlers resolve the services they are declared in out of this container
         ExtensionNativeInit.Use(Api);
         var container = new TestContainer();
         container.Init();
