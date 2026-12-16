@@ -21,13 +21,16 @@ public class FactoryRegistrationTests
         Assert.Equal(1, _runs);
     }
 
+    /// <summary>The part is a singleton DI builds too, inside the factory's run.</summary>
     [Fact]
     public void The_factory_gets_a_working_resolver()
     {
-        _container.RegisterSingleton(new Part("wheel"));
-        _container.RegisterSingleton(resolver => new Product(resolver.Resolve<Part>()));
+        _container.RegisterSingleton<Wheel>();
+        _container.RegisterSingleton(resolver => new Product(resolver.Resolve<Wheel>()));
 
-        Assert.Equal("wheel", _container.Resolve<Product>().Part.Name);
+        var product = _container.Resolve<Product>();
+
+        Assert.Same(_container.Resolve<Wheel>(), product.Part);
     }
 
     [Fact]
@@ -42,12 +45,12 @@ public class FactoryRegistrationTests
     private Product Built()
     {
         _runs++;
-        return new Product(new Part("built"));
+        return new Product(new Wheel());
     }
 
-    private sealed record Part(string Name);
+    public sealed class Wheel;
 
-    private sealed record Product(Part Part);
+    private sealed record Product(Wheel Part);
 
     private sealed class TestContainer : DependencyContainerBase;
 }
