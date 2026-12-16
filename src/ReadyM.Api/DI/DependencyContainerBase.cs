@@ -46,6 +46,10 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
     public void RegisterMapping<TRole, TService>() where TService : TRole
         => Container.RegisterMapping<TRole, TService>();
 
+    // DryIoc runs the factory when it builds the singleton, handing it this container's resolving half
+    public void RegisterSingleton<TService>(Func<IDependencyResolver, TService> factory, bool replace = false)
+        => Container.RegisterDelegate<TService>(_ => factory(this), Reuse.Singleton, ifAlreadyRegistered: RegistrationMode(replace));
+
     // null defers to the container rules, which append rather than replace
     private static IfAlreadyRegistered? RegistrationMode(bool replace)
         => replace ? IfAlreadyRegistered.Replace : null;

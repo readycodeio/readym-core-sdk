@@ -74,16 +74,10 @@ public class RegistrationAggregatorTests(ITestOutputHelper output)
     public void It_names_what_a_shape_handles_for_itself()
         => Assert.Contains("global::Mod.Stamped.OnCreatedRegistration.Register();", Generated(Source));
 
-    /// <summary>
-    /// The entry point most of all: it is what builds the mod, so leaving it out starts nothing.
-    /// </summary>
-    /// <remarks>
-    /// Its module initializer only fires once something in the assembly is touched, and the entry
-    /// point is the first thing that would touch it, so nothing else would ever run it.
-    /// </remarks>
+    /// <summary>Its loader finds and creates the entry point, so RegisterAll has nothing of it to run.</summary>
     [Fact]
-    public void It_names_the_mods_entry_point()
-        => Assert.Contains("global::Mod.Entry.Registration.Register();", Generated(Source));
+    public void An_entry_adds_nothing_to_RegisterAll()
+        => Assert.DoesNotContain("global::Mod.Entry", Generated(Source));
 
     /// <summary>
     /// A config is read before anything in the assembly is touched, so its own initializer is too late.
@@ -108,27 +102,6 @@ public class RegistrationAggregatorTests(ITestOutputHelper output)
 
             [ModConfig]
             public abstract partial class Unbuildable { }
-            """));
-
-    /// <summary>Nothing is written for an entry point the analyzer refuses, so naming it would not compile.</summary>
-    [Fact]
-    public void It_leaves_out_an_entry_point_that_was_refused()
-        => Assert.DoesNotContain("Unsealed", Generated("""
-            using ReadyM.SDK.Attributes;
-
-            namespace Mod;
-
-            [Archetype(Networked = false)]
-            public readonly partial struct Subject
-            {
-                public partial int Mark { get; set; }
-            }
-
-            [ModEntry]
-            public partial class Unsealed
-            {
-                private void Start() { }
-            }
             """));
 
     /// <summary>Nothing is written for a service the analyzer refuses, so naming it would not compile.</summary>

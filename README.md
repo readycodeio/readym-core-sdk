@@ -229,14 +229,13 @@ A delete queued inside a query is held until the loop ends, and the handlers run
 
 ### ModEntry
 
-A `sealed partial class` annotated with `[ModEntry]` is the entry point of a mod.
+A `sealed partial class` annotated with `[ModEntry]` is the entry point of a mod. Its loader creates it right after
+this mod's assemblies load and before the next mod's, so its constructor takes nothing.
 
-It may accept constructor parameters filled from DI. 
-
-An optional `void Init()` method is called when the mod is loaded, 
-after DI registers types from the current assembly, so we can inject config classes or services. It
-is the registration phase: the container is still open and the game is not up yet, so anything that
-touches the game belongs in a `[Service]`.
+An optional `private void Register(IDependencyRegistrar services)` runs in the scan, after every mod's declarations and
+before anything is resolved: it registers the mod's services. An optional `private void Init(IDependencyResolver services)`
+runs after every registration and before any service starts (hosted services, `OnScopeStart`, the first tick): it
+resolves what the mod uses and late-binds it, and every service is resolvable there.
 
 A `public string ModDirectory { get; }` property is available, which points to the mod's root directory on disk.
 

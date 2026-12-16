@@ -1,11 +1,9 @@
 ﻿namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// Indicates the entry point of a mod.
-/// The annotated class may declare a <c>private void Init()</c> method, which will be called when the mod is loaded.
+/// The entry point of a mod: its loader creates it with a constructor taking nothing right after this mod's assemblies load
+/// and before the next mod's do. An optional <c>private void Register(IDependencyRegistrar)</c> adds its services in the scan;
+/// an optional <c>private void Init(IDependencyResolver)</c> runs after every registration and before any service starts.
 /// </summary>
-/// <remarks>
-/// You can inject dependencies into the constructor of the annotated class, which will be resolved from the dependency container.
-/// </remarks>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class ModEntryAttribute : Attribute;

@@ -13,6 +13,8 @@ internal static class ModEntryShape
 {
     public const string InitName = "Init";
 
+    public const string RegisterName = "Register";
+
     public static readonly DiagnosticDescriptor NotPartial = new(
         "READYM027",
         "Mod entry point is not partial",
@@ -34,7 +36,25 @@ internal static class ModEntryShape
         "READYM045",
         "Mod entry point method cannot be run",
         "'{0}.{1}' cannot be called by the loader: it has to be a private instance method returning "
-        + "void and taking nothing. An entry point asks for everything else in its constructor.",
+        + "void and taking one IDependencyResolver, to resolve what the mod uses.",
+        "ReadyM",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotARegister = new(
+        "READYM055",
+        "Mod entry point Register cannot be run",
+        "'{0}.Register' cannot be called by the scan: it has to be a private instance method returning "
+        + "void and taking one IDependencyRegistrar. It declares what the mod adds to the container.",
+        "ReadyM",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor NotCreatable = new(
+        "READYM056",
+        "Mod entry point takes constructor parameters",
+        "'{0}' is created by its mod loader before the container exists, so its constructor takes nothing. "
+        + "Resolve what it uses in Init.",
         "ReadyM",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -48,7 +68,7 @@ internal static class ModEntryShape
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    public static readonly DiagnosticDescriptor[] All = [NotPartial, NotSealed, NotAHook, NotAlone];
+    public static readonly DiagnosticDescriptor[] All = [NotPartial, NotSealed, NotAHook, NotARegister, NotCreatable, NotAlone];
 
     public static Entry Read(INamedTypeSymbol entry)
     {
@@ -61,7 +81,10 @@ internal static class ModEntryShape
         if (!entry.IsSealed)
             problems.Add(Diagnostic.Create(NotSealed, at, entry.Name));
 
-        return new Entry(ReadInit(entry, at, problems), [.. problems]);
+        if (!entry.InstanceConstructors.Any(constructor => constructor.Parameters.Length == 0))
+            problems.Add(Diagnostic.Create(NotCreatable, at, entry.Name));
+
+        return new Entry(ReadInit(entry, at, problems), ReadRegister(entry, at, problems), [.. problems]);
     }
 
     public static bool IsModEntry(ISymbol symbol)
@@ -76,8 +99,8 @@ internal static class ModEntryShape
         if (named.Count == 0)
             return null;
 
-        // Every one of them takes nothing, so C# already refuses a second callable overload.
-        if (named.FirstOrDefault(Callable) is { } callable)
+        // C# refuses a second overload taking the same parameter, so at most one is callable.
+        if (named.FirstOrDefault(method => Takes(method, ArchetypeNames.DependencyResolver)) is { } callable)
             return callable;
 
         problems.Add(Diagnostic.Create(
@@ -86,15 +109,34 @@ internal static class ModEntryShape
         return null;
     }
 
-    private static bool Callable(IMethodSymbol method)
+    /// <summary>The register the scan calls, or null when the entry point declared none it can call.</summary>
+    private static IMethodSymbol? ReadRegister(INamedTypeSymbol entry, Location at, List<Diagnostic> problems)
+    {
+        var named = entry.GetMembers(RegisterName).OfType<IMethodSymbol>().ToList();
+
+        if (named.Count == 0)
+            return null;
+
+        if (named.FirstOrDefault(method => Takes(method, ArchetypeNames.DependencyRegistrar)) is { } registers)
+            return registers;
+
+        problems.Add(Diagnostic.Create(
+            NotARegister, named[0].Locations.FirstOrDefault() ?? at, entry.Name));
+
+        return null;
+    }
+
+    // A private instance method returning void and taking exactly one parameter of the given type
+    private static bool Takes(IMethodSymbol method, string parameterType)
         => method is
         {
             IsStatic: false,
             DeclaredAccessibility: Accessibility.Private,
-            Parameters.Length: 0,
+            Parameters.Length: 1,
             TypeParameters.Length: 0,
             ReturnsVoid: true
-        };
+        }
+        && method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == parameterType;
 
     private static bool IsPartial(INamedTypeSymbol symbol)
         => symbol.DeclaringSyntaxReferences
@@ -102,12 +144,14 @@ internal static class ModEntryShape
             .OfType<ClassDeclarationSyntax>()
             .Any(declaration => declaration.Modifiers.Any(modifier => modifier.ValueText == "partial"));
 
-    internal readonly struct Entry(IMethodSymbol? init, Diagnostic[] problems)
+    internal readonly struct Entry(IMethodSymbol? init, IMethodSymbol? register, Diagnostic[] problems)
     {
         public IMethodSymbol? Init { get; } = init;
 
+        public IMethodSymbol? Register { get; } = register;
+
         public Diagnostic[] Problems { get; } = problems;
 
-        public static Entry Refused(Diagnostic problem) => new(null, [problem]);
+        public static Entry Refused(Diagnostic problem) => new(null, null, [problem]);
     }
 }

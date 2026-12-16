@@ -1,85 +1,37 @@
-﻿using System.Collections.Concurrent;
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Reflection;
-using ReadyM.Api.DI;
+using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Mods;
 
-/// <summary>Holds the entry class each mod assembly declares, until there is a container to build it from.</summary>
+/// <summary>Creates the [ModEntry] class an assembly declares; stateless.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class ModEntryRegistry
 {
-    private static readonly ConcurrentDictionary<Assembly, Declaration> Declared = new();
-
-    /// <summary>Called by generated code for the one [ModEntry] class an assembly declares.</summary>
-    public static void Declare<TEntry>() where TEntry : class, IModEntry
-        => Declared[typeof(TEntry).Assembly] = new Declaration<TEntry>();
-
-    /// <summary>
-    /// Whether this assembly is a mod written against the SDK rather than against a base class (old SDK v0).
-    /// </summary>
-    public static bool Declares(Assembly assembly) 
-        => Declared.ContainsKey(assembly);
-
-    /// <summary>Builds the entry class out of the container and runs what it declared, if anything.</summary>
-    public static IModEntry? Init(Assembly assembly, IDependencyContainer container, string modDirectory)
+    /// <summary>Creates the assembly's entry with its constructor, which takes nothing, and tells it its folder.</summary>
+    /// <returns>Null when the assembly declares none.</returns>
+    public static IModEntry? Create(Assembly assembly, string modDirectory)
     {
-        if (!Declared.TryGetValue(assembly, out var declaration))
+        var type = TypesOf(assembly).SingleOrDefault(type => type.IsDefined(typeof(ModEntryAttribute), inherit: false));
+
+        if (type is null)
             return null;
 
-        // Ahead of the entry point, so a config this mod declares reaches its constructor.
-        ModConfigRegistry.RegisterAll(assembly, container, modDirectory);
-
-        var entry = declaration.Build(container);
-
+        var entry = (IModEntry)Activator.CreateInstance(type, nonPublic: true)!;
         entry.SetModDirectory(modDirectory);
-        entry.Init();
-
         return entry;
     }
 
-    /// <summary>
-    /// Initializes the entry point of every assembly given, in the order given, and says how many ran.
-    /// </summary>
-    public static int InitAll(
-        IEnumerable<(Assembly Assembly, string Directory)> loaded,
-        IDependencyContainer container,
-        Action<Assembly>? onInitialized = null,
-        Action<Assembly, Exception>? onFailed = null)
+    /// <summary>The assembly's types, those that load when some do not.</summary>
+    private static IEnumerable<Type> TypesOf(Assembly assembly)
     {
-        var initialized = 0;
-
-        foreach (var (assembly, directory) in loaded)
+        try
         {
-            try
-            {
-                if (Init(assembly, container, directory) is null)
-                    continue;
-
-                initialized++;
-                onInitialized?.Invoke(assembly);
-            }
-            catch (Exception ex)
-            {
-                onFailed?.Invoke(assembly, ex);
-            }
+            return assembly.GetTypes();
         }
-
-        return initialized;
-    }
-
-    private abstract class Declaration
-    {
-        public abstract IModEntry Build(IDependencyContainer container);
-    }
-
-    private sealed class Declaration<TEntry> : Declaration where TEntry : class, IModEntry
-    {
-        public override IModEntry Build(IDependencyContainer container)
+        catch (ReflectionTypeLoadException ex)
         {
-            container.RegisterSingleton<TEntry>();
-
-            return container.Resolve<TEntry>();
+            return ex.Types.Where(type => type is not null)!;
         }
     }
 }

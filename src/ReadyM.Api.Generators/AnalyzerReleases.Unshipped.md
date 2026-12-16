@@ -10,6 +10,8 @@ READYM048 | ReadyM | Error | [Tag] is put on a mixin rather than an archetype.
 READYM049 | ReadyM | Error | [Extends] is put on an archetype rather than a mixin.
 READYM050 | ReadyM | Error | Delivery is stated on a shape that sends nothing of its own.
 READYM054 | ReadyM | Warning | A server writes a property its archetype's [WriteAdvice] advises against writing directly.
+READYM055 | ReadyM | Error | A mod entry point's Register cannot be called by the scan.
+READYM056 | ReadyM | Error | A mod entry point's constructor takes parameters.
 
 ### Removed Rules
 

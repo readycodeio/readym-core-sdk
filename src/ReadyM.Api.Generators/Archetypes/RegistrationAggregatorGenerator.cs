@@ -31,7 +31,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
         public readonly List<string> Archetypes = [];
 
         // FixMe(2026-10-19-twins-scan-sdk): the kinds ShapeRegistrations.RegisterAll still lists, which fill the SDK's
-        // statics: native init, handlers, mod entries, configs, services and RPC handlers. Each gets a list and a helper
+        // statics: native init, handlers, configs, services and RPC handlers. Each gets a list and a helper
         // of its own.
         public readonly List<string> RegisterAllFixMe = [];
     }
@@ -53,11 +53,6 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax,
             ReadService);
 
-        var entries = context.SyntaxProvider.ForAttributeWithMetadataName(
-            ArchetypeNames.ModEntryAttribute,
-            static (node, _) => node is ClassDeclarationSyntax,
-            ReadModEntry);
-
         var configs = context.SyntaxProvider.ForAttributeWithMetadataName(
             ArchetypeNames.ModConfigAttribute,
             static (node, _) => node is ClassDeclarationSyntax or RecordDeclarationSyntax,
@@ -75,7 +70,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
         // Each joined into one flat list as it comes, so the output reads two lists and no nested pairs
         var shapes = Join(archetypes.Collect(), mixins);
-        var others = Join(Join(Join(Flatten(services), entries), configs), handlers);
+        var others = Join(Join(Flatten(services), configs), handlers);
 
         context.RegisterSourceOutput(shapes.Combine(others).Combine(Flatten(serviceRegistrations)), static (spc, found) =>
         {
@@ -193,21 +188,6 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             return [];
 
         if (Mods.ModConfigShape.Read(symbol).Problems.Any(problem => problem.Severity == DiagnosticSeverity.Error))
-            return [];
-
-        var ns = ArchetypeNames.NamespaceOf(symbol);
-        var prefix = ns.Length == 0 ? "global::" : $"global::{ns}.";
-
-        return [$"{prefix}{symbol.Name}.Registration"];
-    }
-
-    /// <summary>The registration a mod's entry point produces, unless the analyzer refuses the class.</summary>
-    private static ImmutableArray<string> ReadModEntry(GeneratorAttributeSyntaxContext context, CancellationToken ct)
-    {
-        if (context.TargetSymbol is not INamedTypeSymbol { ContainingType: null } symbol)
-            return [];
-
-        if (Mods.ModEntryShape.Read(symbol).Problems.Any(problem => problem.Severity == DiagnosticSeverity.Error))
             return [];
 
         var ns = ArchetypeNames.NamespaceOf(symbol);
