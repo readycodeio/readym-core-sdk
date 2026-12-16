@@ -11,7 +11,7 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("OblivionMpCSharpMod")]
 [assembly: InternalsVisibleTo("WukongMp.Api")]
 
-// The relay's test clients register archetypes the way a game does, through ClientArchetypes.
+// The relay's test clients register archetypes the way a game does, through ShapeArchetypeRegistrationFixMe.
 [assembly: InternalsVisibleTo("ReadyM.Relay.Tests")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Accounting.Tests")]
 
