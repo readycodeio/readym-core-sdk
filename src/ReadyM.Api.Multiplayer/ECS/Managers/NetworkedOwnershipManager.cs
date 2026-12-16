@@ -1,13 +1,12 @@
 ﻿using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
-using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Values;
 
 namespace ReadyM.Api.Multiplayer.ECS.Managers;
 
-internal class NetworkedOwnershipManager(Store store, ILogger logger)
+internal class NetworkedOwnershipManager(EntityStore store, ILogger logger)
 {
     private readonly ComponentIndex<MetadataComponent, NetworkId> _ix = store.ComponentIndex<MetadataComponent, NetworkId>();
     

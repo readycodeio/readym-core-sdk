@@ -20,9 +20,4 @@ public static class ArchetypeRegistrationHelper
     public static void Extend<TTarget, TShape>(IDependencyContainer services)
         where TShape : struct, IArchetypeQueryable
         => services.RegisterSingleton<IArchetypeRegistration>(new ExtendsArchetypeRegistration<TTarget, TShape>());
-
-    /// <summary>The shape's components its own assembly declares, which are the ones the SDK generated for it.</summary>
-    internal static IReadOnlyList<Type> OwnGenerated<TShape>()
-        where TShape : struct, IArchetypeQueryable
-        => [.. default(TShape).Components.Types.Where(component => component.Assembly == typeof(TShape).Assembly)];
 }

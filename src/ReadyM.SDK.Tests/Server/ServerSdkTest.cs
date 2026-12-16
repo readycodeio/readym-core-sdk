@@ -1,8 +1,12 @@
 ﻿using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using ReadyM.Api.DI;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Entities;
+using ReadyM.SDK.Services;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Server.Fixtures;
 using IComponent = Friflo.Engine.ECS.IComponent;
@@ -49,6 +53,17 @@ public abstract class ServerSdkTest : IDisposable
 
         Relay.RegisterShapes(typeof(Npc).Assembly);
         Api = Relay.CreateEntityApi();
+
+        // What ServerSdk.Use does: the post-create callback wraps an entity in this api for its create handlers, which
+        // resolve the services they are declared in out of this container
+        ExtensionNativeInit.Use(Api);
+        var container = new TestContainer();
+        container.Init();
+        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        CreateHandlerRegistry.Use(container);
+        ServiceRegistry.RegisterAll(container);
+        Container = container;
         Entities = new ServerEntities(Api);
     }
 
@@ -73,7 +88,16 @@ public abstract class ServerSdkTest : IDisposable
 
     internal FakeRelay Relay { get; }
 
-    public void Dispose() => Relay.Dispose();
+    /// <summary>The services create handlers resolve out of.</summary>
+    protected IDependencyContainer Container { get; }
+
+    public void Dispose()
+    {
+        ((TestContainer)Container).Dispose();
+        Relay.Dispose();
+    }
+
+    private sealed class TestContainer : DependencyContainerBase;
 
     internal ServerEntityApi Api { get; }
 

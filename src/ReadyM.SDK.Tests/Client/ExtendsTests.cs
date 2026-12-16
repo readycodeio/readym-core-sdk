@@ -241,15 +241,15 @@ public class ExtendsTests : ClientSdkTest
     }
 
     /// <summary>
-    /// Only a component the SDK generated is the SDK's to add to the archetype a mixin extends; one borrowed from
-    /// elsewhere already belongs to whoever declared it.
+    /// Extending an archetype adds every component of the mixin, a generated one and one borrowed from another assembly
+    /// alike, so creating one carries both.
     /// </summary>
     [Fact]
-    public void Only_generated_components_extend_an_archetype()
+    public void Every_component_of_a_mixin_extends_an_archetype()
     {
         var area = EntityHandle.Of(Entities.Create<CoreArea>());
 
         Assert.True(area.HasComponent<WeatherComponent>());
-        Assert.False(area.HasComponent<global::ReadyM.Api.Multiplayer.ECS.Components.EmptyScopeDeletionComponent>());
+        Assert.True(area.HasComponent<global::ReadyM.Api.Multiplayer.ECS.Components.EmptyScopeDeletionComponent>());
     }
 }

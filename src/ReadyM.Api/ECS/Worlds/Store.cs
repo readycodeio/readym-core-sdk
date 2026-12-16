@@ -112,8 +112,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     // Pins the two lookups bind step 4b hands the managed twin; Dispose frees it
     private readonly PinnedDelegateStore _pinnedDelegates;
 
-    private readonly IEnumerable<IArchetypeShapeBindings> _bindings;
-
     /// <summary>
     /// Runs native init for components the managed mod side owns. Those are registered here as opaque stride
     /// components, so <see cref="NativeInitCallback"/> cannot see them and the mod side has to do it. Null when no
@@ -146,15 +144,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
 
     public SystemRoot SystemRoot { get; }
 
-    /// <summary>How many entities the store holds.</summary>
-    public int EntityCount => _wrapped.Count;
-
-    /// <summary>
-    /// How many archetypes the store holds: the distinct sets of components and tags its entities have had. An
-    /// archetype stays once created, so this never falls.
-    /// </summary>
-    public int ArchetypeCount => _wrapped.Archetypes.Length;
-
     /// <summary>The most component types a schema can hold: a set of them is 512 bits, and bit 0 is not a type.</summary>
     public const int MaxComponentTypes = Friflo.Engine.ECS.Utils.BitSet.MaxIndex;
 
@@ -174,7 +163,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     {
         _wrapped = wrapped;
         _logger = logger;
-        _bindings = bindings;
         _consCallback = new CreateEntityBatchCallback();
         _nativeInitCallback = new NativeInitCallback();
 
@@ -189,7 +177,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
             registration.Register(this);
         }
 
-        Seal();
+        Seal(bindings);
 
         // After the seal, so a constructor that throws leaves nothing to dispose
         _pinnedDelegates = new PinnedDelegateStore(logger);
@@ -310,20 +298,25 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     /// so both agree on those. A bound shape's declaration merges into the game's archetype (whose replicated flag
     /// stands), a modification of it lands there, and its name resolves to that id.
     /// </summary>
-    private void Seal()
+    private void Seal(IEnumerable<IArchetypeShapeBindings> bindings)
     {
         var registered = _registered!;
 
         var aliases = new Dictionary<ArchetypeName, ArchetypeName>();
 
-        foreach (var bindings in _bindings)
-        foreach (var (shape, archetype) in bindings.Bindings)
+        foreach (var binding in bindings)
+        foreach (var (shape, archetype) in binding.Bindings)
         {
             if (!registered.TryGetValue(archetype, out var game))
                 throw new InvalidOperationException(
                     $"The shape '{shape}' is bound to the archetype '{archetype}', but no archetype by that name is registered.");
 
             var name = new ArchetypeName(shape);
+
+            if (aliases.TryGetValue(name, out var bound))
+                throw new InvalidOperationException(
+                    $"The shape '{shape}' is bound to both the archetype '{bound}' and the archetype '{archetype}'.");
+
             aliases.Add(name, archetype);
 
             if (registered.TryGetValue(name, out var declared))
@@ -452,26 +445,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     /// </summary>
     internal bool TryGetArchetypeId(Entity entity, out ArchetypeId archetypeId)
         => _archetypeByEntityId.TryGetValue(entity.Id, out archetypeId);
-
-    /// <summary>
-    /// Returns the index for indexed components to search entities with a specific component value in O(1).<br/>
-    /// Executes in O(1).
-    /// </summary>
-    public ComponentIndex<TIndexedComponent, TValue> ComponentIndex<TIndexedComponent, TValue>()
-        where TIndexedComponent : struct, IIndexedComponent<TValue>
-    {
-        return _wrapped.ComponentIndex<TIndexedComponent, TValue>();
-    }
-
-    /// <summary>
-    /// Returns the index for link components to search entities with a specific entity in O(1).<br/>
-    /// Executes in O(1).
-    /// </summary>
-    public LinkComponentIndex<TLinkComponent> LinkComponentIndex<TLinkComponent>()
-        where TLinkComponent : struct, ILinkComponent
-    {
-        return _wrapped.LinkComponentIndex<TLinkComponent>();
-    }
 
     /// <summary>Records a filter every archetype gets as the store seals; throws once sealed.</summary>
     public void RegisterFilter(IArchetypeBuilderCallback filter)

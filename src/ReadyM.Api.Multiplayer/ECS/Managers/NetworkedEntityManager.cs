@@ -56,7 +56,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         _commandBuffer.ReuseBuffer = true;
         _logger = logger;
 
-        _ix = _world.ComponentIndex<MetadataComponent, NetworkId>();
+        _ix = _entities.ComponentIndex<MetadataComponent, NetworkId>();
 
         // it's fine to subscribe here, since this is the only class that can create entities with MetadataComponent, so we won't miss any events
         _entities.OnEntityDelete += OnEntityDeleteHandler;

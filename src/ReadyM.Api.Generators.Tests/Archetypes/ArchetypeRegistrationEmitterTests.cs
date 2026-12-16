@@ -58,6 +58,7 @@ public class ArchetypeRegistrationEmitterTests(ITestOutputHelper output)
         Assert.Contains("=> global::ReadyM.SDK.Archetypes.ArchetypeRegistrationHelper.Declare<global::Mod.Barrel>(services);", generated);
         Assert.DoesNotContain("ArchetypeRegistry.", generated);
         Assert.DoesNotContain("class CrateTags", generated);
+        Assert.DoesNotContain("ModuleInitializer", ClassIn(generated, "CrateDeclared"));
     }
 
     [Fact]
@@ -67,17 +68,20 @@ public class ArchetypeRegistrationEmitterTests(ITestOutputHelper output)
 
         Assert.Contains("global::ReadyM.SDK.Archetypes.ArchetypeRegistrationHelper.Extend<global::Mod.Crate, global::Mod.Label>(services);", generated);
         Assert.Contains("global::ReadyM.SDK.Archetypes.ArchetypeRegistrationHelper.Extend<global::Mod.Barrel, global::Mod.Label>(services);", generated);
+        Assert.DoesNotContain("ModuleInitializer", ClassIn(generated, "LabelExtends"));
     }
 
     [Fact]
-    public void The_archetype_helper_lists_every_declaration_and_extension_and_RegisterAll_none()
+    public void The_archetype_helper_lists_every_declaration_and_extension_in_ordinal_order_and_RegisterAll_lists_none()
     {
         var generated = Generated();
+        var helper = ClassIn(generated, "GeneratedArchetypeRegistrationHelper");
 
-        Assert.Contains("internal static class GeneratedArchetypeRegistrationHelper", generated);
-        Assert.Contains("global::Mod.BarrelDeclared.Register(services);", generated);
-        Assert.Contains("global::Mod.CrateDeclared.Register(services);", generated);
-        Assert.Contains("global::Mod.LabelExtends.Register(services);", generated);
+        Assert.True(helper.IndexOf("global::Mod.BarrelDeclared.Register(services);", StringComparison.Ordinal)
+                    < helper.IndexOf("global::Mod.CrateDeclared.Register(services);", StringComparison.Ordinal));
+        Assert.True(helper.IndexOf("global::Mod.CrateDeclared.Register(services);", StringComparison.Ordinal)
+                    < helper.IndexOf("global::Mod.LabelExtends.Register(services);", StringComparison.Ordinal));
+        Assert.Contains("global::Mod.BarrelDeclared.Register(services);", helper);
         Assert.DoesNotContain("Declared.Register();", generated);
         Assert.DoesNotContain("Extends.Register();", generated);
     }
@@ -91,6 +95,16 @@ public class ArchetypeRegistrationEmitterTests(ITestOutputHelper output)
         Assert.Empty(run.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error
                                                       && d.Location.SourceTree is { } tree
                                                       && generated.Contains(tree)));
+    }
+
+    /// <summary>The text of one generated class, from its declaration to the next class.</summary>
+    private static string ClassIn(string generated, string name)
+    {
+        var start = generated.IndexOf($"class {name}", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"No class {name} was generated");
+
+        var next = generated.IndexOf("class ", start + 6, StringComparison.Ordinal);
+        return next < 0 ? generated[start..] : generated[start..next];
     }
 
     private string Generated() => string.Concat(Run().GeneratedSyntaxTrees.Select(tree => tree.ToString()));

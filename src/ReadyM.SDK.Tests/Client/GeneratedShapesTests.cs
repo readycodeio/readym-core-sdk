@@ -1,16 +1,17 @@
-﻿using System.Reflection;
-using ReadyM.SDK.Archetypes;
+﻿using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Client;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
 
 /// <summary>
-/// The entry point a host calls to register an assembly's shapes.
+/// What a host calls to register an assembly's shapes: the entry point for the kinds still filled into the SDK's statics,
+/// and the archetype helper.
 /// </summary>
 /// <remarks>
-/// A module initializer covers a target that has them, but netstandard2.0 does not, so a loader
-/// needs something to call outright. These check the entry point exists, names every registration,
-/// and can be run again without changing anything.
+/// A module initializer covers a target that has them, but netstandard2.0 does not, so a loader needs something to call
+/// outright. These check the entry point exists and can be run again without changing anything, and that the archetype
+/// helper registers every extension.
 /// </remarks>
 public class GeneratedShapesTests : ClientSdkTest
 {
@@ -30,20 +31,18 @@ public class GeneratedShapesTests : ClientSdkTest
     public void An_assembly_without_shapes_reports_nothing_to_do()
         => Assert.False(GeneratedShapes.Apply(typeof(object).Assembly));
 
-    /// <summary>
-    /// It names every registration the compilation emits, which is what stops one being forgotten
-    /// when a module initializer is not there to cover it.
-    /// </summary>
+    /// <summary>The archetype helper registers each extension the compilation declares, one per mixin and target.</summary>
     [Theory]
-    [InlineData("WeatherExtends")]
-    [InlineData("MusicExtends")]
-    [InlineData("ClimateExtends")]
-    public void It_names_every_registration(string expected)
+    [InlineData(typeof(Weather))]
+    [InlineData(typeof(Music))]
+    [InlineData(typeof(Climate))]
+    public void The_archetype_helper_registers_every_extension(Type mixin)
     {
-        var source = EntryPoint.GetMethod("RegisterAll", BindingFlags.Public | BindingFlags.Static);
+        var collected = new ReplicatedShapeRegistration.CollectedFixMe<ReadyM.Api.ECS.Registry.IArchetypeRegistration>();
 
-        Assert.NotNull(source);
-        Assert.Contains(expected, RegistrationNames());
+        Assert.True(GeneratedShapes.RegisterArchetypesFixMe(collected, typeof(CoreArea).Assembly));
+        Assert.Contains(collected.Registrations,
+            registration => registration.GetType() == typeof(ExtendsArchetypeRegistration<,>).MakeGenericType(typeof(CoreArea), mixin));
     }
 
     /// <summary>The registrations still hold after re-running, which is what a second call must not undo.</summary>
@@ -65,11 +64,6 @@ public class GeneratedShapesTests : ClientSdkTest
         station.Code = code;
         return code;
     }
-
-    private static IEnumerable<string> RegistrationNames()
-        => typeof(CoreArea).Assembly.GetTypes()
-            .Where(type => type.Name.EndsWith("Extends"))
-            .Select(type => type.Name);
 
     // -- what a loader calls -----------------------------------------------------------------------
 

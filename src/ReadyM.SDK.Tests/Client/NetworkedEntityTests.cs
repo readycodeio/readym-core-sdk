@@ -211,11 +211,11 @@ public class NetworkedEntityTests : IDisposable
     // -- landing on the archetype the other side knows ---------------------------------------------
 
     /// <summary>
-    /// Archetype ids travel on the wire and are positional, so a create has to land on the one the
-    /// game registered rather than mint a fresh one only this side can name.
+    /// Archetype ids travel on the wire and are positional, so a create has to land on the one registered under the
+    /// shape's name, which both sides name alike, rather than mint a fresh one only this side can name.
     /// </summary>
     [Fact]
-    public void A_networked_entity_is_made_of_the_archetype_the_game_bound()
+    public void A_networked_entity_is_made_of_the_archetype_under_its_name()
     {
         var rig = Entities.Create<Rig>();
 

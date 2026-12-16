@@ -13,6 +13,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
+using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Dimensions;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.Native.Container;
@@ -515,8 +516,28 @@ internal sealed class FakeRelay : IDisposable
     /// registrations whose id lookups are bound to this relay's.
     /// </summary>
     internal ServerEntityApi CreateEntityApi()
-        => new(Pointers, _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
+    {
+        var api = new ServerEntityApi(Pointers,
+            _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
             _components, new DimensionApi(Dimensions));
+
+        _componentsById ??= new ComponentsById(this, api);
+        return api;
+    }
+
+    // What the post-create callback reads an entity's components through, over the first entity api built
+    private ComponentsById? _componentsById;
+
+    /// <summary>An entity's components by its id, through an entity api of this relay, as the real callback reads them.</summary>
+    private sealed class ComponentsById(FakeRelay relay, ServerEntityApi api) : IComponentsById
+    {
+        public bool Has<T>(int entityId) where T : struct, IComponent
+            => relay._idsByName.TryGetValue(typeof(T).FullName!, out var id)
+               && relay._entities[entityId].Archetype.HeapOrNull(id) is not null;
+
+        public ref T Ref<T>(int entityId) where T : struct, IComponent
+            => ref api.Locate(RawEntities.From(entityId, relay._entities[entityId].Revision), relay.IdOf(typeof(T))).As<T>();
+    }
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));
@@ -608,10 +629,16 @@ internal sealed class FakeRelay : IDisposable
         return 1;
     }
 
+    /// <summary>Creates the entity, then runs what the real relay's post-create callback runs for an entity made here.</summary>
     private RawEntity CreateLocalEntityImpl(ArchetypeId archetype)
     {
         CreateCalls++;
-        return Create(_archetypeShapes[archetype]);
+        var entity = Create(_archetypeShapes[archetype]);
+
+        ExtensionNativeInit.Run(entity, _componentsById ?? throw new InvalidOperationException(
+            "The relay creates an entity only through an entity api it built."), local: true);
+
+        return entity;
     }
 
     /// <summary>What the relay knows about an entity it made over the network, which a local one has none of.</summary>
