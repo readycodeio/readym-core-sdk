@@ -10,13 +10,13 @@ using ReadyM.Native.LowLevel;
 namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 
 /// <summary>
-/// The managed mod side's twin of Store: every archetype registration runs in its constructor, then it seals. Bound in
+/// The managed mod side's twin of ArchetypeRegistry: every archetype registration runs in its constructor, then it seals. Bound in
 /// step 3 it carries each staged call to ModArchetypeRegistration's same-named one, then completes it; bound in step 4b
-/// its lookups carry to Store's. It holds no ids and folds nothing: Store does both at its seal.
+/// its lookups carry to ArchetypeRegistry's. It holds no ids and folds nothing: ArchetypeRegistry does both at its seal.
 /// </summary>
 internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
 {
-    /// <summary>What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed Store's two.</summary>
+    /// <summary>What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed ArchetypeRegistry's two.</summary>
     public struct NativeBinding
     {
         public IntPtr RegisterArchetype;   // RegisterArchetypeDelegate
@@ -170,14 +170,14 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
         Marshal.GetDelegateForFunctionPointer<CompleteModArchetypeRegistrationDelegate>(binding.Complete)();
     }
 
-    /// <summary>Bind step 4b: from here each lookup carries to Store's.</summary>
+    /// <summary>Bind step 4b: from here each lookup carries to ArchetypeRegistry's.</summary>
     public void BindIds(NativeBinding binding)
     {
         _tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(binding.TryGetArchetypeId);
         _tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(binding.TryGetName);
     }
 
-    /// <summary>Store's id for the name; throws before BindIds.</summary>
+    /// <summary>ArchetypeRegistry's id for the name; throws before BindIds.</summary>
     public unsafe bool TryGetArchetypeId(ArchetypeName name, out ArchetypeId archetypeId)
     {
         var tryGetArchetypeId = _tryGetArchetypeId ?? throw new InvalidOperationException(
@@ -190,7 +190,7 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
         return hit;
     }
 
-    /// <summary>Store's name for the id; throws before BindIds.</summary>
+    /// <summary>ArchetypeRegistry's name for the id; throws before BindIds.</summary>
     public unsafe bool TryGetName(ArchetypeId archetypeId, out ArchetypeName name)
     {
         var tryGetName = _tryGetName ?? throw new InvalidOperationException(

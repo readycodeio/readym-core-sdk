@@ -46,7 +46,7 @@ public static class GeneratedShapes
         return components || replication || archetypes;
     }
 
-    /// <summary>Registers only the archetypes of the assembly's shapes, for a client's Store.</summary>
+    /// <summary>Registers only the archetypes of the assembly's shapes, for a client's ArchetypeRegistry.</summary>
     // FixMe(2026-10-19-twins-scan-sdk): the client collects each assembly's archetype registrations by walking its load
     // context. The client's scan registers them in its container, as the server's does.
     internal static bool RegisterArchetypesFixMe(IDependencyContainer services, Assembly assembly)

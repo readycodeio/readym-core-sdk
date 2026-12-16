@@ -10,7 +10,7 @@ using Xunit;
 namespace ReadyM.Api.Tests;
 
 /// <summary>
-/// Store hands out archetype ids once, as its constructor ends: replicated archetypes first, then local ones, each by
+/// ArchetypeRegistry hands out archetype ids once, as its constructor ends: replicated archetypes first, then local ones, each by
 /// ordinal name. Before that an archetype has only its name.
 /// </summary>
 public sealed class ArchetypeIdTests
@@ -59,14 +59,14 @@ public sealed class ArchetypeIdTests
     private static readonly ArchetypeName C = new("C");
     private static readonly ArchetypeName Z = new("Z");
 
-    private static Store Build(params Action<IArchetypeRegistry>[] registrations) => Build([], registrations);
+    private static ArchetypeRegistry Build(params Action<IArchetypeRegistry>[] registrations) => Build([], registrations);
 
-    private static Store Build(IArchetypeShapeBindings[] bindings, params Action<IArchetypeRegistry>[] registrations)
+    private static ArchetypeRegistry Build(IArchetypeShapeBindings[] bindings, params Action<IArchetypeRegistry>[] registrations)
     {
-        var store = new Store(new EntityStore(), NullLogger.Instance,
+        var archetypes = new ArchetypeRegistry(new EntityStore(), NullLogger.Instance,
             registrations.Select(configure => new Registration(configure)).ToArray(), bindings);
-        store.SetThread(Thread.CurrentThread);
-        return store;
+        archetypes.SetThread(Thread.CurrentThread);
+        return archetypes;
     }
 
     private static ArchetypeBuilder Plain() => new ArchetypeBuilder().Add<PlainComponent>();
@@ -86,12 +86,12 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void Replicated_archetypes_take_the_lower_ids()
     {
-        using var store = Build(
+        using var archetypes = Build(
             r => r.RegisterArchetype(A, Plain().Unreplicated()),
             r => r.RegisterArchetype(Z, Plain()));
 
-        Assert.Equal(new ArchetypeId(0), store.GetArchetypeId(Z));
-        Assert.Equal(new ArchetypeId(1), store.GetArchetypeId(A));
+        Assert.Equal(new ArchetypeId(0), archetypes.GetArchetypeId(Z));
+        Assert.Equal(new ArchetypeId(1), archetypes.GetArchetypeId(A));
     }
 
     [Fact]
@@ -122,11 +122,11 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void A_modification_registered_before_its_archetype_lands_on_it()
     {
-        using var store = Build(
+        using var archetypes = Build(
             r => r.ModifyArchetype(A, builder => builder.Add<OtherComponent>()),
             r => r.RegisterArchetype(A, Plain()));
 
-        var entity = store.CreateEntity(store.GetArchetypeId(A));
+        var entity = archetypes.CreateEntity(archetypes.GetArchetypeId(A));
 
         Assert.True(entity.HasComponent<OtherComponent>());
     }
@@ -143,9 +143,9 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void An_unknown_name_throws_naming_it()
     {
-        using var store = Build(r => r.RegisterArchetype(A, Plain()));
+        using var archetypes = Build(r => r.RegisterArchetype(A, Plain()));
 
-        var refused = Assert.Throws<InvalidOperationException>(() => store.GetArchetypeId(new ArchetypeName("Ghost")));
+        var refused = Assert.Throws<InvalidOperationException>(() => archetypes.GetArchetypeId(new ArchetypeName("Ghost")));
 
         Assert.Contains("'Ghost'", refused.Message);
     }
@@ -166,11 +166,11 @@ public sealed class ArchetypeIdTests
     public void Registering_or_adding_a_filter_after_the_seal_throws()
     {
         using var built = Build(r => r.RegisterArchetype(A, Plain()));
-        IArchetypeRegistry store = built;
+        IArchetypeRegistry registry = built;
 
-        Assert.Throws<InvalidOperationException>(() => store.RegisterArchetype(B, Plain()));
-        Assert.Throws<InvalidOperationException>(() => store.ModifyArchetype(A, builder => builder.Add<OtherComponent>()));
-        Assert.Throws<InvalidOperationException>(() => store.RegisterFilter(new CountingFilter()));
+        Assert.Throws<InvalidOperationException>(() => registry.RegisterArchetype(B, Plain()));
+        Assert.Throws<InvalidOperationException>(() => registry.ModifyArchetype(A, builder => builder.Add<OtherComponent>()));
+        Assert.Throws<InvalidOperationException>(() => registry.RegisterFilter(new CountingFilter()));
     }
 
     [Fact]
@@ -178,20 +178,20 @@ public sealed class ArchetypeIdTests
     {
         var shape = new ArchetypeName("My.Shape");
 
-        using var store = Build([new ShapeBindings(("My.Shape", A))],
+        using var archetypes = Build([new ShapeBindings(("My.Shape", A))],
             r => r.RegisterArchetype(A, Plain().AddTag<GameTag>()),
             r => r.RegisterArchetype(shape, new ArchetypeBuilder().Add<PlainComponent>().Add<MarkerComponent>().AddTag<ShapeTag>()),
             r => r.ModifyArchetype(shape, builder => builder.Add<OtherComponent>()));
 
-        Assert.Equal(store.GetArchetypeId(A), store.GetArchetypeId(shape));
-        var entity = store.CreateEntity(store.GetArchetypeId(shape));
+        Assert.Equal(archetypes.GetArchetypeId(A), archetypes.GetArchetypeId(shape));
+        var entity = archetypes.CreateEntity(archetypes.GetArchetypeId(shape));
 
         Assert.True(entity.HasComponent<PlainComponent>());
         Assert.True(entity.HasComponent<MarkerComponent>());
         Assert.True(entity.HasComponent<OtherComponent>());
         Assert.True(entity.Tags.Has<GameTag>());
         Assert.True(entity.Tags.Has<ShapeTag>());
-        Assert.True(store.TryGetName(store.GetArchetypeId(shape), out var named));
+        Assert.True(archetypes.TryGetName(archetypes.GetArchetypeId(shape), out var named));
         Assert.Equal(A, named);
     }
 
@@ -200,11 +200,11 @@ public sealed class ArchetypeIdTests
     {
         var shape = new ArchetypeName("My.Shape");
 
-        using var store = Build([new ShapeBindings(("My.Shape", A))],
+        using var archetypes = Build([new ShapeBindings(("My.Shape", A))],
             r => r.RegisterArchetype(A, Plain().Unreplicated()),
             r => r.RegisterArchetype(shape, Plain()));
 
-        Assert.False(store.IsReplicated(store.GetArchetypeId(shape)));
+        Assert.False(archetypes.IsReplicated(archetypes.GetArchetypeId(shape)));
     }
 
     [Fact]
@@ -220,19 +220,19 @@ public sealed class ArchetypeIdTests
     [Fact]
     public unsafe void Each_pinned_lookup_answers_as_its_Try_lookup_and_a_miss_as_0()
     {
-        using var store = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain().Unreplicated()));
+        using var archetypes = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain().Unreplicated()));
 
-        var (tryGetArchetypeIdPointer, tryGetNamePointer) = store.CreateNativeBinding();
+        var (tryGetArchetypeIdPointer, tryGetNamePointer) = archetypes.CreateNativeBinding();
         var tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(tryGetArchetypeIdPointer);
         var tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(tryGetNamePointer);
 
         ArchetypeId id;
         Assert.Equal(1, tryGetArchetypeId(new NativeString256("B", false), &id));
-        Assert.Equal(store.GetArchetypeId(B), id);
+        Assert.Equal(archetypes.GetArchetypeId(B), id);
         Assert.Equal(0, tryGetArchetypeId(new NativeString256("Ghost", false), &id));
 
         NativeString256 name;
-        Assert.Equal(1, tryGetName(store.GetArchetypeId(A), &name));
+        Assert.Equal(1, tryGetName(archetypes.GetArchetypeId(A), &name));
         Assert.Equal("A", name.ToString());
         Assert.Equal(0, tryGetName(new ArchetypeId(7), &name));
     }
@@ -240,11 +240,11 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void Pinning_the_lookups_after_Dispose_throws()
     {
-        var store = Build(r => r.RegisterArchetype(A, Plain()));
-        store.Dispose();
-        store.Dispose();
+        var archetypes = Build(r => r.RegisterArchetype(A, Plain()));
+        archetypes.Dispose();
+        archetypes.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => store.CreateNativeBinding());
+        Assert.Throws<ObjectDisposedException>(() => archetypes.CreateNativeBinding());
     }
 
     [Fact]
@@ -254,8 +254,8 @@ public sealed class ArchetypeIdTests
 
         new ArchetypeBuilder().Add<PlainComponent>().Add<MarkerComponent>().AddTag<ShapeTag>().MergeInto(target);
 
-        using var store = Build(r => r.RegisterArchetype(A, target));
-        var entity = store.CreateEntity(store.GetArchetypeId(A));
+        using var archetypes = Build(r => r.RegisterArchetype(A, target));
+        var entity = archetypes.CreateEntity(archetypes.GetArchetypeId(A));
 
         Assert.Equal(5, entity.GetComponent<PlainComponent>().Value);
         Assert.True(entity.HasComponent<MarkerComponent>());
@@ -266,8 +266,8 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void AddTag_by_type_puts_the_tag_on_the_archetype()
     {
-        using var store = Build(r => r.RegisterArchetype(A, Plain().AddTag(typeof(ShapeTag))));
+        using var archetypes = Build(r => r.RegisterArchetype(A, Plain().AddTag(typeof(ShapeTag))));
 
-        Assert.True(store.CreateEntity(store.GetArchetypeId(A)).Tags.Has<ShapeTag>());
+        Assert.True(archetypes.CreateEntity(archetypes.GetArchetypeId(A)).Tags.Has<ShapeTag>());
     }
 }

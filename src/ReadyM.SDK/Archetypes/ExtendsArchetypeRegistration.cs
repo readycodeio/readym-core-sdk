@@ -5,7 +5,7 @@ using ReadyM.Api.Idents;
 namespace ReadyM.SDK.Archetypes;
 
 /// <summary>
-/// What an [Extends] mixin adds to its target, every component it has; Store folds it in at its seal, whatever order the two
+/// What an [Extends] mixin adds to its target, every component it has; ArchetypeRegistry folds it in at its seal, whatever order the two
 /// registered in.
 /// </summary>
 /// <remarks>One type per target and mixin, since the container keeps one instance registration per implementation type.</remarks>

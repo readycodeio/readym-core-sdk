@@ -29,7 +29,7 @@ internal sealed class ModSystemGate(IEntities entities, ILogger logger) : BaseSy
         else
             logger.LogDebug(
                 "Mod systems are held: no World entity is in the ECS. Until one is, no [Service] "
-                + "update runs. A game whose Store does not take the shapes' archetype registrations leaves the "
+                + "update runs. A game whose ArchetypeRegistry does not take the shapes' archetype registrations leaves the "
                 + "World archetype without the marker a query for it needs, and stays here forever.");
     }
 }

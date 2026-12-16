@@ -22,16 +22,16 @@ public class ClientWritePolicyTests : IDisposable
     private readonly EntityStore _store = new();
 
     // The IArchetypeNames every entity api here asks, over the same entities
-    private readonly ReadyM.Api.ECS.Worlds.Store _world;
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public ClientWritePolicyTests() => _world = new ReadyM.Api.ECS.Worlds.Store(_store, NullLogger.Instance, [], []);
+    public ClientWritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
 
-    public void Dispose() => _world.Dispose();
+    public void Dispose() => _archetypes.Dispose();
 
     private RawEntity AnEntity() => _store.CreateEntity(new TelemetryComponent()).RawEntity;
 
     private ClientEntityApi ApiWith(IMappingDataPolicy<Entity>? policy)
-        => new(_store, NullLogger<ClientEntityApi>.Instance, _world, policy is null ? null : new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+        => new(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes, policy is null ? null : new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
 
     /// <summary>The question a mirror asks is whether the game may copy into the ECS.</summary>
     [Fact]

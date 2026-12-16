@@ -14,7 +14,7 @@ internal class NativeMappingPolicyDirectory(
     DataSideChannel sideChannel,
     INativeComponentRegistry registry,
     IMappedEntityManager<IntPtr> entityMapper,
-    EntityStore entities,
+    EntityStore world,
     ILogger logger
 ) : MappingPolicyDirectory(sideChannel), INativeMappingPolicyDirectory
 {
@@ -62,7 +62,7 @@ internal class NativeMappingPolicyDirectory(
         if (type == null)
             throw new ArgumentException($"No component type found for component ID {componentId}");
 
-        if (!entities.TryGetEntityById(entityId, out entity))
+        if (!world.TryGetEntityById(entityId, out entity))
         {
             logger.LogError("Failed to resolve entity {EntityId} for native data policy of component id {ComponentId} type {Type}", entityId, componentId, type.FullName);
             return false;

@@ -25,7 +25,7 @@ public class RpcEntityCodecTests : IDisposable
 {
     private readonly TestContainer _container;
 
-    private readonly Store _world;
+    private readonly ArchetypeRegistry _archetypes;
     private readonly LocalPlayer _player = new();
     private readonly Warnings _warnings = new();
 
@@ -39,13 +39,13 @@ public class RpcEntityCodecTests : IDisposable
 
         var store = new EntityStore();
 
-        // What a game's Store holds: every declared shape's archetype, under its full name
-        _world = new Store(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
-        _world.SetThread(Thread.CurrentThread);
+        // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
+        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(_world);
-        _container.RegisterSingleton<IArchetypeNames>(_world);
+        _container.RegisterSingleton(_archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(_archetypes);
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -67,7 +67,7 @@ public class RpcEntityCodecTests : IDisposable
     public void Dispose()
     {
         _container.Dispose();
-        _world.Dispose();
+        _archetypes.Dispose();
     }
 
     /// <summary>What the receiving end reads off a message one sender wrote.</summary>

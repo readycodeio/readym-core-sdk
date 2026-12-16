@@ -262,11 +262,11 @@ public class ViewWritePolicyTests : IDisposable
     private readonly EntityStore _store = new();
 
     // The IArchetypeNames every entity api here asks, over the same entities
-    private readonly ReadyM.Api.ECS.Worlds.Store _world;
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public ViewWritePolicyTests() => _world = new ReadyM.Api.ECS.Worlds.Store(_store, NullLogger.Instance, [], []);
+    public ViewWritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
 
-    public void Dispose() => _world.Dispose();
+    public void Dispose() => _archetypes.Dispose();
 
     private (Entity Entity, EntityHandle World) Install(bool gameCopiesIn)
     {
@@ -274,7 +274,8 @@ public class ViewWritePolicyTests : IDisposable
         var api = new ClientEntityApi(
             _store,
             NullLogger<ClientEntityApi>.Instance,
-            _world,
+            _archetypes,
+            _archetypes,
             new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
 
         var entity = _store.CreateEntity(new TelemetryComponent());

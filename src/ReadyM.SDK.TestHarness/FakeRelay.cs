@@ -212,7 +212,7 @@ internal sealed class FakeRelay : IDisposable
     };
 
     /// <summary>
-    /// Stands in for ModArchetypeRegistration and the sealed Store: builds the shapes' twin over the assembly's archetype
+    /// Stands in for ModArchetypeRegistration and the sealed ArchetypeRegistry: builds the shapes' twin over the assembly's archetype
     /// registrations, with the change components' filter as the managed mod side's container has it, and binds it to
     /// this relay's three calls and two lookups.
     /// </summary>
@@ -243,11 +243,11 @@ internal sealed class FakeRelay : IDisposable
     internal IReadOnlyList<string> TagsOn(ArchetypeId archetype)
         => _archetypeTags.TryGetValue(archetype, out var tags) ? tags : [];
 
-    /// <summary>The archetype registered under the name, as the sealed Store answers.</summary>
+    /// <summary>The archetype registered under the name, as the sealed ArchetypeRegistry answers.</summary>
     internal ArchetypeId ArchetypeNamed(ArchetypeName name)
         => _archetypeIds.TryGetValue(name.Value, out var id) ? id : throw new InvalidOperationException($"No archetype named '{name}'.");
 
-    /// <summary>Whether the archetype was registered replicated, as the sealed Store answers.</summary>
+    /// <summary>Whether the archetype was registered replicated, as the sealed ArchetypeRegistry answers.</summary>
     internal bool IsReplicated(ArchetypeId archetype) => _replicated.Contains(archetype);
 
     // -- world building, done by a test rather than across the boundary ------------------------
@@ -564,7 +564,7 @@ internal sealed class FakeRelay : IDisposable
     private readonly List<(string Name, bool Replicated, List<string> Components, List<string> Tags)> _registeredArchetypes = [];
     private readonly List<(string Name, string[] Components, string[] Tags)> _modifiedArchetypes = [];
 
-    // Handed out at Complete, as Store's seal hands them out
+    // Handed out at Complete, as ArchetypeRegistry's seal hands them out
     private readonly Dictionary<string, ArchetypeId> _archetypeIds = [];
     private readonly Dictionary<ArchetypeId, string> _archetypeNames = [];
     private readonly Dictionary<ArchetypeId, List<string>> _archetypeTags = [];

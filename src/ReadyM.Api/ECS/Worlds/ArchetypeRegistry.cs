@@ -15,10 +15,10 @@ using ReadyM.Native.LowLevel;
 namespace ReadyM.Api.ECS.Worlds;
 
 /// <summary>
-/// Every archetype is a registration Store receives before it seals; which shape is a game's archetype is a declared
+/// Every archetype is a registration ArchetypeRegistry receives before it seals; which shape is a game's archetype is a declared
 /// fact the seal processes, as it does filters.
 /// </summary>
-internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisposable
+internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
 {
     private struct ArchetypeEntry
     {
@@ -105,7 +105,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
         }
     }
 
-    private readonly EntityStore _entities;
+    private readonly EntityStore _world;
 
     private readonly ILogger _logger;
 
@@ -158,16 +158,16 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     /// ids.
     /// </summary>
     /// <param name="bindings">Which shapes are the game's archetypes, merged into them at the seal.</param>
-    public Store(EntityStore entities, ILogger logger, IEnumerable<IArchetypeRegistration> registrations,
+    public ArchetypeRegistry(EntityStore world, ILogger logger, IEnumerable<IArchetypeRegistration> registrations,
         IEnumerable<IArchetypeShapeBindings> bindings)
     {
-        _entities = entities;
+        _world = world;
         _logger = logger;
         _consCallback = new CreateEntityBatchCallback();
         _nativeInitCallback = new NativeInitCallback();
 
         SystemRoot = new SystemRoot();
-        SystemRoot.AddStore(entities);
+        SystemRoot.AddStore(world);
 #if DEBUG
         SystemRoot.SetMonitorPerf(true);
 #endif
@@ -182,7 +182,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
         // After the seal, so a constructor that throws leaves nothing to dispose
         _pinnedDelegates = new PinnedDelegateStore(logger);
 
-        entities.OnEntityDelete += ev =>
+        world.OnEntityDelete += ev =>
         {
             AssertThreadId();
             _modEntityDeletedCallback?.Invoke(ev.Entity.RawEntity);
@@ -201,7 +201,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     {
         if (!IsOnOwnThread)
         {
-            throw new InvalidOperationException("Store can only be accessed from the thread it was created on.");
+            throw new InvalidOperationException("ArchetypeRegistry can only be accessed from the thread it was created on.");
         }
     }
 
@@ -261,8 +261,8 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     {
         if (!IsSealed)
             throw new InvalidOperationException(
-                $"Store has not sealed yet, so the archetype '{name}' has no id: ids are handed out as its constructor "
-                + "ends. Look it up once Store is built.");
+                $"ArchetypeRegistry has not sealed yet, so the archetype '{name}' has no id: ids are handed out as its constructor "
+                + "ends. Look it up once ArchetypeRegistry is built.");
 
         return _archetypeIdByName.TryGetValue(name, out archetypeId);
     }
@@ -387,7 +387,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     }
 
     private static InvalidOperationException SealedFor(string what)
-        => new($"Store is sealed, so it cannot {what}: register through an IArchetypeRegistration Store receives.");
+        => new($"ArchetypeRegistry is sealed, so it cannot {what}: register through an IArchetypeRegistration ArchetypeRegistry receives.");
 
     /// <summary>
     /// Registers the managed mod side's native init hook. Called once while the managed mod side initializes.
@@ -413,7 +413,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
             throw new ArgumentException($"Archetype with ID {archetypeId} is not registered.");
         }
 
-        var batch = _entities.Batch();
+        var batch = _world.Batch();
         var builder = new EntityBuilder(batch);
         entry.Constructor.Invoke(batch);
         setComponents?.Invoke(builder);

@@ -65,7 +65,7 @@ public class MappedEventManagerTests
         container.Register<NativeMappedEventManager>();
 
         container.RegisterInstance(new EntityStore());
-        container.RegisterMany<Store>(nonPublicServiceTypes: true);
+        container.RegisterMany<ArchetypeRegistry>(nonPublicServiceTypes: true);
 
         container.Register<IMappedEntityManager<IntPtr>, MappedEntityManager<IntPtr>>();
 

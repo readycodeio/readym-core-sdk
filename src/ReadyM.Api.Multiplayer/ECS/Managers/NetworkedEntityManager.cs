@@ -12,8 +12,8 @@ namespace ReadyM.Api.Multiplayer.ECS.Managers;
 
 internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposable
 {
-    private readonly Store _world;
-    private readonly EntityStore _entities;
+    private readonly ArchetypeRegistry _archetypes;
+    private readonly EntityStore _world;
     private readonly CommandBuffer _commandBuffer;
     private readonly IPlayerIdProvider _playerIdProvider;
     private readonly ILogger _logger;
@@ -44,27 +44,27 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     public Func<Entity, bool>? DeleteGuard;
 
     public NetworkedEntityManager(
-        Store world,
-        EntityStore entities,
+        ArchetypeRegistry archetypes,
+        EntityStore world,
         IPlayerIdProvider playerIdProvider,
         ILogger logger)
     {
+        _archetypes = archetypes;
         _world = world;
-        _entities = entities;
         _playerIdProvider = playerIdProvider;
-        _commandBuffer = entities.GetCommandBuffer();
+        _commandBuffer = world.GetCommandBuffer();
         _commandBuffer.ReuseBuffer = true;
         _logger = logger;
 
-        _ix = _entities.ComponentIndex<MetadataComponent, NetworkId>();
+        _ix = _world.ComponentIndex<MetadataComponent, NetworkId>();
 
         // it's fine to subscribe here, since this is the only class that can create entities with MetadataComponent, so we won't miss any events
-        _entities.OnEntityDelete += OnEntityDeleteHandler;
+        _world.OnEntityDelete += OnEntityDeleteHandler;
     }
 
     public void Dispose()
     {
-        _entities.OnEntityDelete -= OnEntityDeleteHandler;
+        _world.OnEntityDelete -= OnEntityDeleteHandler;
     }
 
     public void SetNextNetworkedId(uint nextId)
@@ -99,7 +99,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         var netId = NextNetworkId();
         var owner = ownerOverride ?? netId.Creator;
         var meta = new MetadataComponent(netId, archetypeId, owner);
-        var entity = _world.CreateEntity(archetypeId, b =>
+        var entity = _archetypes.CreateEntity(archetypeId, b =>
         {
             b.Add(meta);
             if (scopeEntity != null)
@@ -122,7 +122,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
     public Entity CreateRemoteNetworkedEntity(MetadataComponent meta, Entity? scopeEntity)
     {
-        var entity = _world.CreateEntity(meta.Archetype, b =>
+        var entity = _archetypes.CreateEntity(meta.Archetype, b =>
         {
             b.Add(meta);
             if (scopeEntity != null)
@@ -301,7 +301,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
             _skipNetSync++;
         // When we disconnect all networked entities get deleted
 
-        _entities.Query<MetadataComponent>()
+        _world.Query<MetadataComponent>()
             .ForEachEntity((ref _, entity) => { _commandBuffer.DeleteEntity(entity.Id); });
         _commandBuffer.Playback();
 
@@ -311,7 +311,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
     public bool TryDeleteEntity(int entityId)
     {
-        if (!_entities.TryGetEntityById(entityId, out var entity))
+        if (!_world.TryGetEntityById(entityId, out var entity))
         {
             _logger.LogWarning("Attempted to delete entity {EntityId} which does not exist.", entityId);
             return false;

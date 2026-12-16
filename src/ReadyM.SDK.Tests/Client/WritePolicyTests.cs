@@ -20,18 +20,18 @@ public class WritePolicyTests : IDisposable
     private readonly EntityStore _store = new();
 
     // The IArchetypeNames every entity api here asks, over the same entities
-    private readonly ReadyM.Api.ECS.Worlds.Store _world;
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public WritePolicyTests() => _world = new ReadyM.Api.ECS.Worlds.Store(_store, NullLogger.Instance, [], []);
+    public WritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
 
-    public void Dispose() => _world.Dispose();
+    public void Dispose() => _archetypes.Dispose();
 
     /// <param name="owned">Whether this client drives the value from its game, which is what the
     /// ownership policy answers for an entity it owns.</param>
     private Rig Spawn(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _world, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent());
 
         return Shaped<Rig>(new EntityHandle(entity.RawEntity, api));
@@ -44,7 +44,7 @@ public class WritePolicyTests : IDisposable
     private Rig SpawnWithRoster(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _world, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent(), new RosterComponent());
         var handle = new EntityHandle(entity.RawEntity, api);
 

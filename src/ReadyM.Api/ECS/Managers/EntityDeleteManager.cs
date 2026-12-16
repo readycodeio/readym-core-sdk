@@ -8,23 +8,23 @@ namespace ReadyM.Api.ECS.Managers;
 
 internal class EntityDeleteManager : IHostedService
 {
-    private readonly EntityStore _entities;
+    private readonly EntityStore _world;
     private readonly List<IEntityDeleteImpl> _impls = [];
 
-    public EntityDeleteManager(EntityStore entities, IReadOnlyList<IEntityDeleteImpl> impls)
+    public EntityDeleteManager(EntityStore world, IReadOnlyList<IEntityDeleteImpl> impls)
     {
-        _entities = entities;
+        _world = world;
         _impls.AddRange(impls);
     }
 
     public void OnScopeStart()
     {
-        _entities.OnEntityDelete += OnEntityDeleteHandler;
+        _world.OnEntityDelete += OnEntityDeleteHandler;
     }
 
     public void Dispose()
     {
-        _entities.OnEntityDelete -= OnEntityDeleteHandler;
+        _world.OnEntityDelete -= OnEntityDeleteHandler;
     }
 
     public bool TryGetImpl<TImpl>([NotNullWhen(true)] out TImpl? impl)

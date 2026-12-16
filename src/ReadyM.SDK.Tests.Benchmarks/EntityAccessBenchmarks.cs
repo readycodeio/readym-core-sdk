@@ -26,20 +26,20 @@ public class EntityAccessBenchmarks
     public int Accesses { get; set; }
 
     private FrifloEntity _friflo;
-    private Store _world = null!;
+    private ArchetypeRegistry _archetypes = null!;
     private V0Creep _v0;
     private Creep _v1;
 
     [GlobalCleanup]
-    public void Cleanup() => _world.Dispose();
+    public void Cleanup() => _archetypes.Dispose();
 
     [GlobalSetup]
     public void Setup()
     {
         var store = new EntityStore();
-        _world = new Store(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
-        _world.SetThread(Thread.CurrentThread);
-        var sdk = new ClientEntities(store, new ClientEntityApi(store, NullLogger<ClientEntityApi>.Instance, _world, world: _world));
+        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
+        var sdk = new ClientEntities(store, new ClientEntityApi(store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes));
 
         _v1 = sdk.Create<Creep>();
         _v1.Hp = 1f;

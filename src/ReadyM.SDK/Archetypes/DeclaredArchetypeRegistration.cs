@@ -6,7 +6,7 @@ namespace ReadyM.SDK.Archetypes;
 
 /// <summary>
 /// A shape's one archetype declaration, under its full name: every component it has and its tags. A shape bound to a
-/// game's archetype declares the same; Store's seal merges it into the game's archetype.
+/// game's archetype declares the same; ArchetypeRegistry's seal merges it into the game's archetype.
 /// </summary>
 /// <remarks>One type per shape, since the container keeps one instance registration per implementation type.</remarks>
 internal sealed class DeclaredArchetypeRegistration<TShape>(Type[] tags) : IArchetypeRegistration

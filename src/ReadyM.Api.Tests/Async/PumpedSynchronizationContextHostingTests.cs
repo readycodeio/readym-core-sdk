@@ -23,7 +23,7 @@ public class PumpedSynchronizationContextHostingTests
 
     // The real integration: startup awaits work that completes on the pool (the Agones handshake),
     // then a fixed-rate loop ticks forever. Every observation must land on the one owned thread,
-    // because Store.SetThread/PendingActionUpdater.SetThread capture it once during startup.
+    // because ArchetypeRegistry.SetThread/PendingActionUpdater.SetThread capture it once during startup.
     [Fact]
     public void StartupAndLoopStayOnOneDedicatedThreadAcrossPoolCompletedAwaits()
     {

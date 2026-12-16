@@ -63,7 +63,7 @@ public class ServerArchetypeTagTests : ServerSdkTest
     public void The_tags_land_before_anything_is_created()
         => Assert.Equal([Watched, Second], Relay.TagsOn(ArchetypeOf<Fixtures.Watched>()));
 
-    /// <summary>The archetype the sealed Store has under the shape's name.</summary>
+    /// <summary>The archetype the sealed ArchetypeRegistry has under the shape's name.</summary>
     private ArchetypeId ArchetypeOf<T>() where T : struct, IArchetypeQueryable
         => Relay.ArchetypeNamed(ArchetypeName.Of<T>());
 }

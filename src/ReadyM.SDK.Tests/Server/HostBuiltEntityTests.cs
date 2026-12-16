@@ -18,11 +18,11 @@ public class HostBuiltEntityTests : IDisposable
     private readonly EntityStore _store = new();
 
     // The IArchetypeNames every entity api here asks, over the same entities
-    private readonly ReadyM.Api.ECS.Worlds.Store _world;
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public HostBuiltEntityTests() => _world = new ReadyM.Api.ECS.Worlds.Store(_store, NullLogger.Instance, [], []);
+    public HostBuiltEntityTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
 
-    public void Dispose() => _world.Dispose();
+    public void Dispose() => _archetypes.Dispose();
 
     /// <summary>
     /// Stands in for the host telling the SDK about an entity it built, which is all it can do: it
@@ -43,7 +43,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void A_host_built_entity_runs_what_its_shapes_asked_for()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _world);
+        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
         ExtensionNativeInit.Use(api);
@@ -58,7 +58,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_that_arrived_from_elsewhere_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _world);
+        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
         ExtensionNativeInit.Use(api);
@@ -71,7 +71,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_carrying_nothing_a_mod_declared_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _world);
+        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new ChestComponent());
 
         ExtensionNativeInit.Use(api);

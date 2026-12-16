@@ -21,15 +21,15 @@ internal sealed class ClientEntityApi : IEntityApi
     private readonly EntityStore _store;
     private readonly ILogger<ClientEntityApi> _logger;
 
-    // A shape's archetype is the one under its name in the client's Store
+    // A shape's archetype is the one under its name in the client's ArchetypeRegistry
     private readonly IArchetypeNames _names;
 
     // FixMe(2026-10-19-twins-scan-sdk): the policy directory is deferred behind a Lazy. ClientEntityApi takes
     // IMappingPolicyDirectory, built in its own constructor from the registered factories.
     private readonly Lazy<IMappingPolicyDirectory>? _policies;
 
-    /// <summary>The world an archetype is registered with.</summary>
-    private readonly Store? _world;
+    /// <summary>The registry an archetype is registered with.</summary>
+    private readonly ArchetypeRegistry _archetypes;
 
     /// <summary>Null in a game with no networking, which is every local-only session and most tests.</summary>
     private readonly INetworkedEntityManager? _networked;
@@ -44,16 +44,16 @@ internal sealed class ClientEntityApi : IEntityApi
         EntityStore store,
         ILogger<ClientEntityApi> logger,
         IArchetypeNames names,
+        ArchetypeRegistry archetypes,
         Lazy<IMappingPolicyDirectory>? policies = null,
-        Store? world = null,
         INetworkedEntityManager? networked = null,
         GuessedValueRegistry? guessedValues = null)
     {
         _store = store;
         _logger = logger;
         _names = names;
+        _archetypes = archetypes;
         _policies = policies;
-        _world = world;
         _networked = networked;
         _guessedValues = guessedValues;
 
@@ -173,7 +173,7 @@ internal sealed class ClientEntityApi : IEntityApi
         return heap is null ? default : new ComponentRef(heap.ComponentArray!, node.compIndex);
     }
 
-    /// <summary>Creates every shape, local ones too, through Store by the id its name has there.</summary>
+    /// <summary>Creates every shape, local ones too, through ArchetypeRegistry by the id its name has there.</summary>
     /// <param name="owner">Ignored. A client only ever makes entities of its own.</param>
     public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
     {
@@ -186,7 +186,7 @@ internal sealed class ClientEntityApi : IEntityApi
         if (Networked(components) is { } manager)
             return Created(manager.CreateNetworkedEntity(archetype, holder).Entity.RawEntity, components);
 
-        var entity = Made(archetype);
+        var entity = CreateLocal(archetype);
 
         // Before what the shape asked runs, so a handler finds the entity where it will live.
         if (holder is { } placed)
@@ -200,7 +200,7 @@ internal sealed class ClientEntityApi : IEntityApi
         if (!components.Replicated)
             return null;
 
-        if (_networked is null || _world is null)
+        if (_networked is null)
         {
             // A shape that sends, in a session with nothing to send it over. Local is the only
             // thing left to do, and silence would look like the network dropping it.
@@ -215,14 +215,11 @@ internal sealed class ClientEntityApi : IEntityApi
         return _networked;
     }
 
-    private RawEntity Made(ArchetypeId archetype)
+    private RawEntity CreateLocal(ArchetypeId archetype)
     {
         _scope.RefuseIfInQuery("Creating an entity");
 
-        var world = _world ?? throw new InvalidOperationException(
-            $"No Store was given to this entity api, so it cannot create an entity of the archetype {archetype}.");
-
-        return world.CreateEntity(archetype).RawEntity;
+        return _archetypes.CreateEntity(archetype).RawEntity;
     }
 
     /// <summary>

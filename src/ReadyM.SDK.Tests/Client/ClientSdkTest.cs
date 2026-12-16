@@ -27,7 +27,7 @@ public abstract class ClientSdkTest : IDisposable
 {
     private readonly TestContainer _container;
 
-    private readonly ReadyM.Api.ECS.Worlds.Store _world;
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
     protected ClientSdkTest()
     {
@@ -45,14 +45,14 @@ public abstract class ClientSdkTest : IDisposable
         CreateHandlerRegistry.Use(_container);
         ServiceRegistry.RegisterAll(_container);
 
-        // The shapes' archetypes, as a game's Store holds them
-        var entities = new EntityStore();
-        _world = new ReadyM.Api.ECS.Worlds.Store(entities, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
-        _world.SetThread(Thread.CurrentThread);
+        // The shapes' archetypes, as a game's ArchetypeRegistry holds them
+        var world = new EntityStore();
+        _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(world, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
 
-        _container.RegisterSingleton(entities);
-        _container.RegisterSingleton(_world);
-        _container.RegisterSingleton<IArchetypeNames>(_world);
+        _container.RegisterSingleton(world);
+        _container.RegisterSingleton(_archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(_archetypes);
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
@@ -145,7 +145,7 @@ public abstract class ClientSdkTest : IDisposable
     public void Dispose()
     {
         _container.Dispose();
-        _world.Dispose();
+        _archetypes.Dispose();
     }
 
     private sealed class TestContainer : DependencyContainerBase;

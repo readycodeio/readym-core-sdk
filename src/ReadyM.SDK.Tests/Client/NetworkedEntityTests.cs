@@ -40,12 +40,12 @@ public class NetworkedEntityTests : IDisposable
 
         var store = new EntityStore();
 
-        // What a game's Store holds: every declared shape's archetype, under its full name
-        World = new Store(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
+        Archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
 
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(World);
-        _container.RegisterSingleton<IArchetypeNames>(World);
+        _container.RegisterSingleton(Archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(Archetypes);
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -54,13 +54,13 @@ public class NetworkedEntityTests : IDisposable
         _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
 
-        World.SetThread(Thread.CurrentThread);
+        Archetypes.SetThread(Thread.CurrentThread);
 
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();
     }
 
-    private Store World { get; }
+    private ArchetypeRegistry Archetypes { get; }
 
     private IEntities Entities { get; }
 
@@ -69,7 +69,7 @@ public class NetworkedEntityTests : IDisposable
     public void Dispose()
     {
         _container.Dispose();
-        World.Dispose();
+        Archetypes.Dispose();
     }
 
     // -- what decides it ---------------------------------------------------------------------------
@@ -219,13 +219,13 @@ public class NetworkedEntityTests : IDisposable
     {
         var rig = Entities.Create<Rig>();
 
-        Assert.Equal(World.GetArchetypeId(ArchetypeName.Of<Rig>()), Archetype(rig));
+        Assert.Equal(Archetypes.GetArchetypeId(ArchetypeName.Of<Rig>()), Archetype(rig));
     }
 
     /// <summary>A replicated shape the game does not bind has the archetype declared under its own name, on both sides.</summary>
     [Fact]
     public void A_replicating_shape_the_game_never_bound_is_made_of_the_archetype_under_its_name()
-        => Assert.Equal(World.GetArchetypeId(ArchetypeName.Of<Unbound>()), Archetype(Entities.Create<Unbound>()));
+        => Assert.Equal(Archetypes.GetArchetypeId(ArchetypeName.Of<Unbound>()), Archetype(Entities.Create<Unbound>()));
 
     // -- reading what the SDK does not name --------------------------------------------------------
 

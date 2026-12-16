@@ -4,10 +4,10 @@ using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Client.Archetypes;
 
-/// <summary>The mods' shapes' archetypes on a game client's Store: each shape's declaration and each [Extends].</summary>
+/// <summary>The mods' shapes' archetypes on a game client's ArchetypeRegistry: each shape's declaration and each [Extends].</summary>
 // FixMe(2026-10-19-twins-scan-sdk): the client reaches the generated archetype registrations by walking this SDK copy's
-// load context. The client's own scan registers them in its container, and Store takes them there.
-// FixMe(2026-10-19-twins-scan-sdk): resolving Store (so ClientEntityApi) before the mods load misses their shapes, and
+// load context. The client's own scan registers them in its container, and ArchetypeRegistry takes them there.
+// FixMe(2026-10-19-twins-scan-sdk): resolving ArchetypeRegistry (so ClientEntityApi) before the mods load misses their shapes, and
 // the client has no phase to tell. The client's own scan and phases make it a startup error.
 internal sealed class ShapeArchetypeRegistrationFixMe : IArchetypeRegistration
 {
