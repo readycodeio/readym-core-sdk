@@ -29,6 +29,8 @@ internal static class ServerSdk
     }
 
     /// <summary>The services and registries a mod resolves out of, done once for the container they share.</summary>
+    // FixMe(2026-10-18-twins-invariant): Use registers after every entry's Register and resolves while the entries run.
+    // What it registers moves into the scan, and Use goes.
     public static void Use(IDependencyContainer services)
     {
         if (Bootstrapped.TryGetValue(services, out _))

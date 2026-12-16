@@ -129,9 +129,11 @@ public class ModEntryGeneratorTests(ITestOutputHelper output)
         => AssertReports("READYM055", $"[ModEntry] public sealed partial class Entry {{ {register} }}");
 
     /// <summary>Its loader creates it before the container exists, so there is nothing to fill a parameter from.</summary>
-    [Fact]
-    public void An_entry_whose_constructor_takes_parameters_is_refused()
-        => AssertReports("READYM056", "[ModEntry] public sealed partial class Entry { public Entry(int value) { } }");
+    [Theory]
+    [InlineData("[ModEntry] public sealed partial class Entry { public Entry(int value) { } }")]
+    [InlineData("[ModEntry] public sealed partial class Entry(Microsoft.Extensions.Logging.ILogger logger);")]
+    public void An_entry_whose_constructor_takes_parameters_is_refused(string entry)
+        => AssertReports("READYM056", entry);
 
     [Fact]
     public void An_entry_with_a_private_parameterless_constructor_is_accepted()

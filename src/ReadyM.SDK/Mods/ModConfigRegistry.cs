@@ -21,12 +21,11 @@ public static class ModConfigRegistry
     /// <summary>
     /// Reads every config this assembly declares out of the mod's folder and registers it.
     /// </summary>
-    public static int RegisterAll(Assembly assembly, IDependencyContainer container, string modDirectory)
+    public static int RegisterAll(Assembly assembly, IDependencyContainer container, string modDirectory, ILogger logger)
     {
         if (!Declared.TryGetValue(assembly, out var declarations))
             return 0;
 
-        var logger = container.Resolve<ILogger>();
         var read = 0;
 
         foreach (var declaration in declarations.Values)
