@@ -10,13 +10,17 @@ using ReadyM.Native.LowLevel;
 namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 
 /// <summary>
-/// The managed mod side's twin of ArchetypeRegistry: every archetype registration runs in its constructor, then it seals. Bound in
-/// step 3 it carries each staged call to ModArchetypeRegistration's same-named one, then completes it; bound in step 4b
-/// its lookups carry to ArchetypeRegistry's. It holds no ids and folds nothing: ArchetypeRegistry does both at its seal.
+/// The managed mod side's twin of ArchetypeRegistry: every archetype registration runs in its constructor, then it
+/// seals. Bound in step 3 it carries each staged call to ModArchetypeRegistration's same-named one, then completes it;
+/// bound in step 4b its lookups carry to ArchetypeRegistry's. It holds no ids and folds nothing: ArchetypeRegistry does
+/// both at its seal.
 /// </summary>
 internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
 {
-    /// <summary>What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed ArchetypeRegistry's two.</summary>
+    /// <summary>
+    /// What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed
+    /// ArchetypeRegistry's two.
+    /// </summary>
     public struct NativeBinding
     {
         public IntPtr RegisterArchetype;   // RegisterArchetypeDelegate

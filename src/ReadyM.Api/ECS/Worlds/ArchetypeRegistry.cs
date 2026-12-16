@@ -15,8 +15,8 @@ using ReadyM.Native.LowLevel;
 namespace ReadyM.Api.ECS.Worlds;
 
 /// <summary>
-/// Every archetype is a registration ArchetypeRegistry receives before it seals; which shape is a game's archetype is a declared
-/// fact the seal processes, as it does filters.
+/// Every archetype is a registration ArchetypeRegistry receives before it seals; which shape is a game's archetype is a
+/// declared fact the seal processes, as it does filters.
 /// </summary>
 internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
 {
@@ -446,7 +446,7 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
     internal bool TryGetArchetypeId(Entity entity, out ArchetypeId archetypeId)
         => _archetypeByEntityId.TryGetValue(entity.Id, out archetypeId);
 
-    /// <summary>Records a filter every archetype gets as the store seals; throws once sealed.</summary>
+    /// <summary>Records a filter every archetype gets as the registry seals; throws once sealed.</summary>
     public void RegisterFilter(IArchetypeBuilderCallback filter)
     {
         if (IsSealed)

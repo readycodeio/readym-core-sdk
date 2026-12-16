@@ -10,8 +10,8 @@ using Xunit;
 namespace ReadyM.Api.Tests;
 
 /// <summary>
-/// ArchetypeRegistry hands out archetype ids once, as its constructor ends: replicated archetypes first, then local ones, each by
-/// ordinal name. Before that an archetype has only its name.
+/// ArchetypeRegistry hands out archetype ids once, as its constructor ends: replicated archetypes first, then local
+/// ones, each by ordinal name. Before that an archetype has only its name.
 /// </summary>
 public sealed class ArchetypeIdTests
 {

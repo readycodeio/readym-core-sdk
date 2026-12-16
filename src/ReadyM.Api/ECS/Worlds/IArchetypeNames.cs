@@ -19,7 +19,9 @@ internal interface IArchetypeNames
     bool TryGetName(ArchetypeId archetypeId, out ArchetypeName name);
 }
 
-/// <summary>ArchetypeRegistry's <see cref="IArchetypeNames.TryGetArchetypeId"/> across the boundary, 1 for found.</summary>
+/// <summary>
+/// ArchetypeRegistry's <see cref="IArchetypeNames.TryGetArchetypeId"/> across the boundary, 1 for found.
+/// </summary>
 internal unsafe delegate byte TryGetArchetypeIdDelegate(NativeString256 name, ArchetypeId* archetypeId);
 
 /// <summary>ArchetypeRegistry's <see cref="IArchetypeNames.TryGetName"/> across the boundary, 1 for found.</summary>

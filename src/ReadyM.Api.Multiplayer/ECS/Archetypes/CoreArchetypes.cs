@@ -3,7 +3,7 @@ using ReadyM.Api.Idents;
 
 namespace ReadyM.Api.Multiplayer.ECS.Archetypes;
 
-/// <summary>The core archetypes' ids, looked up once from the sealed store.</summary>
+/// <summary>The core archetypes' ids, looked up once from the sealed registry.</summary>
 internal sealed class CoreArchetypes(IArchetypeNames names)
 {
     public ArchetypeId WorldArchetype { get; } = names.GetArchetypeId(CoreArchetypeNames.World);

@@ -212,9 +212,9 @@ internal sealed class FakeRelay : IDisposable
     };
 
     /// <summary>
-    /// Stands in for ModArchetypeRegistration and the sealed ArchetypeRegistry: builds the shapes' twin over the assembly's archetype
-    /// registrations, with the change components' filter as the managed mod side's container has it, and binds it to
-    /// this relay's three calls and two lookups.
+    /// Stands in for ModArchetypeRegistration and the sealed ArchetypeRegistry: builds the shapes' twin over the
+    /// assembly's archetype registrations, with the change components' filter as the managed mod side's container has
+    /// it, and binds it to this relay's three calls and two lookups.
     /// </summary>
     internal void RegisterShapes(Assembly assembly)
     {
