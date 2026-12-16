@@ -105,7 +105,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
         }
     }
 
-    private readonly EntityStore _wrapped;
+    private readonly EntityStore _entities;
 
     private readonly ILogger _logger;
 
@@ -158,16 +158,16 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
     /// ids.
     /// </summary>
     /// <param name="bindings">Which shapes are the game's archetypes, merged into them at the seal.</param>
-    public Store(EntityStore wrapped, ILogger logger, IEnumerable<IArchetypeRegistration> registrations,
+    public Store(EntityStore entities, ILogger logger, IEnumerable<IArchetypeRegistration> registrations,
         IEnumerable<IArchetypeShapeBindings> bindings)
     {
-        _wrapped = wrapped;
+        _entities = entities;
         _logger = logger;
         _consCallback = new CreateEntityBatchCallback();
         _nativeInitCallback = new NativeInitCallback();
 
         SystemRoot = new SystemRoot();
-        SystemRoot.AddStore(wrapped);
+        SystemRoot.AddStore(entities);
 #if DEBUG
         SystemRoot.SetMonitorPerf(true);
 #endif
@@ -182,7 +182,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
         // After the seal, so a constructor that throws leaves nothing to dispose
         _pinnedDelegates = new PinnedDelegateStore(logger);
 
-        wrapped.OnEntityDelete += ev =>
+        entities.OnEntityDelete += ev =>
         {
             AssertThreadId();
             _modEntityDeletedCallback?.Invoke(ev.Entity.RawEntity);
@@ -413,7 +413,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames, IDisp
             throw new ArgumentException($"Archetype with ID {archetypeId} is not registered.");
         }
 
-        var batch = _wrapped.Batch();
+        var batch = _entities.Batch();
         var builder = new EntityBuilder(batch);
         entry.Constructor.Invoke(batch);
         setComponents?.Invoke(builder);
