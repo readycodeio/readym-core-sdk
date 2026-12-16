@@ -1,5 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
+﻿using DryIoc;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Mods;
@@ -7,83 +6,92 @@ using ReadyM.SDK.Mods;
 namespace ReadyM.SDK.Tests.Mods;
 
 /// <summary>
-/// What a mod is entered through: one class the loader builds out of the container and starts.
+/// What a mod is entered through: one class its loader creates with no container, whose Register adds to the
+/// container in the scan and whose Init resolves out of it once the container is built.
 /// </summary>
 /// <remarks>
-/// Built through the registry rather than through a loader, because the two loaders differ in
-/// everything except this: they hand over an assembly, a container and the mod's own folder.
+/// Created through the registry rather than through a loader, because the two loaders differ in
+/// everything except this: they hand over an assembly and the mod's own folder.
 /// </remarks>
 public class ModEntryTests
 {
     private readonly TestContainer _container = new();
 
+    private readonly Witness _witness = new();
+
     public ModEntryTests()
-    {
-        // As a host does. Reading a mod's config reports what it found through it.
-        _container.RegisterSingleton<ILogger>(NullLogger.Instance);
-    }
+        => _container.RegisterSingleton(_witness);
 
-    private IModEntry? Init(string directory = "mods/example")
-        => ModEntryRegistry.Init(typeof(ExampleEntry).Assembly, _container, directory);
+    private static ExampleEntry Create(string directory = "mods/example")
+        => (ExampleEntry)ModEntryRegistry.Create(typeof(ExampleEntry).Assembly, directory)!;
 
     [Fact]
-    public void An_assembly_that_declares_one_says_so()
-        => Assert.True(ModEntryRegistry.Declares(typeof(ExampleEntry).Assembly));
+    public void Create_makes_the_entry_with_no_container()
+        => Assert.IsType<ExampleEntry>(ModEntryRegistry.Create(typeof(ExampleEntry).Assembly, "mods/example"));
 
     [Fact]
-    public void An_assembly_that_declares_none_says_so()
-        => Assert.False(ModEntryRegistry.Declares(typeof(IModEntry).Assembly));
+    public void An_assembly_that_declares_none_creates_nothing()
+        => Assert.Null(ModEntryRegistry.Create(typeof(IModEntry).Assembly, "mods/example"));
 
-    /// <summary>
-    /// The whole point: what it asks for in its constructor is resolved, not passed in by the loader.
-    /// </summary>
-    [Fact]
-    public void The_entry_point_is_built_out_of_the_container()
-    {
-        _container.RegisterSingleton(new Dependency("wired"));
-
-        Assert.Equal("wired", ((ExampleEntry)Init()!).Saw);
-    }
-
-    [Fact]
-    public void Its_init_runs()
-    {
-        _container.RegisterSingleton(new Dependency("wired"));
-
-        Assert.True(((ExampleEntry)Init()!).Initialized);
-    }
-
-    /// <summary>
-    /// Pushed in after the constructor, so it is the folder by the time anything the mod does reads it.
-    /// </summary>
+    /// <summary>Pushed in by Create, so it is the folder by the time Register or Init reads it.</summary>
     [Fact]
     public void It_is_told_which_folder_it_was_loaded_from()
-    {
-        _container.RegisterSingleton(new Dependency("wired"));
+        => Assert.Equal("mods/elsewhere", Create("mods/elsewhere").ModDirectory);
 
-        Assert.Equal("mods/example", ((ExampleEntry)Init("mods/example")!).ModDirectory);
+    [Fact]
+    public void Register_adds_to_the_container_and_resolves_nothing()
+    {
+        IModEntry entry = Create();
+
+        entry.Register(_container);
+
+        Assert.True(_container.Container.IsRegistered<Dependency>());
+        Assert.Equal(0, _witness.Built);
     }
 
-    /// <summary>One instance, so a service taking the entry point and the loader see the same object.</summary>
     [Fact]
-    public void It_is_the_one_the_container_hands_out()
+    public void Init_resolves_what_register_added()
     {
-        _container.RegisterSingleton(new Dependency("wired"));
+        var entry = Create();
 
-        Assert.Same(Init(), _container.Resolve<ExampleEntry>());
+        ((IModEntry)entry).Register(_container);
+        ((IModEntry)entry).Init(_container);
+
+        Assert.Same(_container.Resolve<Dependency>(), entry.Saw);
+        Assert.Equal(1, _witness.Built);
+    }
+
+    [Fact]
+    public void The_container_never_holds_an_entry()
+    {
+        IModEntry entry = Create();
+
+        entry.Register(_container);
+        entry.Init(_container);
+
+        Assert.False(_container.Container.IsRegistered<ExampleEntry>());
+        Assert.False(_container.Container.IsRegistered<IModEntry>());
     }
 
     private sealed class TestContainer : DependencyContainerBase;
 }
 
-public sealed record Dependency(string Value);
+public sealed class Witness
+{
+    public int Built { get; set; }
+}
+
+public sealed class Dependency
+{
+    public Dependency(Witness witness) => witness.Built++;
+}
 
 [ModEntry]
-public sealed partial class ExampleEntry(Dependency dependency)
+public sealed partial class ExampleEntry
 {
-    public string Saw { get; } = dependency.Value;
+    public Dependency? Saw { get; private set; }
 
-    public bool Initialized { get; private set; }
+    private void Register(IDependencyRegistrar services) => services.RegisterSingleton<Dependency>();
 
-    private void Init() => Initialized = true;
+    private void Init(IDependencyResolver services) => Saw = services.Resolve<Dependency>();
 }

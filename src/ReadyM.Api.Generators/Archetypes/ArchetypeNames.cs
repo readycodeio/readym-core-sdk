@@ -110,7 +110,9 @@ internal static class ArchetypeNames
 
     public const string ModEntry = "global::ReadyM.SDK.Mods.IModEntry";
 
-    public const string ModEntryRegistry = "global::ReadyM.SDK.Mods.ModEntryRegistry";
+    public const string DependencyRegistrar = "global::ReadyM.Api.DI.IDependencyRegistrar";
+
+    public const string DependencyResolver = "global::ReadyM.Api.DI.IDependencyResolver";
 
     public const string ModConfigRegistry = "global::ReadyM.SDK.Mods.ModConfigRegistry";
 

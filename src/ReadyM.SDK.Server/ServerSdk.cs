@@ -43,8 +43,6 @@ internal static class ServerSdk
         ExtensionNativeInit.Use(api);
         ExtensionNativeDelete.Use(api);
 
-        RpcHandlerRegistry.RegisterAll(services, RpcSide.Server);
-
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
         services.RegisterSingleton<Events.ServerNetworkedEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
