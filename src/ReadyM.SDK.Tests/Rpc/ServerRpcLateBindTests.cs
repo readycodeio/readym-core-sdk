@@ -64,7 +64,28 @@ public sealed class ServerRpcLateBindTests : IDisposable
         Assert.Equal(1, _lateBinds);
     }
 
-    /// <summary>A mod that also registers the instance under the API it implements, as the chat mod does.</summary>
+    /// <summary>A mod that maps the API it implements onto the class, as the chat mod does.</summary>
+    [Fact]
+    public void Resolved_through_a_mapped_role_it_has_its_late_bound_members()
+    {
+        _container.RegisterMapping<IRole, Handlers>();
+
+        var handlers = (Handlers)_container.Resolve<IRole>();
+
+        Assert.Same(_container.Resolve<RpcApi>(), handlers.BoundRpc);
+    }
+
+    [Fact]
+    public void Resolved_through_a_mapped_role_and_as_the_class_it_is_one_instance_late_bound_once()
+    {
+        _container.RegisterMapping<IRole, Handlers>();
+
+        Assert.Same(_container.Resolve<IRole>(), _container.Resolve<Handlers>());
+        Assert.Same(_container.Resolve<Handlers>(), Assert.Single(_container.ResolveAll<IRole>()));
+        Assert.Equal(1, _lateBinds);
+    }
+
+    /// <summary>A mod that also registers the instance under the API it implements by hand.</summary>
     [Fact]
     public void Also_registered_by_hand_under_a_role_it_is_one_instance_late_bound_and_started_once()
     {
