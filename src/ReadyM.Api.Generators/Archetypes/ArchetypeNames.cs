@@ -45,7 +45,7 @@ internal static class ArchetypeNames
     public const string Archetype = "global::ReadyM.SDK.Archetypes.IArchetype";
     public const string Mixin = "global::ReadyM.SDK.Archetypes.IArchetypeMixin";
     public const string Component = "global::Friflo.Engine.ECS.IComponent";
-    public const string Registry = "global::ReadyM.SDK.Archetypes.ArchetypeRegistry";
+    public const string ArchetypeRegistrationHelper = "global::ReadyM.SDK.Archetypes.ArchetypeRegistrationHelper";
     public const string Indexed = "global::ReadyM.SDK.Archetypes.IIndexed";
     
     /// <summary>Matched against a symbol's ToDisplayString, which carries no global:: prefix.</summary>

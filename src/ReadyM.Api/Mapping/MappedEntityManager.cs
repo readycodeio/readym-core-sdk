@@ -3,11 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Friflo.Engine.ECS;
 using ReadyM.Api.ECS.Components;
-using ReadyM.Api.ECS.Worlds;
 
 namespace ReadyM.Api.Mapping;
 
-internal class MappedEntityManager<TGameObject>(Store world) : IMappedEntityManager<TGameObject>
+internal class MappedEntityManager<TGameObject>(EntityStore world) : IMappedEntityManager<TGameObject>
 {
     private readonly ComponentIndex<MappingComponent<TGameObject>, TGameObject?> _ix = world.ComponentIndex<MappingComponent<TGameObject>, TGameObject?>();
 

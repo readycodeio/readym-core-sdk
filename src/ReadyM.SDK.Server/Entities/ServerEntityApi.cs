@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
+using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Mapping.Data;
 using ReadyM.Api.Multiplayer.Interop;
@@ -34,17 +35,12 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     private readonly CreateNetworkedEntityDelegate _createNetworkedEntity;
     private readonly CreateNetworkedEntityInScopeDelegate _createNetworkedEntityInScope;
     private readonly DeleteNetworkedEntityDelegate _deleteEntity;
-    private readonly RegisterArchetypeDelegate _registerArchetype;
-    private readonly ResolveArchetypeDelegate _resolveArchetype;
-    private readonly AddArchetypeTagDelegate? _addArchetypeTag;
     private readonly MakeResidentDelegate? _makeResident;
     private readonly EndResidencyDelegate? _endResidency;
     private readonly IsResidentDelegate? _isResident;
     private readonly MakeResidentOfCellDelegate? _makeResidentOfCell;
-    // FixMe(2026-10-18-twins-archetypes): each set's archetype id is resolved or registered on the host on first use, after Store
-    // sealed, and cached here. The shapes' archetypes become registrations Store receives before it seals, and a holder
-    // built from the sealed Store gives their ids.
-    private readonly Dictionary<ComponentSet, ArchetypeId> _archetypeIds = new();
+    // A shape's archetype is the one under its name, which the twin answers from bind step 4b
+    private readonly IArchetypeNames _names;
     private readonly ModAllComponentRegistry _registry;
     private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
@@ -58,10 +54,11 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     /// <param name="dimensions">Asked for the dimension an entity is in.</param>
     public ServerEntityApi(
         EcsApiPointers pointers,
-        ArchetypePointers archetypes,
+        IArchetypeNames names,
         ModAllComponentRegistry registry,
         DimensionApi dimensions)
     {
+        _names = names;
         _registry = registry;
         _dimensions = dimensions;
         _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(pointers.Query);
@@ -78,11 +75,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         _createNetworkedEntity = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityDelegate>(pointers.CreateNetworkedEntity);
         _createNetworkedEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityInScopeDelegate>(pointers.CreateNetworkedEntityInScope);
         _deleteEntity = Marshal.GetDelegateForFunctionPointer<DeleteNetworkedEntityDelegate>(pointers.DeleteNetworkedEntity);
-        _registerArchetype = Marshal.GetDelegateForFunctionPointer<RegisterArchetypeDelegate>(archetypes.RegisterArchetype);
-        _resolveArchetype = Marshal.GetDelegateForFunctionPointer<ResolveArchetypeDelegate>(archetypes.ResolveArchetype);
-        _addArchetypeTag = archetypes.AddArchetypeTag == IntPtr.Zero
-            ? null
-            : Marshal.GetDelegateForFunctionPointer<AddArchetypeTagDelegate>(archetypes.AddArchetypeTag);
         _makeResident = pointers.MakeResident == IntPtr.Zero
             ? null
             : Marshal.GetDelegateForFunctionPointer<MakeResidentDelegate>(pointers.MakeResident);
@@ -129,11 +121,11 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
 
     /// <summary>Whether the entity is networked is what its archetype declared, whatever components it holds.</summary>
     /// <param name="owner">Null leaves it the server's.</param>
-    public RawEntity Create(ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
+    public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
     {
         _scope.RefuseIfInQuery("Creating an entity");
 
-        var archetype = ArchetypeOf(components);
+        var archetype = _names.GetArchetypeId(new ArchetypeName(shape.FullName!));
         var named = owner.HasValue ? (byte)1 : (byte)0;
 
         var created = scope switch
@@ -149,147 +141,8 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         if (scope is { } asked && created.Id == 0)
             throw new InvalidEntityException($"Scope {asked.Id} is gone.");
 
-        return Created(created, components);
+        return created;
     }
-
-    // FixMe(2026-10-18-twins-archetypes): resolves, registers and tags a set's archetype on first use, after Store sealed. It reads
-    // the id from a holder built from the sealed Store instead.
-    private ArchetypeId ArchetypeOf(ComponentSet components)
-    {
-        if (_archetypeIds.TryGetValue(components, out var id))
-            return id;
-
-        id = Tagged(components, Bound(components) ?? Local(components));
-        _archetypeIds.Add(components, id);
-        return id;
-    }
-
-    /// <summary>
-    /// Registers an archetype under its full name for every replicated shape the game does not bind. A client
-    /// does the same with the shapes it loads, so the two agree on the ids as long as they load the same ones.
-    /// </summary>
-    // FixMe(2026-10-18-twins-archetypes): registers the replicated shapes on the host after Store sealed, so they take the next
-    // ids in the order they load. They become registrations Store receives before it seals.
-    internal int RegisterReplicatedShapes()
-    {
-        var registered = 0;
-
-        foreach (var (shape, name, components) in ArchetypeContributions.Replicated())
-        {
-            if (Binds(shape))
-                continue;
-
-            Register(components, new NativeString256(name, useWide: false));
-            registered++;
-        }
-
-        return registered;
-    }
-
-    /// <summary>
-    /// Settles the archetype of every shape that declared tags.
-    /// </summary>
-    // FixMe(2026-10-18-twins-archetypes): tags the shapes' archetypes on the host after Store sealed. The tags become part of
-    // the registrations Store receives before it seals.
-    internal int ApplyDeclaredTags()
-    {
-        var applied = 0;
-
-        foreach (var shape in ArchetypeRegistry.TaggedShapes())
-        {
-            if (Activator.CreateInstance(shape) is not IArchetypeQueryable queryable)
-                continue;
-
-            var components = ArchetypeRegistry.SetFor(shape, queryable.Components);
-
-            if (components.Replicated && !Binds(shape))
-                continue;
-
-            ArchetypeOf(components);
-            applied++;
-        }
-
-        return applied;
-    }
-
-    /// <summary>Whether this game registers an archetype for the shape.</summary>
-    private bool Binds(Type shape)
-        => shape.FullName is { } name && _resolveArchetype(new NativeString256(name, useWide: false)) >= 0;
-
-    /// <summary>Puts the shape's [Tag]s on the archetype, once, as it is first resolved.</summary>
-    // FixMe(2026-10-18-twins-archetypes): adds a shape's tags to its archetype after Store sealed. The tags become part of its
-    // registration.
-    private ArchetypeId Tagged(ComponentSet components, ArchetypeId archetype)
-    {
-        if (_addArchetypeTag is null
-            || ArchetypeRegistry.ShapeOf(components) is not { } shape)
-            return archetype;
-
-        foreach (var tag in ArchetypeRegistry.TagsFor(shape))
-        {
-            if (tag.FullName is not { } name)
-                continue;
-
-            if (_addArchetypeTag(archetype, new NativeString256(name, useWide: false)) == 0)
-                throw new InvalidOperationException(
-                    $"{shape.FullName} asks for the tag {name}, which this game's ECS does not know. A tag "
-                    + "reaches the schema by being registered with the rest of them before the mods load.");
-        }
-
-        return archetype;
-    }
-
-    /// <summary>The archetype registered under the shape's name, or null when there is none.</summary>
-    // FixMe(2026-10-18-twins-archetypes): resolves the shape's archetype by name through a pointer on first use. A holder built
-    // from the sealed Store gives the id.
-    private ArchetypeId? Bound(ComponentSet components)
-    {
-        if (ArchetypeRegistry.ShapeOf(components)?.FullName is not { } shape)
-            return null;
-
-        var id = _resolveArchetype(new NativeString256(shape, useWide: false));
-
-        if (id > byte.MaxValue)
-            throw new InvalidOperationException(
-                $"The relay gave {shape} the archetype id {id}, and an archetype's id is one byte.");
-
-        return id >= 0 ? new ArchetypeId((byte)id) : null;
-    }
-
-    /// <summary>A fresh archetype for a set that never leaves this side.</summary>
-    // FixMe(2026-10-18-twins-archetypes): registers an unnamed archetype on first use, after Store sealed. Local shapes become
-    // named registrations Store receives before it seals.
-    private ArchetypeId Local(ComponentSet components)
-    {
-        // Registered now, its id would depend on what this side happened to create first, and the client would
-        // read the entity as whatever it gave that id to.
-        if (components.Replicated)
-            throw new InvalidOperationException(
-                $"{ArchetypeRegistry.ShapeOf(components)?.FullName ?? components.ToString()} replicates, but "
-                + "no archetype was registered for it. The SDK registers one for every replicated shape loaded "
-                + "by the time the mods start. An archetype that never leaves this side is "
-                + "[Archetype(Networked = false)].");
-
-        // Unnamed: a local shape declares no stable name yet, so its entities are not persisted.
-        return Register(components, NativeString256.Null);
-    }
-
-    // A component holding a native collection has no memory until this runs, so it happens as the
-    // entity is created rather than being left to whoever writes the shape first. What a shape asked
-    // to run follows, once the entity is whole.
-    private RawEntity Created(RawEntity rawEntity, ComponentSet components)
-    {
-        var handle = new EntityHandle(rawEntity, this);
-
-        if (NativeInitRegistry.Any)
-            NativeInitRegistry.InitAll(handle, components);
-
-        if (CreateHandlerRegistry.Any)
-            CreateHandlerRegistry.RunAll(handle);
-
-        return rawEntity;
-    }
-
 
     public bool Delete(RawEntity rawEntity)
     {
@@ -315,26 +168,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
             _deleteEntity(rawEntity, MatchRevision);
 
         _scope.Clear();
-    }
-
-    // FixMe(2026-10-18-twins-archetypes): registers an archetype on the host through a pointer after Store sealed and takes the
-    // id it hands back. It becomes a registration Store receives before it seals.
-    private ArchetypeId Register(ComponentSet components, NativeString256 name)
-    {
-        var ids = new List<int>(ResolveIds(components));
-
-        foreach (var component in components.Types)
-        {
-            if (ChangeComponents.Of(component) is { } change && _registry.TryGetComponentId(change, out var changeId) && !ids.Contains(changeId))
-                ids.Add(changeId);
-        }
-
-        var native = new NativeList<int>(ids.Count, AllocatorKind.Default);
-
-        foreach (var id in ids)
-            native.Add(id);
-
-        return _registerArchetype(name, native);
     }
 
     public unsafe bool TryGetScope(RawEntity entity, out RawEntity scope)

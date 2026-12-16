@@ -72,11 +72,12 @@ internal interface IEntityApi
     /// <summary>Whether the entity carries every component of the set. An empty set matches anything.</summary>
     bool HasComponents(RawEntity rawEntity, ComponentSet components);
 
+    /// <param name="shape">The shape whose archetype the entity is created as; an undeclared one throws.</param>
     /// <param name="owner">
     /// Who this entity belongs to. Null is the default: the server for a server, the local player for a client.
     /// </param>
     /// <exception cref="StructuralChangeInQueryException">A query is running.</exception>
-    RawEntity Create(ComponentSet components, RawEntity? scope = null, PlayerId? owner = null);
+    RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null);
 
     /// <summary>
     /// Removes the entity, or, inside a query, records that it is to be removed once the loop ends.

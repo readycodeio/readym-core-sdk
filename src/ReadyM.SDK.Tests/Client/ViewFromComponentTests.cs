@@ -257,9 +257,16 @@ public class ViewFromComponentBehaviourTests : ClientSdkTest
 /// A write through a view made in place goes to the same policy as a write through the shape: the API is the one
 /// of the handle that was passed, and the entity is the one that was passed.
 /// </summary>
-public class ViewWritePolicyTests
+public class ViewWritePolicyTests : IDisposable
 {
     private readonly EntityStore _store = new();
+
+    // The IArchetypeNames every entity api here asks, over the same entities
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
+
+    public ViewWritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
+
+    public void Dispose() => _archetypes.Dispose();
 
     private (Entity Entity, EntityHandle World) Install(bool gameCopiesIn)
     {
@@ -267,6 +274,8 @@ public class ViewWritePolicyTests
         var api = new ClientEntityApi(
             _store,
             NullLogger<ClientEntityApi>.Instance,
+            _archetypes,
+            _archetypes,
             new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
 
         var entity = _store.CreateEntity(new TelemetryComponent());

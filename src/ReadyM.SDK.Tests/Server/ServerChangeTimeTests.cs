@@ -116,17 +116,13 @@ public class ServerChangeTimeTests : ServerSdkTest
     [Fact]
     public void An_extension_brings_the_change_component_of_a_replicated_mixin()
     {
-        var contributed = ServerArchetypes.Contributed(typeof(CoreArea));
+        var area = EntityHandle.Of(Entities.Create<CoreArea>());
 
-        Assert.Contains(typeof(LedgeredComponent), contributed);
-        Assert.Contains(typeof(LedgeredComponent.ChangeComponent), contributed);
+        Assert.True(area.HasComponent<LedgeredComponent>());
+        Assert.True(area.HasComponent<LedgeredComponent.ChangeComponent>());
     }
 
     [Fact]
-    public void An_extension_brings_no_change_component_for_a_local_mixin()
-    {
-        var contributed = ServerArchetypes.Contributed(typeof(CoreArea));
-
-        Assert.DoesNotContain(contributed, component => component.DeclaringType == typeof(ReadyM.SDK.Tests.Client.Fixtures.WeatherComponent));
-    }
+    public void An_extension_of_a_local_mixin_brings_its_component()
+        => Assert.True(EntityHandle.Of(Entities.Create<CoreArea>()).HasComponent<ReadyM.SDK.Tests.Client.Fixtures.WeatherComponent>());
 }

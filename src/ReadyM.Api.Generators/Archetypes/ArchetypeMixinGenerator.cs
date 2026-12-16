@@ -115,7 +115,7 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             ChunkViewEmitter.EmitQueryBinding(writer, model, view);
         }
 
-        ExtendsEmitter.Emit(writer, model, compilation);
+        ExtendsEmitter.Emit(writer, model);
         ExtendedMemberEmitter.Emit(writer, model, chunks, client);
         ComponentRegistrationEmitter.Emit(writer, model);
         ReplicationEmitter.Emit(writer, model);

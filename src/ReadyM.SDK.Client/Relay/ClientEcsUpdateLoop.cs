@@ -12,7 +12,7 @@ namespace ReadyM.SDK.Client.Relay;
 /// This class is responsible for scheduling ECS operations on the client side. The current implementation assumes
 /// that the update loop tick will be called externally from the game code, on the appropriate thread.
 /// </summary>
-internal class ClientEcsUpdateLoop(Store world, ILogger logger)
+internal class ClientEcsUpdateLoop(ArchetypeRegistry archetypes, ILogger logger)
 {
     public event Action? OnStarted;
     public event Action? OnStopped;
@@ -63,7 +63,7 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
         _applicationTime += deltaTime;
 
         using var internedStrings = InternedStrings.Enter(InternedStringIndex);
-        world.SystemRoot.Update(new UpdateTick(deltaTime, _applicationTime));
+        archetypes.SystemRoot.Update(new UpdateTick(deltaTime, _applicationTime));
         return true;
     }
 
@@ -123,17 +123,17 @@ internal class ClientEcsUpdateLoop(Store world, ILogger logger)
 
     public void AddSystem(BaseSystem system)
     {
-        world.SystemRoot.Add(system);
+        archetypes.SystemRoot.Add(system);
     }
 
     public void AddSystem<T>()
         where T : BaseSystem, new()
     {
-        world.SystemRoot.Add(new T());
+        archetypes.SystemRoot.Add(new T());
     }
 
     public void RemoveSystem(BaseSystem system)
     {
-        world.SystemRoot.Remove(system);
+        archetypes.SystemRoot.Remove(system);
     }
 }

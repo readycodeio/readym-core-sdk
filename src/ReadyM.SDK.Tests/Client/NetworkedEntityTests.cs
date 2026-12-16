@@ -40,11 +40,12 @@ public class NetworkedEntityTests : IDisposable
 
         var store = new EntityStore();
 
-        // What a game does for each of its shapes, so a create lands on an archetype both sides name.
-        var shapes = new BoundShapes(typeof(Area), typeof(Prop), typeof(Rig), typeof(Borrowed), typeof(Signpost));
+        // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
+        Archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
 
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
+        _container.RegisterSingleton(Archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(Archetypes);
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -53,29 +54,23 @@ public class NetworkedEntityTests : IDisposable
         _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
 
-        World = _container.Resolve<Store>();
-        World.SetThread(Thread.CurrentThread);
-
-        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
-        // built from the sealed Store replaces the table.
-        {
-            _bound = shapes.Bind(World);
-            ArchetypeBindings.Use(_bound);
-        }
+        Archetypes.SetThread(Thread.CurrentThread);
 
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();
     }
 
-    private Store World { get; }
+    private ArchetypeRegistry Archetypes { get; }
 
     private IEntities Entities { get; }
 
     private INetworkedEntityManager Networked { get; }
 
-    public void Dispose() => _container.Dispose();
-
-    private readonly Dictionary<string, ArchetypeId> _bound;
+    public void Dispose()
+    {
+        _container.Dispose();
+        Archetypes.Dispose();
+    }
 
     // -- what decides it ---------------------------------------------------------------------------
 
@@ -216,57 +211,35 @@ public class NetworkedEntityTests : IDisposable
     // -- landing on the archetype the other side knows ---------------------------------------------
 
     /// <summary>
-    /// Archetype ids travel on the wire and are positional, so a create has to land on the one the
-    /// game registered rather than mint a fresh one only this side can name.
+    /// Archetype ids travel on the wire and are positional, so a create has to land on the one registered under the
+    /// shape's name, which both sides name alike, rather than mint a fresh one only this side can name.
     /// </summary>
     [Fact]
-    public void A_networked_entity_is_made_of_the_archetype_the_game_bound()
+    public void A_networked_entity_is_made_of_the_archetype_under_its_name()
     {
         var rig = Entities.Create<Rig>();
 
-        Assert.Equal(_bound[typeof(Rig).FullName!], Archetype(rig));
+        Assert.Equal(Archetypes.GetArchetypeId(ArchetypeName.Of<Rig>()), Archetype(rig));
     }
 
-    /// <summary>
-    /// Minting one here would reach the server under a name only this side knows, so it is refused
-    /// at the create rather than at the entity's first hop.
-    /// </summary>
+    /// <summary>A replicated shape the game does not bind has the archetype declared under its own name, on both sides.</summary>
     [Fact]
-    public void A_replicating_shape_the_game_never_bound_cannot_be_created()
-    {
-        var refused = Assert.Throws<InvalidOperationException>(() => Entities.Create<Unbound>());
-
-        Assert.Contains(typeof(Unbound).FullName!, refused.Message);
-    }
-
-    /// <summary>Unless the SDK's pass registered one under its name, as the server does with the same shapes.</summary>
-    // FixMe(2026-10-18-twins-archetypes): the SDK's pass registers the shape through Store's late path, after the seal.
-    // It goes with the late path.
-    [Fact]
-    public void A_replicating_shape_the_game_never_bound_is_registered_by_the_sdk()
-    {
-        foreach (var (shape, archetype) in ClientArchetypes.RegisterReplicated(World, _bound))
-            _bound[shape] = archetype;
-
-        ArchetypeBindings.Use(_bound);
-
-        Assert.True(World.TryGetArchetypeId(ArchetypeName.Of<Unbound>(), out var registered));
-        Assert.Equal(registered, Archetype(Entities.Create<Unbound>()));
-    }
+    public void A_replicating_shape_the_game_never_bound_is_made_of_the_archetype_under_its_name()
+        => Assert.Equal(Archetypes.GetArchetypeId(ArchetypeName.Of<Unbound>()), Archetype(Entities.Create<Unbound>()));
 
     // -- reading what the SDK does not name --------------------------------------------------------
 
     private bool Has<TComponent>(object shape) where TComponent : struct, IComponent
-        => World.GetEntityByRawEntity(RawOf(shape)).HasComponent<TComponent>();
+        => _container.Resolve<EntityStore>().GetEntityByRawEntity(RawOf(shape)).HasComponent<TComponent>();
 
     private PlayerId Owner(object shape)
-        => World.GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().Owner;
+        => _container.Resolve<EntityStore>().GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().Owner;
 
     private ArchetypeId Archetype(object shape)
-        => World.GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().Archetype;
+        => _container.Resolve<EntityStore>().GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().Archetype;
 
     private NetworkId NetIdOf(object shape)
-        => World.GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().NetId;
+        => _container.Resolve<EntityStore>().GetEntityByRawEntity(RawOf(shape)).GetComponent<MetadataComponent>().NetId;
 
     private static RawEntity RawOf(object shape)
         => shape switch

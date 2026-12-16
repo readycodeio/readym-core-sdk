@@ -83,8 +83,8 @@ internal sealed class ModNetworkedComponentRegistry(
     public NetworkedModComponentEntry GetModComponentEntry(string typeFullName)
         => throw OnlyOnTheAotSide(typeFullName);
 
-    // FixMe(2026-10-18-twins-archetypes): no id reaches this side yet, so these throw. They answer from what Bind step 3
-    // hands over once a reader on this side needs them.
+    // FixMe(2026-10-20-twins-bindings): no id reaches this side yet, so these throw. They answer from what a bind step of
+    // their own hands over, once a reader here needs them.
     public NetworkedComponentId GetNetworkedComponentId(Type type)
         => throw NoIdsYet(type.FullName!);
 

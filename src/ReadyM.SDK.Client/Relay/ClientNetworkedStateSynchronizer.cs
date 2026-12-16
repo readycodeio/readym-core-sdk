@@ -245,7 +245,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
     // so the two stay in order.
     private void Tell(Action<ClientLedger, CellId[]> request, CellId[] cells)
     {
-        if (State.World.IsOnOwnThread)
+        if (State.Archetypes.IsOnOwnThread)
             request(Ledger, cells);
         else
             _receiveSystem.Scheduler.Schedule(static (_, self, request0, cells0) => request0(self.Ledger, cells0), this, request, cells);

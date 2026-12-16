@@ -58,7 +58,8 @@ internal class ClientState : IDisposable
         public FullAreaId? CurrentAreaId { get; internal set; }
     }
 
-    private readonly Store _world;
+    private readonly ArchetypeRegistry _archetypes;
+    private readonly EntityStore _world;
     private readonly INetworkedEntityManager _netEntity;
     private readonly IRelayClient _relayClient;
     private readonly ILogger _logger;
@@ -104,7 +105,9 @@ internal class ClientState : IDisposable
     public Entity? LocalPlayerEntity
         => _localPlayerEntry?.PlayerEntity;
 
-    internal Store World => _world;
+    internal ArchetypeRegistry Archetypes => _archetypes;
+
+    internal EntityStore World => _world;
 
     public BaseSystem System
         => _system;
@@ -179,11 +182,13 @@ internal class ClientState : IDisposable
     public event Action<PlayerId, FullAreaId, OtherPlayerOutsideAreaReason>? OnOtherPlayerOutsideArea;
 
     public ClientState(
-        Store world,
+        ArchetypeRegistry archetypes,
+        EntityStore world,
         INetworkedEntityManager netEntity,
         IRelayClient relayClient,
         ILogger logger)
     {
+        _archetypes = archetypes;
         _world = world;
         _netEntity = netEntity;
         _relayClient = relayClient;

@@ -28,7 +28,7 @@ namespace ReadyM.SDK.Tests.Events;
 /// </summary>
 public class NetworkedEventThreadTests : IDisposable
 {
-    private readonly Store _world = new(new EntityStore(), NullLogger.Instance, Array.Empty<IArchetypeRegistration>());
+    private readonly ArchetypeRegistry _archetypes = new(new EntityStore(), NullLogger.Instance, Array.Empty<IArchetypeRegistration>(), []);
 
     private readonly FakeRpcClient _relay = new();
 
@@ -44,9 +44,11 @@ public class NetworkedEventThreadTests : IDisposable
     public NetworkedEventThreadTests()
     {
         // The test's own thread stands in for the ECS thread, the way a host marks its own before ticking
-        _world.SetThread(Thread.CurrentThread);
+        _archetypes.SetThread(Thread.CurrentThread);
 
         // A server mod asks the host through its entity api, which the fake relay answers for the thread that built it
+        // No shape is created here, so the harness's own assembly, which declares none, is enough
+        _host.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = _host.CreateEntityApi();
         var scopes = new ServerNetworkedEventScopes(api);
 
@@ -67,9 +69,10 @@ public class NetworkedEventThreadTests : IDisposable
         _server.Dispose();
         _rpc.Dispose();
         _host.Dispose();
+        _archetypes.Dispose();
     }
 
-    private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _world);
+    private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes);
 
     private INetworkedEvents Server() => new ServerNetworkedEvents(_server, _server.Resolve<IEntityApi>());
 

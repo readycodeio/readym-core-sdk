@@ -1,31 +1,24 @@
+using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
-/// <summary>
-/// Tells the SDK the archetype exists, which is what a host reads to hand its components over.
-/// </summary>
-/// <remarks>
-/// Every archetype, not only one something extends or creates. A shape a mod keeps to itself has
-/// components the host has never heard of until this, and the first query for it asks the host for
-/// an id of a component that was never registered.
-/// </remarks>
-// FixMe(2026-10-18-twins-archetypes): fills the static ArchetypeRegistry from a module initializer. It registers an
-// archetype registration in the container instead.
+/// <summary>Registers the archetype's one declaration, its components and its tags, in the container a loader passes.</summary>
 internal static class DeclarationEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
+    public static void Emit(SourceWriter writer, DeclarationModel model)
     {
         writer.Line();
         writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 
+        // typeof rather than a name, so the compiler is the one that says a tag is misspelt or is not visible from here
+        var tags = string.Concat(
+            model.Tags.Select(tag => $", typeof({tag.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})"));
+
         using (writer.Braces($"internal static class {model.Name}Declared"))
         {
-            if (ExtendsEmitter.HasModuleInitializer(compilation))
-                writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-            using (writer.Braces("public static void Register()"))
-                writer.Line($"{ArchetypeNames.Registry}.Declare(typeof({model.QualifiedName}));");
+            writer.Line($"public static void Register({ArchetypeNames.DependencyContainer} services)");
+            writer.Line($"    => {ArchetypeNames.ArchetypeRegistrationHelper}.Declare<{model.QualifiedName}>(services{tags});");
         }
     }
 }

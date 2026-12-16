@@ -14,7 +14,7 @@ internal class NativeMappingPolicyDirectory(
     DataSideChannel sideChannel,
     INativeComponentRegistry registry,
     IMappedEntityManager<IntPtr> entityMapper,
-    ECS.Worlds.Store world,
+    EntityStore world,
     ILogger logger
 ) : MappingPolicyDirectory(sideChannel), INativeMappingPolicyDirectory
 {

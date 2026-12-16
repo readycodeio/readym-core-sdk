@@ -7,23 +7,18 @@ using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Components;
 using ReadyM.Api.ECS.Registry;
-using ReadyM.Api.Generators;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Interop;
+using ReadyM.Native.Container;
 using ReadyM.Native.LowLevel;
 
 namespace ReadyM.Api.ECS.Worlds;
 
-[WrapperFor(typeof(EntityStore))]
-[WrapperInclude("^Query.*")]
-[WrapperInclude("^Count$")]
-[WrapperInclude("^GetCommandBuffer$")] // TODO: Wrap to disable entity creation
-[WrapperInclude("^GetEntityBy.*")]
-[WrapperInclude("^TryGetEntityById$")]
-[WrapperInclude("^OnEntit.*")] // TODO: Events expose underlying EntityStore
-[WrapperInclude("^OnTag.*")]
-[WrapperInclude("^EventRecorder")]
-[WrapperInclude("^GetEntity.*")]
-internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
+/// <summary>
+/// Every archetype is a registration ArchetypeRegistry receives before it seals; which shape is a game's archetype is a
+/// declared fact the seal processes, as it does filters.
+/// </summary>
+internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
 {
     private struct ArchetypeEntry
     {
@@ -110,7 +105,12 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
         }
     }
 
+    private readonly EntityStore _world;
+
     private readonly ILogger _logger;
+
+    // Pins the two lookups bind step 4b hands the managed twin; Dispose frees it
+    private readonly PinnedDelegateStore _pinnedDelegates;
 
     /// <summary>
     /// Runs native init for components the managed mod side owns. Those are registered here as opaque stride
@@ -134,10 +134,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
 
     private bool IsSealed => _registered is null;
 
-    // FixMe(2026-10-18-twins-archetypes): the late path keeps counting from where Seal stopped. Every archetype
-    // registers before the seal, and only Seal counts.
-    private int _nextArchetypeId;
-
     private readonly Dictionary<ArchetypeId, ArchetypeEntry> _archetypeEntries = [];
     private readonly Dictionary<int, ArchetypeId> _archetypeByEntityId = [];
     private readonly Dictionary<ArchetypeName, ArchetypeId> _archetypeIdByName = [];
@@ -147,15 +143,6 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     private readonly List<IArchetypeBuilderCallback> _filters = [new SavedArchetypeFilter()];
 
     public SystemRoot SystemRoot { get; }
-
-    /// <summary>How many entities the store holds.</summary>
-    public int EntityCount => _wrapped.Count;
-
-    /// <summary>
-    /// How many archetypes the store holds: the distinct sets of components and tags its entities have had. An
-    /// archetype stays once created, so this never falls.
-    /// </summary>
-    public int ArchetypeCount => _wrapped.Archetypes.Length;
 
     /// <summary>The most component types a schema can hold: a set of them is 512 bits, and bit 0 is not a type.</summary>
     public const int MaxComponentTypes = Friflo.Engine.ECS.Utils.BitSet.MaxIndex;
@@ -170,15 +157,17 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     /// Records every registration, then seals as the constructor ends: before the seal archetypes have names, after it
     /// ids.
     /// </summary>
-    public Store(EntityStore wrapped, ILogger logger, IEnumerable<IArchetypeRegistration> registrations)
+    /// <param name="bindings">Which shapes are the game's archetypes, merged into them at the seal.</param>
+    public ArchetypeRegistry(EntityStore world, ILogger logger, IEnumerable<IArchetypeRegistration> registrations,
+        IEnumerable<IArchetypeShapeBindings> bindings)
     {
-        _wrapped = wrapped;
+        _world = world;
         _logger = logger;
         _consCallback = new CreateEntityBatchCallback();
         _nativeInitCallback = new NativeInitCallback();
 
         SystemRoot = new SystemRoot();
-        SystemRoot.AddStore(wrapped);
+        SystemRoot.AddStore(world);
 #if DEBUG
         SystemRoot.SetMonitorPerf(true);
 #endif
@@ -188,9 +177,12 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
             registration.Register(this);
         }
 
-        Seal();
+        Seal(bindings);
 
-        OnEntityDelete += ev =>
+        // After the seal, so a constructor that throws leaves nothing to dispose
+        _pinnedDelegates = new PinnedDelegateStore(logger);
+
+        world.OnEntityDelete += ev =>
         {
             AssertThreadId();
             _modEntityDeletedCallback?.Invoke(ev.Entity.RawEntity);
@@ -209,7 +201,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     {
         if (!IsOnOwnThread)
         {
-            throw new InvalidOperationException("Store can only be accessed from the thread it was created on.");
+            throw new InvalidOperationException("ArchetypeRegistry can only be accessed from the thread it was created on.");
         }
     }
 
@@ -269,8 +261,8 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     {
         if (!IsSealed)
             throw new InvalidOperationException(
-                $"Store has not sealed yet, so the archetype '{name}' has no id: ids are handed out as its constructor "
-                + "ends. Look it up once Store is built.");
+                $"ArchetypeRegistry has not sealed yet, so the archetype '{name}' has no id: ids are handed out as its constructor "
+                + "ends. Look it up once ArchetypeRegistry is built.");
 
         return _archetypeIdByName.TryGetValue(name, out archetypeId);
     }
@@ -279,17 +271,64 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
         => _archetypeNameById.TryGetValue(archetypeId, out name);
 
     /// <summary>
+    /// Bind step 4b's AOT end: pins the two Try lookups for the managed twin, a miss as 0. A pair, since the twin's
+    /// NativeBinding lives in an assembly above this one.
+    /// </summary>
+    public unsafe (IntPtr TryGetArchetypeId, IntPtr TryGetName) CreateNativeBinding() => (
+        _pinnedDelegates.PinDelegate<TryGetArchetypeIdDelegate>((name, archetypeId) =>
+        {
+            var found = TryGetArchetypeId(new ArchetypeName(name.ToString()), out var id);
+            *archetypeId = id;
+            return found ? (byte)1 : (byte)0;
+        }),
+        _pinnedDelegates.PinDelegate<TryGetNameDelegate>((archetypeId, name) =>
+        {
+            if (!TryGetName(archetypeId, out var found))
+                return 0;
+
+            *name = new NativeString256(found.Value, false);
+            return 1;
+        }));
+
+    public void Dispose() => _pinnedDelegates.Dispose();
+
+    /// <summary>
     /// Hands out the ids once every registration is in, as IdComponentRegistryBase does for components: replicated
     /// archetypes first, then local ones, each by ordinal name. A client registers its relay's replicated archetypes,
-    /// so both agree on those.
+    /// so both agree on those. A bound shape's declaration merges into the game's archetype (whose replicated flag
+    /// stands), a modification of it lands there, and its name resolves to that id.
     /// </summary>
-    private void Seal()
+    private void Seal(IEnumerable<IArchetypeShapeBindings> bindings)
     {
         var registered = _registered!;
 
+        var aliases = new Dictionary<ArchetypeName, ArchetypeName>();
+
+        foreach (var binding in bindings)
+        foreach (var (shape, archetype) in binding.Bindings)
+        {
+            if (!registered.TryGetValue(archetype, out var game))
+                throw new InvalidOperationException(
+                    $"The shape '{shape}' is bound to the archetype '{archetype}', but no archetype by that name is registered.");
+
+            var name = new ArchetypeName(shape);
+
+            if (aliases.TryGetValue(name, out var bound))
+                throw new InvalidOperationException(
+                    $"The shape '{shape}' is bound to both the archetype '{bound}' and the archetype '{archetype}'.");
+
+            aliases.Add(name, archetype);
+
+            if (registered.TryGetValue(name, out var declared))
+            {
+                declared.MergeInto(game);
+                registered.Remove(name);
+            }
+        }
+
         foreach (var (name, callback) in _modifications!)
         {
-            if (!registered.TryGetValue(name, out var builder))
+            if (!registered.TryGetValue(aliases.TryGetValue(name, out var game) ? game : name, out var builder))
                 throw new InvalidOperationException(
                     $"No archetype named '{name}' is registered, but {callback.Method} modifies it.");
 
@@ -305,17 +344,20 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
             .OrderByDescending(archetype => archetype.Value.IsReplicated)
             .ThenBy(archetype => archetype.Key.Value, StringComparer.Ordinal);
 
+        var nextArchetypeId = 0;
+
         foreach (var archetype in ordered)
-            AddEntry(new ArchetypeId((byte)_nextArchetypeId++), archetype.Key, archetype.Value);
+            AddEntry(new ArchetypeId((byte)nextArchetypeId++), archetype.Key, archetype.Value);
+
+        foreach (var alias in aliases)
+            _archetypeIdByName[alias.Key] = _archetypeIdByName[alias.Value];
 
         _registered = null;
         _modifications = null;
     }
 
     /// <summary>Builds one archetype's entry under the id it is handed: constructor, post-create init, filters, both name maps.</summary>
-    // FixMe(2026-10-18-twins-archetypes): the name is nullable for the late path's unnamed archetypes. Every archetype
-    // is named, and the parameter is an ArchetypeName.
-    private void AddEntry(ArchetypeId archetypeId, ArchetypeName? name, ArchetypeBuilder builder)
+    private void AddEntry(ArchetypeId archetypeId, ArchetypeName name, ArchetypeBuilder builder)
     {
         var cons = CreateConstructor(builder);
         var postCreateInit = CreatePostCreateInit(builder);
@@ -332,11 +374,8 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
             PostCreateInit = postCreateInit,
         };
 
-        if (name is { } named)
-        {
-            _archetypeIdByName.Add(named, archetypeId);
-            _archetypeNameById.Add(archetypeId, named);
-        }
+        _archetypeIdByName.Add(name, archetypeId);
+        _archetypeNameById.Add(archetypeId, name);
 
         _logger.LogDebug("Registering archetype {ArchetypeId} '{Name}' {Builder}", archetypeId, name, builder);
     }
@@ -348,47 +387,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     }
 
     private static InvalidOperationException SealedFor(string what)
-        => new($"Store is sealed, so it cannot {what}: register through an IArchetypeRegistration Store receives.");
-
-    // FixMe(2026-10-18-twins-archetypes): what registers after the constructor takes the next id in call order, and
-    // may be unnamed (never saved). Mod and SDK archetypes become registrations Store receives before it seals.
-    internal ArchetypeId RegisterArchetypeLateFixMe(ArchetypeName? name, ArchetypeBuilder builder)
-    {
-        if (!IsSealed)
-            throw new InvalidOperationException("Store is not sealed yet: register through an IArchetypeRegistration.");
-
-        if (name is { } named)
-        {
-            RefuseEmpty(named);
-
-            if (_archetypeIdByName.TryGetValue(named, out var existing))
-                throw new InvalidOperationException($"Archetype name '{named}' is already registered as {existing}.");
-        }
-
-        // An archetype's id is one byte
-        if (_nextArchetypeId > byte.MaxValue)
-            throw new InvalidOperationException($"Cannot register more than {byte.MaxValue + 1} archetypes.");
-
-        var archetypeId = new ArchetypeId((byte)_nextArchetypeId++);
-        AddEntry(archetypeId, name, builder);
-        return archetypeId;
-    }
-
-    // FixMe(2026-10-18-twins-archetypes): changes an archetype after Store sealed. Becomes ModifyArchetype by name.
-    internal void ModifyArchetypeLateFixMe(ArchetypeId archetypeId, Action<ArchetypeBuilder> callback)
-    {
-        if (!_archetypeEntries.TryGetValue(archetypeId, out var entry))
-        {
-            throw new ArgumentException($"Archetype with ID {archetypeId} is not registered.");
-        }
-
-        _logger.LogDebug("Modifying archetype {ArchetypeId} {Target}:{Method}", archetypeId, entry.Builder, callback.Method);
-
-        callback(entry.Builder);
-        entry.Constructor = CreateConstructor(entry.Builder);
-        entry.PostCreateInit = CreatePostCreateInit(entry.Builder);
-        _archetypeEntries[archetypeId] = entry;
-    }
+        => new($"ArchetypeRegistry is sealed, so it cannot {what}: register through an IArchetypeRegistration ArchetypeRegistry receives.");
 
     /// <summary>
     /// Registers the managed mod side's native init hook. Called once while the managed mod side initializes.
@@ -414,7 +413,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
             throw new ArgumentException($"Archetype with ID {archetypeId} is not registered.");
         }
 
-        var batch = _wrapped.Batch();
+        var batch = _world.Batch();
         var builder = new EntityBuilder(batch);
         entry.Constructor.Invoke(batch);
         setComponents?.Invoke(builder);
@@ -447,27 +446,7 @@ internal sealed partial class Store : IArchetypeRegistry, IArchetypeNames
     internal bool TryGetArchetypeId(Entity entity, out ArchetypeId archetypeId)
         => _archetypeByEntityId.TryGetValue(entity.Id, out archetypeId);
 
-    /// <summary>
-    /// Returns the index for indexed components to search entities with a specific component value in O(1).<br/>
-    /// Executes in O(1).
-    /// </summary>
-    public ComponentIndex<TIndexedComponent, TValue> ComponentIndex<TIndexedComponent, TValue>()
-        where TIndexedComponent : struct, IIndexedComponent<TValue>
-    {
-        return _wrapped.ComponentIndex<TIndexedComponent, TValue>();
-    }
-
-    /// <summary>
-    /// Returns the index for link components to search entities with a specific entity in O(1).<br/>
-    /// Executes in O(1).
-    /// </summary>
-    public LinkComponentIndex<TLinkComponent> LinkComponentIndex<TLinkComponent>()
-        where TLinkComponent : struct, ILinkComponent
-    {
-        return _wrapped.LinkComponentIndex<TLinkComponent>();
-    }
-
-    /// <summary>Records a filter every archetype gets as the store seals; throws once sealed.</summary>
+    /// <summary>Records a filter every archetype gets as the registry seals; throws once sealed.</summary>
     public void RegisterFilter(IArchetypeBuilderCallback filter)
     {
         if (IsSealed)

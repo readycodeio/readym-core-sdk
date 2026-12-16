@@ -55,14 +55,5 @@ internal static class ServerSdk
         var networkedEvents = services.Resolve<SDK.Events.NetworkedEventRegistry>();
         networkedEvents.DeclareGenerated(AppDomain.CurrentDomain.GetAssemblies());
         networkedEvents.RegisterAll(services, RpcSide.Server, new Events.ServerNetworkedEventCoordinatorRegistration());
-        
-        // Replicated shapes first: anything registered before them on one side and not the other moves their ids.
-        // FixMe(2026-10-18-twins-archetypes): the shapes register and take their tags on the host after Store sealed. They
-        // become registrations Store receives before it seals, and this goes.
-        if (api is Entities.ServerEntityApi server)
-        {
-            server.RegisterReplicatedShapes();
-            server.ApplyDeclaredTags();
-        }
     }
 }

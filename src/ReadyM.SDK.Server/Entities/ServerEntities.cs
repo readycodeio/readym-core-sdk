@@ -28,7 +28,7 @@ internal class ServerEntities(ServerEntityApi api) : IEntities
 
     public T Create<T>()
         where T : struct, IArchetype
-        => new() { Handle = new EntityHandle(api.Create(ArchetypeRegistry.SetFor(typeof(T), default(T).Components)), api) };
+        => new() { Handle = new EntityHandle(api.Create(typeof(T), default(T).Components), api) };
 
     public bool Delete<T>(in T shape)
         where T : IEntityShape, allows ref struct
@@ -123,13 +123,13 @@ internal class ServerEntities(ServerEntityApi api) : IEntities
     }
 
     public T Create<T>(Scope scope) where T : struct, IArchetype
-        => new() { Handle = new EntityHandle(api.Create(ArchetypeRegistry.SetFor(typeof(T), default(T).Components), scope.Handle.RawEntity), api) };
+        => new() { Handle = new EntityHandle(api.Create(typeof(T), default(T).Components, scope.Handle.RawEntity), api) };
     
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype
         => new()
         {
             Handle = new EntityHandle(
-                api.Create(ArchetypeRegistry.SetFor(typeof(T), default(T).Components), scope.Handle.RawEntity, owner),
+                api.Create(typeof(T), default(T).Components, scope.Handle.RawEntity, owner),
                 api)
         };
 }

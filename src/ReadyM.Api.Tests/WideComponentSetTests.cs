@@ -22,8 +22,8 @@ public class WideComponentSetTests
     [Fact]
     public void TheSchemaIsPastTheOldLimitAndWithinTheNewOne()
     {
-        Assert.InRange(Store.ComponentTypeCount, 256, Store.MaxComponentTypes);
-        Assert.Equal(511, Store.MaxComponentTypes);
+        Assert.InRange(ArchetypeRegistry.ComponentTypeCount, 256, ArchetypeRegistry.MaxComponentTypes);
+        Assert.Equal(511, ArchetypeRegistry.MaxComponentTypes);
         Assert.True(HighProbes.Length >= 2, "Two probes past index 255 are what the tests below work with");
     }
 

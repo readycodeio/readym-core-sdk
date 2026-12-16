@@ -40,6 +40,7 @@ public abstract class ServerWorld
         Relay.RegisterManaged<MoraleComponent>();
         Relay.RegisterBlittable<HeroArchetypeMarker>();
 
+        Relay.RegisterShapes(typeof(Hero).Assembly);
         Sdk = new ServerEntities(Relay.CreateEntityApi());
         _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(Relay.Pointers.Query);
 

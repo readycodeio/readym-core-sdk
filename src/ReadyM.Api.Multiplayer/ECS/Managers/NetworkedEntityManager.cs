@@ -12,7 +12,8 @@ namespace ReadyM.Api.Multiplayer.ECS.Managers;
 
 internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposable
 {
-    private readonly Store _world;
+    private readonly ArchetypeRegistry _archetypes;
+    private readonly EntityStore _world;
     private readonly CommandBuffer _commandBuffer;
     private readonly IPlayerIdProvider _playerIdProvider;
     private readonly ILogger _logger;
@@ -43,10 +44,12 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
     public Func<Entity, bool>? DeleteGuard;
 
     public NetworkedEntityManager(
-        Store world,
+        ArchetypeRegistry archetypes,
+        EntityStore world,
         IPlayerIdProvider playerIdProvider,
         ILogger logger)
     {
+        _archetypes = archetypes;
         _world = world;
         _playerIdProvider = playerIdProvider;
         _commandBuffer = world.GetCommandBuffer();
@@ -96,7 +99,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         var netId = NextNetworkId();
         var owner = ownerOverride ?? netId.Creator;
         var meta = new MetadataComponent(netId, archetypeId, owner);
-        var entity = _world.CreateEntity(archetypeId, b =>
+        var entity = _archetypes.CreateEntity(archetypeId, b =>
         {
             b.Add(meta);
             if (scopeEntity != null)
@@ -119,7 +122,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
     public Entity CreateRemoteNetworkedEntity(MetadataComponent meta, Entity? scopeEntity)
     {
-        var entity = _world.CreateEntity(meta.Archetype, b =>
+        var entity = _archetypes.CreateEntity(meta.Archetype, b =>
         {
             b.Add(meta);
             if (scopeEntity != null)

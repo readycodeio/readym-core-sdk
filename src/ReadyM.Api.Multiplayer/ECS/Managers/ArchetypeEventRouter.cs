@@ -24,7 +24,7 @@ internal sealed class ArchetypeEventRouter : IDisposable
         }
     }
     
-    private readonly Store _store;
+    private readonly EntityStore _world;
 
     private readonly Dictionary<ArchetypeId, Action<EntityCreate>?> _createHandlers = new();
     private readonly Dictionary<ArchetypeId, Action<EntityDelete>?> _deleteHandlers = new();
@@ -42,19 +42,19 @@ internal sealed class ArchetypeEventRouter : IDisposable
         }
     }
     
-    public ArchetypeEventRouter(Store store)
+    public ArchetypeEventRouter(EntityStore world)
     {
-        _store = store;
+        _world = world;
         
         // it's fine to subscribe to events here, since this class is only a proxy
-        _store.OnEntityCreate += OnEntityCreate;
-        _store.OnEntityDelete += OnEntityDelete;
+        _world.OnEntityCreate += OnEntityCreate;
+        _world.OnEntityDelete += OnEntityDelete;
     }
 
     public void Dispose()
     {
-        _store.OnEntityDelete -= OnEntityDelete;
-        _store.OnEntityCreate -= OnEntityCreate;
+        _world.OnEntityDelete -= OnEntityDelete;
+        _world.OnEntityCreate -= OnEntityCreate;
     }
 
     private void OnEntityCreate(EntityCreate ev)

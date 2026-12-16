@@ -1,12 +1,19 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using ReadyM.Api.ECS.Registry;
+using ReadyM.Api.ECS.Worlds;
+using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Interop;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Relay.Server.Sdk.Ecs;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.Api.Idents;
 using ReadyM.Relay.Server.Sdk.Interop;
+using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Client;
+using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Dimensions;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.Native.Container;
@@ -50,8 +57,10 @@ internal sealed class FakeRelay : IDisposable
     private readonly HashSet<int> _residents = [];
     private readonly GetComponentIdByNameDelegate _getComponentIdByName;
     private readonly RegisterArchetypeDelegate _registerArchetype;
-    private readonly ResolveArchetypeDelegate _resolveArchetype;
-    private readonly AddArchetypeTagDelegate _addArchetypeTag;
+    private readonly ModifyArchetypeDelegate _modifyArchetype;
+    private readonly CompleteModArchetypeRegistrationDelegate _completeArchetypes;
+    private readonly TryGetArchetypeIdDelegate _tryGetArchetypeId;
+    private readonly TryGetNameDelegate _tryGetName;
     private readonly CreateLocalEntityDelegate _createLocalEntity;
     private readonly DeleteNetworkedEntityDelegate _deleteEntity;
 
@@ -90,10 +99,11 @@ internal sealed class FakeRelay : IDisposable
     private static NotSupportedException NotModelled([CallerMemberName] string member = "")
         => new($"The fake relay does not model {member}.");
 
-    // Keyed by the id itself, because ArchetypeId keeps its byte to itself.
-    // FixMe(2026-10-18-twins-archetypes): the fake host hands an id out per component set on first ask, as the real one's late
-    // path does after Store sealed. The fake registers shapes before it seals, with the real host.
+    // Each archetype's component ids, keyed by the id itself, because ArchetypeId keeps its byte to itself.
     private readonly Dictionary<ArchetypeId, int[]> _archetypeShapes = [];
+
+    // The shapes' twin every entity api of this relay asks for archetype ids, built and bound by RegisterShapes
+    private ModArchetypeRegistry? _shapes;
 
     internal unsafe FakeRelay()
     {
@@ -112,8 +122,10 @@ internal sealed class FakeRelay : IDisposable
         _isEntityAlive = IsEntityAliveImpl;
         _getComponentIdByName = GetComponentIdByNameImpl;
         _registerArchetype = RegisterArchetypeImpl;
-        _resolveArchetype = ResolveArchetypeImpl;
-        _addArchetypeTag = AddArchetypeTagImpl;
+        _modifyArchetype = ModifyArchetypeImpl;
+        _completeArchetypes = CompleteArchetypesImpl;
+        _tryGetArchetypeId = TryGetArchetypeIdImpl;
+        _tryGetName = TryGetNameImpl;
         _createLocalEntity = CreateLocalEntityImpl;
         _createNetworked = CreateNetworkedEntityImpl;
         _createNetworkedInScope = CreateNetworkedEntityInScopeImpl;
@@ -199,43 +211,44 @@ internal sealed class FakeRelay : IDisposable
         ResolveArea = Marshal.GetFunctionPointerForDelegate(_resolveArea),
     };
 
-    internal ArchetypePointers Archetypes => new()
+    /// <summary>
+    /// Stands in for ModArchetypeRegistration and the sealed ArchetypeRegistry: builds the shapes' twin over the
+    /// assembly's archetype registrations, with the change components' filter as the managed mod side's container has
+    /// it, and binds it to this relay's three calls and two lookups.
+    /// </summary>
+    internal void RegisterShapes(Assembly assembly)
     {
-        RegisterArchetype = Marshal.GetFunctionPointerForDelegate(_registerArchetype),
-        ModifyArchetype = IntPtr.Zero,
-        ResolveArchetype = Marshal.GetFunctionPointerForDelegate(_resolveArchetype),
-        AddArchetypeTag = Marshal.GetFunctionPointerForDelegate(_addArchetypeTag)
-    };
+        if (_shapes is not null)
+            throw new InvalidOperationException("The fake relay registers its shapes once.");
 
-    /// <summary>The tags each archetype was given, which a test reads instead of a schema.</summary>
-    private readonly Dictionary<ArchetypeId, List<string>> _archetypeTags = [];
+        var collected = new ReplicatedShapeRegistration.CollectedFixMe<IArchetypeRegistration>();
+        collected.Registrations.Add(new ArchetypeChangeComponentRegistration(ServerSideSettings.ServerSide()));
+        GeneratedShapes.RegisterArchetypesFixMe(collected, assembly);
 
-    /// <summary>What a shape's [Tag]s put on its archetype, in the order they arrived.</summary>
+        var binding = new ModArchetypeRegistry.NativeBinding
+        {
+            RegisterArchetype = Marshal.GetFunctionPointerForDelegate(_registerArchetype),
+            ModifyArchetype = Marshal.GetFunctionPointerForDelegate(_modifyArchetype),
+            Complete = Marshal.GetFunctionPointerForDelegate(_completeArchetypes),
+            TryGetArchetypeId = Marshal.GetFunctionPointerForDelegate(_tryGetArchetypeId),
+            TryGetName = Marshal.GetFunctionPointerForDelegate(_tryGetName),
+        };
+
+        _shapes = new ModArchetypeRegistry(collected.Registrations);
+        _shapes.Bind(binding);
+        _shapes.BindIds(binding);
+    }
+
+    /// <summary>The tags an archetype was registered with, which a test reads instead of a schema.</summary>
     internal IReadOnlyList<string> TagsOn(ArchetypeId archetype)
         => _archetypeTags.TryGetValue(archetype, out var tags) ? tags : [];
 
-    /// <summary>Tags this fake refuses, standing in for a schema that knows no such tag.</summary>
-    internal HashSet<string> UnknownTags { get; } = [];
+    /// <summary>The archetype registered under the name, as the sealed ArchetypeRegistry answers.</summary>
+    internal ArchetypeId ArchetypeNamed(ArchetypeName name)
+        => _archetypeIds.TryGetValue(name.Value, out var id) ? id : throw new InvalidOperationException($"No archetype named '{name}'.");
 
-    private byte AddArchetypeTagImpl(ArchetypeId archetype, NativeString256 tagFullName)
-    {
-        var name = tagFullName.ToString();
-
-        if (UnknownTags.Contains(name))
-            return 0;
-
-        if (!_archetypeTags.TryGetValue(archetype, out var tags))
-            _archetypeTags[archetype] = tags = [];
-
-        if (!tags.Contains(name))
-            tags.Add(name);
-
-        return 1;
-    }
-
-    /// <summary>Says this game registers an archetype for the shape, the way a game's own bindings do.</summary>
-    // FixMe(2026-10-18-twins-archetypes): binds a shape to an id handed out late. It goes with the late hand-out.
-    internal void Bind(Type shape, ArchetypeId archetype) => _boundShapes[shape.FullName!] = archetype;
+    /// <summary>Whether the archetype was registered replicated, as the sealed ArchetypeRegistry answers.</summary>
+    internal bool IsReplicated(ArchetypeId archetype) => _replicated.Contains(archetype);
 
     // -- world building, done by a test rather than across the boundary ------------------------
 
@@ -503,7 +516,28 @@ internal sealed class FakeRelay : IDisposable
     /// registrations whose id lookups are bound to this relay's.
     /// </summary>
     internal ServerEntityApi CreateEntityApi()
-        => new(Pointers, Archetypes, _components, new DimensionApi(Dimensions));
+    {
+        var api = new ServerEntityApi(Pointers,
+            _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
+            _components, new DimensionApi(Dimensions));
+
+        _componentsById ??= new ComponentsById(this, api);
+        return api;
+    }
+
+    // What the post-create callback reads an entity's components through, over the first entity api built
+    private ComponentsById? _componentsById;
+
+    /// <summary>An entity's components by its id, through an entity api of this relay, as the real callback reads them.</summary>
+    private sealed class ComponentsById(FakeRelay relay, ServerEntityApi api) : IComponentsById
+    {
+        public bool Has<T>(int entityId) where T : struct, IComponent
+            => relay._idsByName.TryGetValue(typeof(T).FullName!, out var id)
+               && relay._entities[entityId].Archetype.HeapOrNull(id) is not null;
+
+        public ref T Ref<T>(int entityId) where T : struct, IComponent
+            => ref api.Locate(RawEntities.From(entityId, relay._entities[entityId].Revision), relay.IdOf(typeof(T))).As<T>();
+    }
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));
@@ -526,53 +560,85 @@ internal sealed class FakeRelay : IDisposable
 
     // -- the entry points the v1 server SDK binds ----------------------------------------------
 
-    // Keyed by name, as the real one is: the managed mod side has only the shape's name to ask with.
-    private readonly Dictionary<string, ArchetypeId> _boundShapes = [];
+    // What the twin carried over, staged until Complete, as ModArchetypeRegistration stages it
+    private readonly List<(string Name, bool Replicated, List<string> Components, List<string> Tags)> _registeredArchetypes = [];
+    private readonly List<(string Name, string[] Components, string[] Tags)> _modifiedArchetypes = [];
 
-    private int ResolveArchetypeImpl(NativeString256 shape)
-        => _boundShapes.TryGetValue(shape.ToString(), out var id) ? id.Raw : -1;
+    // Handed out at Complete, as ArchetypeRegistry's seal hands them out
+    private readonly Dictionary<string, ArchetypeId> _archetypeIds = [];
+    private readonly Dictionary<ArchetypeId, string> _archetypeNames = [];
+    private readonly Dictionary<ArchetypeId, List<string>> _archetypeTags = [];
+    private readonly HashSet<ArchetypeId> _replicated = [];
 
-    // FixMe(2026-10-18-twins-archetypes): the mod side registers through this after the host sealed. It goes with the late path.
-    private ArchetypeId RegisterArchetypeImpl(NativeString256 name, NativeList<int> componentIds)
+    private void RegisterArchetypeImpl(
+        NativeString256 name, byte replicated, NativeList<NativeString256> components, NativeList<NativeString256> tags)
+        => _registeredArchetypes.Add((name.ToString(), replicated != 0, [.. components.Select(c => c.ToString())],
+            [.. tags.Select(t => t.ToString())]));
+
+    private void ModifyArchetypeImpl(NativeString256 name, NativeList<NativeString256> components, NativeList<NativeString256> tags)
+        => _modifiedArchetypes.Add((name.ToString(), [.. components.Select(c => c.ToString())], [.. tags.Select(t => t.ToString())]));
+
+    // Folds each modification in and hands the ids out: replicated first, then by ordinal name
+    private void CompleteArchetypesImpl()
     {
-        var ids = new int[componentIds.Count];
+        foreach (var (name, components, tags) in _modifiedArchetypes)
+        {
+            var target = _registeredArchetypes.FindIndex(archetype => archetype.Name == name);
 
-        for (var i = 0; i < ids.Length; i++)
-            ids[i] = componentIds[i];
+            if (target < 0)
+                throw new InvalidOperationException($"No archetype named '{name}' is registered, but a modification adds to it.");
 
-        var archetype = RegisterArchetype(ids);
+            _registeredArchetypes[target].Components.AddRange(components);
+            _registeredArchetypes[target].Tags.AddRange(tags);
+        }
 
-        // The real host finds a named archetype by its name, which is how a shape it does not bind finds its own.
-        if (name.Length > 0)
-            _boundShapes[name.ToString()] = archetype;
+        var next = 0;
 
-        return archetype;
+        foreach (var archetype in _registeredArchetypes
+                     .OrderByDescending(archetype => archetype.Replicated)
+                     .ThenBy(archetype => archetype.Name, StringComparer.Ordinal))
+        {
+            var id = new ArchetypeId((byte)next++);
+
+            _archetypeShapes[id] = [.. archetype.Components.Select(component => _idsByName.TryGetValue(component, out var componentId)
+                ? componentId
+                : throw new InvalidOperationException($"The archetype '{archetype.Name}' holds {component}, which the fake relay never registered."))
+                .Distinct().Order()];
+            _archetypeIds[archetype.Name] = id;
+            _archetypeNames[id] = archetype.Name;
+            _archetypeTags[id] = [.. archetype.Tags.Distinct()];
+
+            if (archetype.Replicated)
+                _replicated.Add(id);
+        }
     }
 
-    /// <summary>The id this game gives a shape, the way its own archetype registration would.</summary>
-    // FixMe(2026-10-18-twins-archetypes): a test asks for a set's id, handed out on first ask. It goes with the late hand-out.
-    internal ArchetypeId RegisterArchetype(params Type[] componentTypes)
-        => RegisterArchetype(componentTypes.Select(IdOf).ToArray());
-
-    // FixMe(2026-10-18-twins-archetypes): hands out the next id per new component set, in the order asked. It goes with the late path.
-    private ArchetypeId RegisterArchetype(int[] componentIds)
+    private unsafe byte TryGetArchetypeIdImpl(NativeString256 name, ArchetypeId* archetypeId)
     {
-        Array.Sort(componentIds);
-
-        foreach (var (id, shape) in _archetypeShapes)
-            if (shape.AsSpan().SequenceEqual(componentIds))
-                return id;
-
-        var assigned = new ArchetypeId((byte)(_archetypeShapes.Count + 1));
-
-        _archetypeShapes[assigned] = componentIds;
-        return assigned;
+        var found = _archetypeIds.TryGetValue(name.ToString(), out var id);
+        *archetypeId = id;
+        return found ? (byte)1 : (byte)0;
     }
 
+    private unsafe byte TryGetNameImpl(ArchetypeId archetypeId, NativeString256* name)
+    {
+        if (!_archetypeNames.TryGetValue(archetypeId, out var found))
+            return 0;
+
+        *name = new NativeString256(found, false);
+        return 1;
+    }
+
+    /// <summary>Creates the entity, then runs what the real relay's post-create callback runs for an entity made here.</summary>
     private RawEntity CreateLocalEntityImpl(ArchetypeId archetype)
     {
         CreateCalls++;
-        return Create(_archetypeShapes[archetype]);
+        var entity = Create(_archetypeShapes[archetype]);
+
+        ExtensionNativeInit.Run(entity, _componentsById ?? throw new InvalidOperationException(
+            "The relay creates an entity only through an entity api it built."), local: true);
+
+        return entity;
     }
 
     /// <summary>What the relay knows about an entity it made over the network, which a local one has none of.</summary>

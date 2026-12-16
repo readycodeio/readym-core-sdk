@@ -2,6 +2,7 @@
 
 [assembly: InternalsVisibleTo("ReadyM.Client.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Tests")]
+[assembly: InternalsVisibleTo("ReadyM.SDK.Tests.Benchmarks")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Multiplayer")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]
@@ -11,6 +12,7 @@
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.Oblivion")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Web")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Tests")]
+[assembly: InternalsVisibleTo("ReadyM.Relay.Tests.FreshProcess")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Tests.Benchmarks")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Accounting.Tests")]
 [assembly: InternalsVisibleTo("ReadyM.Wukong.Common")]

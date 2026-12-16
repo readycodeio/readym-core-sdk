@@ -21,11 +21,15 @@ internal sealed class ClientEntityApi : IEntityApi
     private readonly EntityStore _store;
     private readonly ILogger<ClientEntityApi> _logger;
 
-    // Lazy because this is built early and the mapping policy directory is not.
+    // A shape's archetype is the one under its name in the client's ArchetypeRegistry
+    private readonly IArchetypeNames _names;
+
+    // FixMe(2026-10-19-twins-scan-sdk): the policy directory is deferred behind a Lazy. ClientEntityApi takes
+    // IMappingPolicyDirectory, built in its own constructor from the registered factories.
     private readonly Lazy<IMappingPolicyDirectory>? _policies;
 
-    /// <summary>The world an archetype is registered with.</summary>
-    private readonly Store? _world;
+    /// <summary>The registry an archetype is registered with.</summary>
+    private readonly ArchetypeRegistry _archetypes;
 
     /// <summary>Null in a game with no networking, which is every local-only session and most tests.</summary>
     private readonly INetworkedEntityManager? _networked;
@@ -33,29 +37,23 @@ internal sealed class ClientEntityApi : IEntityApi
     /// <summary>Null in a world that does not predict networked events.</summary>
     private readonly GuessedValueRegistry? _guessedValues;
 
-    /// <summary>One archetype per set, worked out on first use the way the server's half does it.</summary>
-    // FixMe(2026-10-18-twins-archetypes): a set's archetype is looked up in the static ArchetypeBindings on first use and cached
-    // here. A holder built from the sealed Store gives the ids instead.
-    private readonly ConcurrentDictionary<ComponentSet, ArchetypeId> _archetypes = new();
-
-    /// <summary>The tags a shape declared, resolved against this world's schema once per set.</summary>
-    private readonly ConcurrentDictionary<ComponentSet, Tags> _tags = new();
-
     private readonly ConcurrentDictionary<Type, IMappingDataPolicy<Entity>?> _policyOf = new();
     private QueryScope _scope = new();
 
     public ClientEntityApi(
         EntityStore store,
         ILogger<ClientEntityApi> logger,
+        IArchetypeNames names,
+        ArchetypeRegistry archetypes,
         Lazy<IMappingPolicyDirectory>? policies = null,
-        Store? world = null,
         INetworkedEntityManager? networked = null,
         GuessedValueRegistry? guessedValues = null)
     {
         _store = store;
         _logger = logger;
+        _names = names;
+        _archetypes = archetypes;
         _policies = policies;
-        _world = world;
         _networked = networked;
         _guessedValues = guessedValues;
 
@@ -175,16 +173,20 @@ internal sealed class ClientEntityApi : IEntityApi
         return heap is null ? default : new ComponentRef(heap.ComponentArray!, node.compIndex);
     }
 
+    /// <summary>Creates every shape, local ones too, through ArchetypeRegistry by the id its name has there.</summary>
     /// <param name="owner">Ignored. A client only ever makes entities of its own.</param>
-    public RawEntity Create(ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
+    public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
     {
+        // First, so an undeclared shape throws naming it and makes nothing
+        var archetype = _names.GetArchetypeId(new ArchetypeName(shape.FullName!));
+
         // Ahead of anything being made, so a scope that is already gone takes nothing with it.
         var holder = scope is { } asked ? Resolve(asked) : (Entity?)null;
 
         if (Networked(components) is { } manager)
-            return Created(manager.CreateNetworkedEntity(Archetype(components), holder).Entity.RawEntity, components);
+            return Created(manager.CreateNetworkedEntity(archetype, holder).Entity.RawEntity, components);
 
-        var entity = Made(components);
+        var entity = CreateLocal(archetype);
 
         // Before what the shape asked runs, so a handler finds the entity where it will live.
         if (holder is { } placed)
@@ -198,7 +200,7 @@ internal sealed class ClientEntityApi : IEntityApi
         if (!components.Replicated)
             return null;
 
-        if (_networked is null || _world is null)
+        if (_networked is null)
         {
             // A shape that sends, in a session with nothing to send it over. Local is the only
             // thing left to do, and silence would look like the network dropping it.
@@ -213,98 +215,11 @@ internal sealed class ClientEntityApi : IEntityApi
         return _networked;
     }
 
-    // FixMe(2026-10-18-twins-archetypes): fills the per-set cache on first use. It goes with the cache.
-    private ArchetypeId Archetype(ComponentSet components)
-        => _archetypes.GetOrAdd(components, Bound);
-
-    /// <summary>
-    /// Settles the archetype of every shape that declared tags, before anything creates an entity.
-    /// </summary>
-    internal int ApplyDeclaredTags()
-    {
-        var applied = 0;
-
-        foreach (var shape in ArchetypeRegistry.TaggedShapes())
-        {
-            if (Activator.CreateInstance(shape) is not IArchetypeQueryable queryable
-                || ArchetypeBindings.Of(shape) is not { } id)
-                continue;
-
-            var components = ArchetypeRegistry.SetFor(shape, queryable.Components);
-
-            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
-            // become part of a registration Store receives before it seals.
-            if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
-
-            applied++;
-        }
-
-        return applied;
-    }
-    
-    private Tags TagsOf(ComponentSet components) => _tags.GetOrAdd(components, Declared);
-
-    private static Tags Declared(ComponentSet components)
-    {
-        var tags = new Tags();
-
-        if (ArchetypeRegistry.ShapeOf(components) is not { } shape)
-            return tags;
-
-        var schema = EntityStore.GetEntitySchema();
-
-        foreach (var declared in ArchetypeRegistry.TagsFor(shape))
-        {
-            if (!schema.TagTypeByType.TryGetValue(declared, out var tagType))
-                throw new InvalidOperationException(
-                    $"{shape.FullName} asks for the tag {declared.FullName}, which this game's ECS does "
-                    + "not know. A tag reaches the schema by being registered with the rest of them "
-                    + "before the mods load.");
-
-            tags.Add(new Tags(tagType));
-        }
-
-        return tags;
-    }
-
-    /// <summary>The archetype this game registered for the shape. Only reached for one that replicates.</summary>
-    private ArchetypeId Bound(ComponentSet components)
-    {
-        var shape = ArchetypeRegistry.ShapeOf(components);
-
-        if (shape is not null && ArchetypeBindings.Of(shape) is { } id)
-        {
-            // FixMe(2026-10-18-twins-archetypes): puts the shape's tags on its archetype after Store sealed. The tags
-            // become part of a registration Store receives before it seals.
-            if (TagsOf(components) is { Count: > 0 } tags)
-                _world?.ModifyArchetypeLateFixMe(id, builder => builder.AddTags(tags));
-
-            return id;
-        }
-
-        throw new InvalidOperationException(
-            $"{shape?.FullName ?? components.ToString()} replicates, but no archetype was registered "
-            + "for it. ApplyArchetypeExtensions registers one for every replicated shape loaded by then.");
-    }
-
-    private static ArchetypeBuilder Builder(ComponentSet components)
-    {
-        var builder = new ArchetypeBuilder();
-
-        foreach (var component in components.Types)
-            builder.Add(component);
-
-        return builder;
-    }
-
-    private RawEntity Made(ComponentSet components)
+    private RawEntity CreateLocal(ArchetypeId archetype)
     {
         _scope.RefuseIfInQuery("Creating an entity");
 
-        return _store.GetArchetype(ClientComponents.Resolve(components), TagsOf(components))
-            .CreateEntity()
-            .RawEntity;
+        return _archetypes.CreateEntity(archetype).RawEntity;
     }
 
     /// <summary>

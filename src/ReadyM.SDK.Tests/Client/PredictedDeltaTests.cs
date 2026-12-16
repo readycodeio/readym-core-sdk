@@ -31,6 +31,8 @@ public class PredictedDeltaTests : IDisposable
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
 
     private readonly TestContainer _container;
+
+    private readonly ArchetypeRegistry _archetypes;
     private readonly LocalPlayer _player = new();
 
     public PredictedDeltaTests()
@@ -43,10 +45,13 @@ public class PredictedDeltaTests : IDisposable
 
         var store = new EntityStore();
 
-        var shapes = new BoundShapes(typeof(Settlement));
+        // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
+        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
+        _container.RegisterSingleton(_archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(_archetypes);
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -57,15 +62,6 @@ public class PredictedDeltaTests : IDisposable
         _container.RegisterSingleton<PredictedRaiseRegistry>();
         _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
-
-        var world = _container.Resolve<Store>();
-        world.SetThread(Thread.CurrentThread);
-
-        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
-        // built from the sealed Store replaces the table.
-        {
-            ArchetypeBindings.Use(shapes.Bind(world));
-        }
 
         Entities = _container.Resolve<IEntities>();
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();
@@ -82,7 +78,11 @@ public class PredictedDeltaTests : IDisposable
 
     private ApplyDeltaJob<LockdownComponent> Job { get; }
 
-    public void Dispose() => _container.Dispose();
+    public void Dispose()
+    {
+        _container.Dispose();
+        _archetypes.Dispose();
+    }
 
     private Settlement Town()
     {

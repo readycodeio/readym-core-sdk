@@ -3,16 +3,15 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Friflo.Engine.ECS;
 using ReadyM.Api.DI;
-using ReadyM.Api.ECS.Worlds;
 
 namespace ReadyM.Api.ECS.Managers;
 
 internal class EntityDeleteManager : IHostedService
 {
-    private readonly Store _world;
+    private readonly EntityStore _world;
     private readonly List<IEntityDeleteImpl> _impls = [];
 
-    public EntityDeleteManager(Store world, IReadOnlyList<IEntityDeleteImpl> impls)
+    public EntityDeleteManager(EntityStore world, IReadOnlyList<IEntityDeleteImpl> impls)
     {
         _world = world;
         _impls.AddRange(impls);

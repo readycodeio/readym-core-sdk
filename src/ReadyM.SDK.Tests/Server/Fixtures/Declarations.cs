@@ -279,3 +279,25 @@ public readonly partial struct Unkeyed
 [Include(typeof(Position))]
 [Include(typeof(Unkeyed))]
 public readonly partial struct Misregistered;
+
+/// <summary>Counts its create handler's runs, so a test can tell once from twice.</summary>
+[ArchetypeMixin(Replication.None)]
+public readonly partial struct HandlerRuns
+{
+    public partial int Runs { get; set; }
+
+    [CreateHandler]
+    private void OnCreated() => Runs += 1;
+}
+
+/// <summary>A local archetype whose mixins each have a create handler.</summary>
+[Archetype(Networked = false)]
+[Include(typeof(ReadyM.SDK.Tests.Client.Fixtures.Stamped))]
+[Include(typeof(HandlerRuns))]
+public readonly partial struct CountedParcel;
+
+/// <summary>The same, networked.</summary>
+[Archetype]
+[Include(typeof(ReadyM.SDK.Tests.Client.Fixtures.Stamped))]
+[Include(typeof(HandlerRuns))]
+public readonly partial struct CountedBeacon;

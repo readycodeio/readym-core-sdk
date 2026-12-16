@@ -17,7 +17,7 @@ namespace ReadyM.SDK.Client.Relay.ECS.Systems;
 /// <summary>
 /// Sends the server the entries of the client's ledger: creates, one entry per scope, and deletes. ECS thread only.
 /// </summary>
-internal sealed class ClientLedgerSendSystem(Store world, ClientLedger ledger, NetworkedComponentJobRegistry jobs, IRelayClient relay, ILogger logger) : BaseSystem
+internal sealed class ClientLedgerSendSystem(EntityStore world, ClientLedger ledger, NetworkedComponentJobRegistry jobs, IRelayClient relay, ILogger logger) : BaseSystem
 {
     private readonly List<LedgerEntry> _batch = [];
     private readonly NetDataWriter _writer = new();

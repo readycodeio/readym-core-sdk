@@ -2,8 +2,10 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
+using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
@@ -25,6 +27,8 @@ public abstract class ClientSdkTest : IDisposable
 {
     private readonly TestContainer _container;
 
+    private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
+
     protected ClientSdkTest()
     {
         _container = new TestContainer();
@@ -41,7 +45,14 @@ public abstract class ClientSdkTest : IDisposable
         CreateHandlerRegistry.Use(_container);
         ServiceRegistry.RegisterAll(_container);
 
-        _container.RegisterSingleton(new EntityStore());
+        // The shapes' archetypes, as a game's ArchetypeRegistry holds them
+        var world = new EntityStore();
+        _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(world, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
+
+        _container.RegisterSingleton(world);
+        _container.RegisterSingleton(_archetypes);
+        _container.RegisterSingleton<IArchetypeNames>(_archetypes);
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
@@ -131,7 +142,11 @@ public abstract class ClientSdkTest : IDisposable
         return count;
     }
 
-    public void Dispose() => _container.Dispose();
+    public void Dispose()
+    {
+        _container.Dispose();
+        _archetypes.Dispose();
+    }
 
     private sealed class TestContainer : DependencyContainerBase;
 }

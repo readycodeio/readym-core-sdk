@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging.Abstractions;
+using ReadyM.Api.ECS.Worlds;
+using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 
 namespace ReadyM.SDK.Tests.Benchmarks;
@@ -18,14 +20,20 @@ public class ClientQueryBenchmarks
     public int Entities { get; set; }
 
     private EntityStore _store = null!;
+    private ArchetypeRegistry _archetypes = null!;
     private IEntities _sdk = null!;
     private ArchetypeQuery<StaminaComponent, ArmorComponent, SpeedComponent, PurseComponent, MoraleComponent> _friflo = null!;
+
+    [GlobalCleanup]
+    public void Cleanup() => _archetypes.Dispose();
 
     [GlobalSetup]
     public void Setup()
     {
         _store = new EntityStore();
-        _sdk = new ClientEntities(_store, new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance));
+        _archetypes = new ArchetypeRegistry(_store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes.SetThread(Thread.CurrentThread);
+        _sdk = new ClientEntities(_store, new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes));
 
         for (var i = 0; i < Entities; i++)
         {
