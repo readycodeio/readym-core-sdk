@@ -44,20 +44,20 @@ internal abstract class EntityLedgerBase : IDisposable
     private bool _sending;
     private bool _marked;
 
-    protected EntityLedgerBase(Store world, NetworkedEntityManager netEntity, ILogger logger)
+    protected EntityLedgerBase(EntityStore entities, NetworkedEntityManager netEntity, ILogger logger)
     {
-        World = world;
+        _store = entities;
         NetEntity = netEntity;
         Logger = logger;
-        _unsent = world.Query<MetadataComponent>(new QueryFilter().AllTags(Tags.Get<LocallyCreatedEntityTag>()));
-        _globalContent = world.Query<MetadataComponent>(new QueryFilter()
+        _unsent = entities.Query<MetadataComponent>(new QueryFilter().AllTags(Tags.Get<LocallyCreatedEntityTag>()));
+        _globalContent = entities.Query<MetadataComponent>(new QueryFilter()
             .WithoutAnyComponents(ComponentTypes.Get<InScopeComponent>())
             .WithoutAnyTags(Tags.Get<ScopeEntityTag>()));
-        world.OnEntityDelete += OnEntityDelete;
+        entities.OnEntityDelete += OnEntityDelete;
         netEntity.OnEntityCreated += OnEntityCreated;
     }
 
-    protected Store World { get; }
+    private readonly EntityStore _store;
 
     protected NetworkedEntityManager NetEntity { get; }
 
@@ -85,7 +85,7 @@ internal abstract class EntityLedgerBase : IDisposable
 
     public void Dispose()
     {
-        World.OnEntityDelete -= OnEntityDelete;
+        _store.OnEntityDelete -= OnEntityDelete;
         NetEntity.OnEntityCreated -= OnEntityCreated;
     }
 

@@ -3,37 +3,26 @@ using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
-/// <summary>Registers a shape against the archetypes it extends, so creating one carries it.</summary>
-// FixMe(2026-10-18-twins-archetypes): fills the static ArchetypeRegistry from a module initializer. It registers an
-// archetype registration in the container instead.
+/// <summary>Registers what a mixin adds to each archetype it extends, in the container a loader passes.</summary>
 internal static class ExtendsEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
+    public static void Emit(SourceWriter writer, DeclarationModel model)
     {
         // On an archetype it is an error (ShapeAttributeRules), so nothing is emitted for it
         if (model.Extends.Count == 0 || model.IsArchetype)
             return;
 
-        var name = model.Name + "Extends";
-
         writer.Line();
         writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 
-        using (writer.Braces($"internal static class {name}"))
+        using (writer.Braces($"internal static class {model.Name}Extends"))
+        using (writer.Braces($"public static void Register({ArchetypeNames.DependencyContainer} services)"))
         {
-            if (HasModuleInitializer(compilation))
-                writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-            using (writer.Braces("public static void Register()"))
+            foreach (var (archetype, _) in model.Extends)
             {
-                foreach (var (archetype, _) in model.Extends)
-                {
-                    var qualified = archetype.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                var qualified = archetype.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-                    writer.Line(
-                        $"{ArchetypeNames.Registry}.Extend(typeof({qualified}), typeof({model.QualifiedName}), "
-                        + $"{model.QualifiedAccessors}.Components);");
-                }
+                writer.Line($"{ArchetypeNames.ArchetypeRegistrationHelper}.Extend<{qualified}, {model.QualifiedName}>(services);");
             }
         }
     }

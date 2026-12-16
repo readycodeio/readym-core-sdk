@@ -13,6 +13,7 @@ namespace ReadyM.Api.Multiplayer.ECS.Managers;
 internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposable
 {
     private readonly Store _world;
+    private readonly EntityStore _entities;
     private readonly CommandBuffer _commandBuffer;
     private readonly IPlayerIdProvider _playerIdProvider;
     private readonly ILogger _logger;
@@ -44,24 +45,26 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
     public NetworkedEntityManager(
         Store world,
+        EntityStore entities,
         IPlayerIdProvider playerIdProvider,
         ILogger logger)
     {
         _world = world;
+        _entities = entities;
         _playerIdProvider = playerIdProvider;
-        _commandBuffer = world.GetCommandBuffer();
+        _commandBuffer = entities.GetCommandBuffer();
         _commandBuffer.ReuseBuffer = true;
         _logger = logger;
 
         _ix = _world.ComponentIndex<MetadataComponent, NetworkId>();
 
         // it's fine to subscribe here, since this is the only class that can create entities with MetadataComponent, so we won't miss any events
-        _world.OnEntityDelete += OnEntityDeleteHandler;
+        _entities.OnEntityDelete += OnEntityDeleteHandler;
     }
 
     public void Dispose()
     {
-        _world.OnEntityDelete -= OnEntityDeleteHandler;
+        _entities.OnEntityDelete -= OnEntityDeleteHandler;
     }
 
     public void SetNextNetworkedId(uint nextId)
@@ -298,7 +301,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
             _skipNetSync++;
         // When we disconnect all networked entities get deleted
 
-        _world.Query<MetadataComponent>()
+        _entities.Query<MetadataComponent>()
             .ForEachEntity((ref _, entity) => { _commandBuffer.DeleteEntity(entity.Id); });
         _commandBuffer.Playback();
 
@@ -308,7 +311,7 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
 
     public bool TryDeleteEntity(int entityId)
     {
-        if (!_world.TryGetEntityById(entityId, out var entity))
+        if (!_entities.TryGetEntityById(entityId, out var entity))
         {
             _logger.LogWarning("Attempted to delete entity {EntityId} which does not exist.", entityId);
             return false;

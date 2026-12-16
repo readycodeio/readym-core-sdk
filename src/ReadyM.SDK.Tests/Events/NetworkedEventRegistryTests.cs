@@ -127,6 +127,8 @@ public class NetworkedEventRegistryTests
         // The container owns the relay, so disposing the container disposes it
         var relay = new FakeRelay();
         container.RegisterSingleton(relay);
+        // No shape is created here, so the harness's own assembly, which declares none, is enough
+        relay.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = relay.CreateEntityApi();
         // The container owns it, so disposing the container disposes it
         var rpc = new FakeRpcRelay().CreateRpcApi();

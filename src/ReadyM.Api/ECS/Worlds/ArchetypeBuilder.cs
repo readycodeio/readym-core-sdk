@@ -130,6 +130,24 @@ public class ArchetypeBuilder
         return this;
     }
 
+    /// <summary>Adds a tag by its type, found by reflection as <see cref="Add(Type)"/> finds a component's.</summary>
+    internal ArchetypeBuilder AddTag(Type tagType)
+    {
+        if (!tagType.IsValueType)
+            throw new ArgumentException($"Type {tagType} is not a value type.", nameof(tagType));
+        if (!typeof(ITag).IsAssignableFrom(tagType))
+            throw new ArgumentException($"Type {tagType} does not implement ITag.", nameof(tagType));
+
+        var method = typeof(ArchetypeBuilder).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
+            .Single(m => m is { Name: nameof(AddTag), IsGenericMethodDefinition: true } && m.GetParameters().Length == 0);
+
+        method.MakeGenericMethod(tagType).Invoke(this, null);
+        return this;
+    }
+
+    /// <summary>Adds to the target the components it lacks and every tag of this builder.</summary>
+    internal void MergeInto(ArchetypeBuilder target) => Accept(new MergeCallback(target));
+
     internal ArchetypeBuilder With(Action<ArchetypeBuilder> callback)
     {
         callback(this);
@@ -184,6 +202,52 @@ public class ArchetypeBuilder
 
         public void AcceptTags(ArchetypeBuilder builder, in Tags tags)
         {
+        }
+    }
+
+    // Reads what the target holds first, then adds each component it lacks and each tag.
+    private sealed class MergeCallback : IArchetypeBuilderCallback
+    {
+        private readonly ArchetypeBuilder _target;
+        private readonly HashSet<Type> _types = [];
+        private readonly HashSet<int> _structIndexes = [];
+        private bool _reading = true;
+
+        public MergeCallback(ArchetypeBuilder target)
+        {
+            _target = target;
+            target.Accept(this);
+            _reading = false;
+        }
+
+        public void AcceptComponentType<T>(ArchetypeBuilder builder) where T : struct, IComponent
+        {
+            if (_types.Add(typeof(T)) && !_reading)
+                _target.Add<T>();
+        }
+
+        public void AcceptComponentType<T>(ArchetypeBuilder builder, T defaultValue) where T : struct, IComponent
+        {
+            if (_types.Add(typeof(T)) && !_reading)
+                _target.Add(defaultValue);
+        }
+
+        public void AcceptStrideComponent(ArchetypeBuilder builder, int structIndex, int stride)
+        {
+            if (_structIndexes.Add(structIndex) && !_reading)
+                _target.Add(structIndex, stride);
+        }
+
+        public void AcceptTag<T>(ArchetypeBuilder builder) where T : struct, ITag
+        {
+            if (!_reading)
+                _target.AddTag<T>();
+        }
+
+        public void AcceptTags(ArchetypeBuilder builder, in Tags tags)
+        {
+            if (!_reading)
+                _target.AddTags(tags);
         }
     }
 

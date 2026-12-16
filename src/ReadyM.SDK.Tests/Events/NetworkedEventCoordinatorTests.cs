@@ -129,6 +129,9 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     private readonly FakeRelay _world = new();
 
+    // No shape is created here, so the harness's own assembly, which declares none, is enough
+    public NetworkedEventCoordinatorTests() => _world.RegisterShapes(typeof(FakeRelay).Assembly);
+
     private readonly FakeRpcRelay _rpc = new();
 
     // Every RpcApi a test built, disposed with the test

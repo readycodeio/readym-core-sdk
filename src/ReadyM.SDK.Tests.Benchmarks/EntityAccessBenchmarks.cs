@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging.Abstractions;
+using ReadyM.Api.ECS.Worlds;
+using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using FrifloEntity = Friflo.Engine.ECS.Entity;
@@ -24,14 +26,20 @@ public class EntityAccessBenchmarks
     public int Accesses { get; set; }
 
     private FrifloEntity _friflo;
+    private Store _world = null!;
     private V0Creep _v0;
     private Creep _v1;
+
+    [GlobalCleanup]
+    public void Cleanup() => _world.Dispose();
 
     [GlobalSetup]
     public void Setup()
     {
         var store = new EntityStore();
-        var sdk = new ClientEntities(store, new ClientEntityApi(store, NullLogger<ClientEntityApi>.Instance));
+        _world = new Store(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _world.SetThread(Thread.CurrentThread);
+        var sdk = new ClientEntities(store, new ClientEntityApi(store, NullLogger<ClientEntityApi>.Instance, _world, world: _world));
 
         _v1 = sdk.Create<Creep>();
         _v1.Hp = 1f;

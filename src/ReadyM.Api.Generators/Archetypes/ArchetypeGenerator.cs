@@ -141,9 +141,8 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             ChunkViewEmitter.EmitQueryBinding(writer, model, view);
         }
 
-        ExtendsEmitter.Emit(writer, model, compilation);
-        TagEmitter.Emit(writer, model, compilation);
-        DeclarationEmitter.Emit(writer, model, compilation);
+        ExtendsEmitter.Emit(writer, model);
+        DeclarationEmitter.Emit(writer, model);
         ComponentRegistrationEmitter.Emit(writer, model);
         ReplicationEmitter.Emit(writer, model);
         NativeInitEmitter.Emit(writer, model, compilation);

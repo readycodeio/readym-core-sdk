@@ -1,4 +1,5 @@
 ﻿using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -87,23 +88,6 @@ public class ExtendsTests : ClientSdkTest
         }
 
         Assert.Equal(1, visited);
-    }
-
-    [Fact]
-    public void Registering_the_same_extension_twice_adds_it_once()
-    {
-        var before = ArchetypeRegistrySize();
-
-        WeatherExtends.Register();
-        WeatherExtends.Register();
-
-        Assert.Equal(before, ArchetypeRegistrySize());
-    }
-
-    private static int ArchetypeRegistrySize()
-    {
-        var area = new CoreArea();
-        return ArchetypeRegistry.SetFor(typeof(CoreArea), ((IArchetypeQueryable)area).Components).Count;
     }
 
     // -- writing an extended member ----------------------------------------------------------------
@@ -257,19 +241,15 @@ public class ExtendsTests : ClientSdkTest
     }
 
     /// <summary>
-    /// Extending an archetype adds the component either way, so creating one carries it. Telling a
-    /// host about it is different: only a component the SDK generated is the SDK's to hand over,
-    /// and one borrowed from elsewhere already belongs to whoever declared it.
+    /// Only a component the SDK generated is the SDK's to add to the archetype a mixin extends; one borrowed from
+    /// elsewhere already belongs to whoever declared it.
     /// </summary>
     [Fact]
-    public void Only_generated_extensions_are_the_sdks_to_hand_to_a_host()
+    public void Only_generated_components_extend_an_archetype()
     {
-        var borrowed = typeof(global::ReadyM.Api.Multiplayer.ECS.Components.EmptyScopeDeletionComponent);
+        var area = EntityHandle.Of(Entities.Create<CoreArea>());
 
-        Assert.Contains(borrowed, ArchetypeRegistry.AddedTo(typeof(CoreArea)).Types);
-        Assert.DoesNotContain(borrowed, ArchetypeRegistry.GeneratedAddedTo(typeof(CoreArea)));
-
-        // A mixin whose component the SDK made is handed over.
-        Assert.Contains(typeof(WeatherComponent), ArchetypeRegistry.GeneratedAddedTo(typeof(CoreArea)));
+        Assert.True(area.HasComponent<WeatherComponent>());
+        Assert.False(area.HasComponent<global::ReadyM.Api.Multiplayer.ECS.Components.EmptyScopeDeletionComponent>());
     }
 }

@@ -1,5 +1,5 @@
 ﻿using ReadyM.Api.Idents;
-﻿using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Tests.Server.Fixtures;
 
 namespace ReadyM.SDK.Tests.Server;
@@ -53,40 +53,17 @@ public class ServerArchetypeTagTests : ServerSdkTest
     }
 
     /// <summary>
-    /// A tag this game's ECS does not know is refused rather than dropped.
+    /// The tags land with the archetype's registration, before anything is created.
     /// </summary>
     /// <remarks>
-    /// Silence would mean the entity quietly misses whatever the tag was for, and a tag is only ever
-    /// asked about by a system that would then not run. The mod names it, so the mod can be told.
-    /// </remarks>
-    [Fact]
-    public void A_tag_the_game_does_not_know_is_refused()
-    {
-        Relay.UnknownTags.Add(Watched);
-
-        var refused = Assert.Throws<InvalidOperationException>(() => Entities.Create<Watched>());
-
-        Assert.Contains(Watched, refused.Message);
-    }
-
-    /// <summary>
-    /// The tags land without anything being created, which is what the hosts call at startup.
-    /// </summary>
-    /// <remarks>
-    /// The game makes plenty of entities from a raw archetype id rather than through a shape. Waiting
-    /// for the first create to settle the archetype would leave every one of those untagged, which is
-    /// why the hardcoded tags could not simply be deleted until this existed.
+    /// The game makes plenty of entities from a raw archetype id rather than through a shape, and each of those carries
+    /// the tags too.
     /// </remarks>
     [Fact]
     public void The_tags_land_before_anything_is_created()
-    {
-        Api.ApplyDeclaredTags();
+        => Assert.Equal([Watched, Second], Relay.TagsOn(ArchetypeOf<Fixtures.Watched>()));
 
-        Assert.Equal([Watched, Second], Relay.TagsOn(ArchetypeOf<Fixtures.Watched>()));
-    }
-
-    /// <summary>Interned by component set, so this is the id the create already used rather than a new one.</summary>
-    // FixMe(2026-10-18-twins-archetypes): reads the id the fake host handed the set out late. It goes with the late hand-out.
+    /// <summary>The archetype the sealed Store has under the shape's name.</summary>
     private ArchetypeId ArchetypeOf<T>() where T : struct, IArchetypeQueryable
-        => Relay.RegisterArchetype(ComponentsOf<T>().Types);
+        => Relay.ArchetypeNamed(ArchetypeName.Of<T>());
 }

@@ -27,6 +27,12 @@ public static class GeneratedShapes
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     private const string ServiceHelperFixMe = "ReadyM.SDK.Generated.GeneratedServiceRegistrationHelper";
 
+    // Found by its well-known name, as the components' and replication's helpers are: an assembly has it only when it
+    // declares a shape
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    private const string ArchetypeHelperFixMe = "ReadyM.SDK.Generated.GeneratedArchetypeRegistrationHelper";
+
     /// <summary>
     /// Registers what the assembly's shapes bring, each concern's helper it has, into the container.
     /// </summary>
@@ -35,9 +41,16 @@ public static class GeneratedShapes
     {
         var components = Invoke(ComponentHelper, services, assembly);
         var replication = Invoke(ReplicationHelper, services, assembly);
+        var archetypes = Invoke(ArchetypeHelperFixMe, services, assembly);
 
-        return components || replication;
+        return components || replication || archetypes;
     }
+
+    /// <summary>Registers only the archetypes of the assembly's shapes, for a client's Store.</summary>
+    // FixMe(2026-10-19-twins-scan-sdk): the client collects each assembly's archetype registrations by walking its load
+    // context. The client's scan registers them in its container, as the server's does.
+    internal static bool RegisterArchetypesFixMe(IDependencyContainer services, Assembly assembly)
+        => Invoke(ArchetypeHelperFixMe, services, assembly);
 
     /// <summary>Registers the assembly's [Service]s into the container.</summary>
     /// <returns>False when it declares none.</returns>

@@ -30,7 +30,7 @@ public sealed class ArchetypeIdCapacityTests
                 for (var i = 0; i < 257; i++)
                     registry.RegisterArchetype(new ArchetypeName($"Archetype{i}"), new ArchetypeBuilder().Add<PlainComponent>());
             }),
-        ]));
+        ], []));
 
         Assert.Contains("256", refused.Message);
     }

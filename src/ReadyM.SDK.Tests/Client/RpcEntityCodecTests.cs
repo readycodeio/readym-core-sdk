@@ -24,6 +24,8 @@ namespace ReadyM.SDK.Tests.Client;
 public class RpcEntityCodecTests : IDisposable
 {
     private readonly TestContainer _container;
+
+    private readonly Store _world;
     private readonly LocalPlayer _player = new();
     private readonly Warnings _warnings = new();
 
@@ -37,10 +39,13 @@ public class RpcEntityCodecTests : IDisposable
 
         var store = new EntityStore();
 
-        var shapes = new BoundShapes(typeof(Area), typeof(Prop), typeof(Rig), typeof(Signpost));
+        // What a game's Store holds: every declared shape's archetype, under its full name
+        _world = new Store(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _world.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(store);
-        _container.RegisterSingleton(new Store(store, NullLogger.Instance, [shapes]));
+        _container.RegisterSingleton(_world);
+        _container.RegisterSingleton<IArchetypeNames>(_world);
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
@@ -49,15 +54,6 @@ public class RpcEntityCodecTests : IDisposable
         _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
         _container.RegisterSingleton<RpcEntities>();
-
-        var world = _container.Resolve<Store>();
-        world.SetThread(Thread.CurrentThread);
-
-        // FixMe(2026-10-18-twins-archetypes): the bindings go into the static ArchetypeBindings after the build. A holder
-        // built from the sealed Store replaces the table.
-        {
-            ArchetypeBindings.Use(shapes.Bind(world));
-        }
 
         Entities = _container.Resolve<IEntities>();
         Rpc = new Handlers { RpcEntities = _container.Resolve<RpcEntities>() };
@@ -68,7 +64,11 @@ public class RpcEntityCodecTests : IDisposable
     /// <summary>The handlers generated code would pass, given the world the way the host gives it.</summary>
     private RpcBase Rpc { get; }
 
-    public void Dispose() => _container.Dispose();
+    public void Dispose()
+    {
+        _container.Dispose();
+        _world.Dispose();
+    }
 
     /// <summary>What the receiving end reads off a message one sender wrote.</summary>
     private static NetDataReader Sent(Action<NetDataWriter> write)

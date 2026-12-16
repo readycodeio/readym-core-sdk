@@ -47,19 +47,6 @@ internal static class DependencyInjectionExtensions
         return collected;
     }
 
-    /// <summary>Puts what each shape's [Tag]s declared on the archetype the game registered for it.</summary>
-    /// <returns>How many shapes had any tags.</returns>
-    public static int ApplyArchetypeTags(this IDependencyContainer container)
-        => container.Resolve<IEntityApi>() is ClientEntityApi client ? client.ApplyDeclaredTags() : 0;
-
-    // FixMe(2026-10-18-twins-archetypes): the shapes' archetypes reach Store after it sealed, through its late path.
-    // They become registrations Store receives before it seals, and this goes.
-    public static void ApplyArchetypeExtensions(this IDependencyContainer container)
-        => new ArchetypeExtensionRegistration(
-            container.Resolve<CoreArchetypes>(),
-            container.ResolveAll<IArchetypeShapeBindings>(),
-            container.Resolve<ILogger>()
-        ).ApplyFixMe(container.Resolve<Store>());
 
     public static void RegisterModDeclarations(this IDependencyContainer container)
     {

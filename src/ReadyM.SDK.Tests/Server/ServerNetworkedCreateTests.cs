@@ -16,16 +16,6 @@ namespace ReadyM.SDK.Tests.Server;
 /// </remarks>
 public class ServerNetworkedCreateTests : ServerSdkTest
 {
-    public ServerNetworkedCreateTests()
-    {
-        // What a game does for each of its shapes. Beacon replicates, so without this the create is
-        // refused rather than landing on an id only this side knows.
-        // FixMe(2026-10-18-twins-archetypes): binds the shapes to ids the fake host hands out late. The shapes register
-        // before the host seals instead.
-        Relay.Bind(typeof(Beacon), Relay.RegisterArchetype(ComponentsOf<Beacon>().Types));
-        Relay.Bind(typeof(Waypoint), Relay.RegisterArchetype(ComponentsOf<Waypoint>().Types));
-    }
-
     private static readonly PlayerId Player = new(7);
 
     private TestArea Area()
@@ -74,47 +64,16 @@ public class ServerNetworkedCreateTests : ServerSdkTest
         Assert.Equal(2, found);
     }
 
-    /// <summary>It lands on the archetype the game registered, not on a fresh one only the server knows.</summary>
-    // FixMe(2026-10-18-twins-archetypes): compares against an id the fake host hands out late. It goes with the late hand-out.
+    /// <summary>It lands on the archetype registered under its name, which a client names alike.</summary>
     [Fact]
-    public void A_networked_entity_is_made_of_the_archetype_the_game_bound()
-    {
-        var bound = Relay.RegisterArchetype(ComponentsOf<Beacon>().Types);
+    public void A_networked_entity_is_made_of_the_archetype_under_its_name()
+        => Assert.Equal(Relay.ArchetypeNamed(ArchetypeName.Of<Beacon>()),
+            Relay.NetworkedOf(IdentityOf(Entities.Create<Beacon>()))!.Value.Archetype);
 
-        Assert.Equal(bound, Relay.NetworkedOf(IdentityOf(Entities.Create<Beacon>()))!.Value.Archetype);
-    }
-
-    /// <summary>
-    /// A replicating shape no game registered an archetype for is refused where it is asked for.
-    /// </summary>
-    /// <remarks>
-    /// Registering one here would hand back an id only the server holds, and the create would reach
-    /// a client that cannot resolve it, which is a failure a long way from its cause.
-    /// </remarks>
+    /// <summary>A replicated shape no game binds has the archetype declared under its own name.</summary>
     [Fact]
-    public void A_replicating_shape_the_game_never_bound_cannot_be_created()
-    {
-        var refused = Assert.Throws<InvalidOperationException>(() => Entities.Create<Unbound>());
-
-        Assert.Contains(typeof(Unbound).FullName!, refused.Message);
-    }
-
-    /// <summary>Unless the SDK registered one under its name as the mods started, which a client does too.</summary>
-    // FixMe(2026-10-18-twins-archetypes): the SDK's pass registers the shapes on the host after it sealed. It goes with the
-    // late path.
-    [Fact]
-    public void A_replicating_shape_the_game_never_bound_is_registered_as_the_mods_start()
-    {
-        // The pass takes every replicated shape this assembly declares, the client's fixtures too, so the relay has
-        // to know all of what they hold.
-        foreach (var (_, _, components) in ArchetypeContributions.Replicated())
-        foreach (var component in components.Types)
-            Relay.RegisterUnnamed(component);
-
-        Api.RegisterReplicatedShapes();
-
-        Assert.NotNull(Relay.NetworkedOf(IdentityOf(Entities.Create<Unbound>())));
-    }
+    public void A_replicating_shape_the_game_never_bound_is_created_networked()
+        => Assert.NotNull(Relay.NetworkedOf(IdentityOf(Entities.Create<Unbound>())));
 
     // -- who owns it -------------------------------------------------------------------------------
 

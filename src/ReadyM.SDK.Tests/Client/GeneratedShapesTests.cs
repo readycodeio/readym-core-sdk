@@ -46,18 +46,6 @@ public class GeneratedShapesTests : ClientSdkTest
         Assert.Contains(expected, RegistrationNames());
     }
 
-    /// <summary>Running it twice leaves the same result, so a host and an initializer cannot clash.</summary>
-    [Fact]
-    public void Running_it_again_changes_nothing()
-    {
-        var before = ArchetypeRegistry.SetFor(typeof(CoreArea), ComponentsOf<CoreArea>()).Count;
-
-        GeneratedShapes.Apply(typeof(CoreArea).Assembly);
-        GeneratedShapes.Apply(typeof(CoreArea).Assembly);
-
-        Assert.Equal(before, ArchetypeRegistry.SetFor(typeof(CoreArea), ComponentsOf<CoreArea>()).Count);
-    }
-
     /// <summary>The registrations still hold after re-running, which is what a second call must not undo.</summary>
     [Fact]
     public void What_it_registered_still_holds_afterwards()

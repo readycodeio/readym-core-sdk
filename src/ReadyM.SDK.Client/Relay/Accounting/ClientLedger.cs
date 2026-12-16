@@ -15,8 +15,8 @@ namespace ReadyM.SDK.Client.Relay.Accounting;
 /// The ledger on the client. It tracks the entities the local player created or deleted and still has to send to the
 /// server, and which scopes the server has told the local player it sees. ECS thread only.
 /// </summary>
-internal sealed class ClientLedger(Store world, NetworkedEntityManager netEntity, PlayerId localPlayer, ILogger logger)
-    : EntityLedgerBase(world, netEntity, logger)
+internal sealed class ClientLedger(EntityStore entities, NetworkedEntityManager netEntity, PlayerId localPlayer, ILogger logger)
+    : EntityLedgerBase(entities, netEntity, logger)
 {
     // The scopes the server has told the local player it sees, with their net ids. A null entity is the global scope.
     private readonly Dictionary<Entity, NetworkId> _seen = [];

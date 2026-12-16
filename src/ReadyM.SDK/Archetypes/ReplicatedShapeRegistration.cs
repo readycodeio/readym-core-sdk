@@ -27,7 +27,7 @@ public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistratio
     void IComponentRegistrationBase<INetworkedComponentRegistry, INetworkedComponent>.Register(
         INetworkedComponentRegistry registry)
     {
-        var collected = new Collected();
+        var collected = new CollectedFixMe<INetworkedComponentRegistration>();
 
         foreach (var assembly in OwnAssemblies())
             GeneratedShapes.RegisterReplication(collected, assembly);
@@ -47,15 +47,18 @@ public sealed class ReplicatedShapeRegistration : INetworkedComponentRegistratio
 #endif
     }
 
-    /// <summary>Takes the replication registrations the generated code hands a container, and nothing else.</summary>
-    private sealed class Collected : IDependencyContainer
+    /// <summary>Takes the registrations of one kind the generated code hands a container, and nothing else.</summary>
+    // FixMe(2026-10-19-twins-scan-sdk): collects what the generated helpers hand a container in the client's load-context
+    // walk. The client's own scan registers into its container instead, and it goes.
+    internal sealed class CollectedFixMe<TRegistration> : IDependencyContainer
     {
-        public List<INetworkedComponentRegistration> Registrations { get; } = [];
+        public List<TRegistration> Registrations { get; } = [];
 
         public void RegisterSingleton<TService>(TService instance, bool replace = false)
         {
-            if (instance is not INetworkedComponentRegistration registration)
-                throw new NotSupportedException($"Only replication registrations are collected, not {typeof(TService).FullName}.");
+            if (instance is not TRegistration registration)
+                throw new NotSupportedException(
+                    $"Only {typeof(TRegistration).Name}s are collected, not {typeof(TService).FullName}.");
 
             Registrations.Add(registration);
         }

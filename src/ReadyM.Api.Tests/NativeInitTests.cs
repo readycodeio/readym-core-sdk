@@ -44,7 +44,7 @@ public sealed class NativeInitTests
 
     private static Store CreateStore(Action<IArchetypeRegistry> configure)
     {
-        var store = new Store(new EntityStore(), NullLogger.Instance, [new Registration(configure)]);
+        var store = new Store(new EntityStore(), NullLogger.Instance, [new Registration(configure)], []);
         store.SetThread(Thread.CurrentThread);
         return store;
     }
@@ -52,7 +52,7 @@ public sealed class NativeInitTests
     [Fact]
     public void NativeFieldsAreAllocatedOnEntityCreation()
     {
-        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
+        using var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
 
         var entity = store.CreateEntity(store.GetArchetypeId(Name));
 
@@ -62,7 +62,7 @@ public sealed class NativeInitTests
     [Fact]
     public void AllocatedListIsUsable()
     {
-        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
+        using var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<ListComponent>()));
 
         var entity = store.CreateEntity(store.GetArchetypeId(Name));
         entity.GetComponent<ListComponent>().Items.Add(7);
@@ -75,7 +75,7 @@ public sealed class NativeInitTests
     [Fact]
     public void ComponentsWithoutTheInterfaceAreLeftAlone()
     {
-        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<PlainComponent>()));
+        using var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add<PlainComponent>()));
 
         var entity = store.CreateEntity(store.GetArchetypeId(Name));
 
@@ -87,7 +87,7 @@ public sealed class NativeInitTests
     {
         // The default-value handler has to run before native init, or it assigns a fresh struct over
         // the allocated one and the list goes back to being uncreated.
-        var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add(new ListComponent())));
+        using var store = CreateStore(r => r.RegisterArchetype(Name, new ArchetypeBuilder().Add(new ListComponent())));
 
         var entity = store.CreateEntity(store.GetArchetypeId(Name));
 

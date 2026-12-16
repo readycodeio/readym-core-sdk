@@ -1,312 +1,239 @@
 ﻿using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging;
-using ReadyM.Api.DI;
-using ReadyM.Api.ECS.Components;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
-using ReadyM.Api.Multiplayer.ECS.Archetypes;
 using ReadyM.Api.Multiplayer.Interop;
-using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.Native.Container;
 using ReadyM.Native.LowLevel;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 
-internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IHostedService
+/// <summary>
+/// The managed mod side's twin of Store: every archetype registration runs in its constructor, then it seals. Bound in
+/// step 3 it carries each staged call to ModArchetypeRegistration's same-named one, then completes it; bound in step 4b
+/// its lookups carry to Store's. It holds no ids and folds nothing: Store does both at its seal.
+/// </summary>
+internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
 {
-    private readonly ILogger _logger;
-
-    private readonly RegisterArchetypeDelegate _registerArchetypeDelegate;
-    private readonly ModifyArchetypeDelegate _modifyArchetypeDelegate;
-
-    private readonly Dictionary<ArchetypeId, ArchetypeEntry> _archetypeEntries = [];
-    private readonly CollectComponentIdsCallback _componentIdCallback;
-    private readonly ComponentInitCallback _componentInitCallback;
-    private readonly List<IArchetypeBuilderCallback> _filters = [];
-
-    private readonly IEnumerable<IArchetypeRegistration> _registrations;
-
-    public ModArchetypeRegistry(ArchetypePointers pointers, IEnumerable<IArchetypeRegistration> registrations, ModAllComponentRegistry components, EcsApi ecs, ILogger logger)
+    /// <summary>What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed Store's two.</summary>
+    public struct NativeBinding
     {
-        _logger = logger;
-        _componentIdCallback = new CollectComponentIdsCallback(components, _logger);
-        _componentInitCallback = new ComponentInitCallback(ecs);
-        _registrations = registrations;
-
-        _registerArchetypeDelegate = Marshal.GetDelegateForFunctionPointer<RegisterArchetypeDelegate>(pointers.RegisterArchetype);
-        _modifyArchetypeDelegate = Marshal.GetDelegateForFunctionPointer<ModifyArchetypeDelegate>(pointers.ModifyArchetype);
+        public IntPtr RegisterArchetype;   // RegisterArchetypeDelegate
+        public IntPtr ModifyArchetype;     // ModifyArchetypeDelegate
+        public IntPtr Complete;            // CompleteModArchetypeRegistrationDelegate
+        public IntPtr TryGetArchetypeId;   // TryGetArchetypeIdDelegate
+        public IntPtr TryGetName;          // TryGetNameDelegate
     }
 
-    public void OnScopeStart()
+    /// <summary>A builder's components and tags by full type name, for crossing to the AOT side.</summary>
+    private sealed class CollectNamesCallback(ArchetypeName archetype) : IArchetypeBuilderCallback
     {
-        foreach (var registration in _registrations)
-        {
-            registration.Register(this);
-        }
-    }
+        public readonly List<string> Components = [];
+        public readonly List<string> Tags = [];
 
-    private struct ArchetypeEntry
-    {
-        public ArchetypeBuilder Builder;
-        public List<int> ComponentIds;
-        public Action<int>? PostCreateInit;
-    }
-
-    private sealed class CollectComponentIdsCallback(ModAllComponentRegistry components, ILogger logger) : IArchetypeBuilderCallback
-    {
-        public List<int>? ComponentIds;
-
-        public void AcceptComponentType<T>(ArchetypeBuilder builder)
-            where T : struct, IComponent
-        {
-            var componentId = components.GetComponentId<T>();
-            if (!ComponentIds!.Contains(componentId))
-                ComponentIds.Add(componentId);
-        }
+        public void AcceptComponentType<T>(ArchetypeBuilder builder) where T : struct, IComponent
+            => Components.Add(typeof(T).FullName!);
 
         public void AcceptComponentType<T>(ArchetypeBuilder builder, T defaultValue) where T : struct, IComponent
-            => AcceptComponentType<T>(builder);
+            => throw new NotSupportedException(
+                $"The archetype '{archetype}' gives {typeof(T).FullName} a default value, which does not cross to the AOT side.");
 
         public void AcceptStrideComponent(ArchetypeBuilder builder, int structIndex, int stride)
-            => throw new NotSupportedException("Adding components by struct index is not supported in the mod archetype registry.");
+            => throw new NotSupportedException(
+                $"The archetype '{archetype}' adds a component by struct index {structIndex}, which does not cross to the AOT side.");
 
-        // A tag is not a component and takes no id, so there is nothing to collect. The host puts a
-        // mod's tags on the archetype itself, see ServerEntityApi.
-        public void AcceptTag<T>(ArchetypeBuilder builder)
-            where T : struct, ITag
-        {
-            // empty
-        }
+        public void AcceptTag<T>(ArchetypeBuilder builder) where T : struct, ITag
+            => Tags.Add(typeof(T).FullName!);
 
         public void AcceptTags(ArchetypeBuilder builder, in Tags tags)
         {
-            // empty
+            foreach (var tag in tags)
+                Tags.Add(tag.Type.FullName!);
         }
     }
 
-    private class ComponentInitCallback(EcsApi ecs) : IArchetypeBuilderCallback
+    private readonly List<(ArchetypeName Name, ArchetypeBuilder Builder)> _archetypes = [];
+
+    // Each on a fresh builder holding only what it adds
+    private readonly List<(ArchetypeName Name, ArchetypeBuilder Added)> _modifications = [];
+
+    private readonly List<IArchetypeBuilderCallback> _filters = [];
+
+    private bool _sealed;
+
+    // Null until BindIds
+    private TryGetArchetypeIdDelegate? _tryGetArchetypeId;
+    private TryGetNameDelegate? _tryGetName;
+
+    /// <summary>Every registration registers here, then it seals.</summary>
+    public ModArchetypeRegistry(IEnumerable<IArchetypeRegistration> registrations)
     {
-        public Action<int>? PostCreateInit;
+        foreach (var registration in registrations)
+            registration.Register(this);
 
-        public void AcceptComponentType<T>(ArchetypeBuilder builder)
-            where T : struct, IComponent
-        {
-            if (!typeof(INativeInit).IsAssignableFrom(typeof(T)))
-            {
-                return;
-            }
-
-            // Dispatched through the interface rather than a reflected delegate. Nothing calls Init
-            // directly, so under PublishAot the reflection lookup found no method and native init was
-            // skipped with only a warning, leaving NativeList fields unallocated. An interface call is
-            // a static reference, so every implementation stays rooted with no trimming descriptor to
-            // maintain.
-            if (default(T) is not INativeInit)
-            {
-                throw new InvalidOperationException(
-                    $"Component {typeof(T)} implements {nameof(INativeInit)} but cannot be dispatched to it, "
-                    + "so its native fields would never be allocated.");
-            }
-
-            PostCreateInit = (Action<int>?)Delegate.Combine(PostCreateInit, new Action<int>(entityId =>
-            {
-                ref var comp = ref ecs.GetComponentRef<T>(entityId);
-
-                // Boxed, so Init mutates the box, then copied back into the store.
-                var init = (INativeInit)comp;
-                init.Init(AllocatorKind.Default);
-                comp = (T)init;
-            }));
-        }
-
-        public void AcceptComponentType<T>(ArchetypeBuilder builder, T defaultValue)
-            where T : struct, IComponent
-        {
-            // Before the native init, which allocates into the struct and would be overwritten by this assignment.
-            PostCreateInit = (Action<int>?)Delegate.Combine(PostCreateInit, new Action<int>(entityId =>
-            {
-                ecs.GetComponentRef<T>(entityId) = defaultValue;
-            }));
-
-            AcceptComponentType<T>(builder);
-        }
-
-        public void AcceptStrideComponent(ArchetypeBuilder builder, int structIndex, int stride)
-        {
-            // empty
-        }
-
-        public void AcceptTag<T>(ArchetypeBuilder builder)
-            where T : struct, ITag
-        {
-            // empty
-        }
-
-        public void AcceptTags(ArchetypeBuilder builder, in Tags tags)
-        {
-            // empty
-        }
+        Seal();
     }
 
-    /// <summary>
-    /// Collects the default-value and native-init handlers for everything currently on the builder. Accept replays
-    /// the builder's components once, so the callback has to be reset around it or handlers leak into the next
-    /// archetype.
-    /// </summary>
-    private Action<int>? CreatePostCreateInit(ArchetypeBuilder builder)
-    {
-        try
-        {
-            _componentInitCallback.PostCreateInit = null;
-            builder.Accept(_componentInitCallback);
-            return _componentInitCallback.PostCreateInit;
-        }
-        finally
-        {
-            _componentInitCallback.PostCreateInit = null;
-        }
-    }
-
-    /// <summary>Every component id currently on the builder.</summary>
-    private List<int> GetComponentIds(ArchetypeBuilder builder)
-    {
-        var componentIds = new List<int>();
-        _componentIdCallback.ComponentIds = componentIds;
-        builder.Accept(_componentIdCallback);
-        _componentIdCallback.ComponentIds = null;
-
-        return componentIds;
-    }
-
-    /// <summary>
-    /// The component ids on the builder that the host has not been told about yet. Derived by
-    /// comparing against what was already sent, because the builder always reports its whole set.
-    /// </summary>
-    private List<int> GetUnsentComponentIds(ArchetypeEntry entry)
-    {
-        var unsent = new List<int>();
-        foreach (var id in GetComponentIds(entry.Builder))
-        {
-            if (!entry.ComponentIds.Contains(id) && !unsent.Contains(id))
-            {
-                unsent.Add(id);
-            }
-        }
-
-        return unsent;
-    }
-
-    private NativeList<int> ToNative(List<int> lst)
-    {
-        var componentList = new NativeList<int>(lst.Count, AllocatorKind.Default);
-        foreach (var id in lst)
-        {
-            componentList.Add(id);
-        }
-
-        return componentList;
-    }
-
+    /// <summary>Stages the archetype; throws on an empty name, a name registered twice, or once sealed.</summary>
     public void RegisterArchetype(ArchetypeName name, ArchetypeBuilder builder)
     {
+        ThrowIfSealed($"register the archetype '{name}'");
+
         if (string.IsNullOrEmpty(name.Value))
             throw new ArgumentException("An archetype name must not be empty.", nameof(name));
 
-        // FixMe(2026-10-18-twins-archetypes): a mod's archetype crosses to the host after Store sealed and takes the
-        // next id there. It becomes a registration Store receives before it seals.
-        {
-            // Throws when the UTF-8 encoded name does not fit.
-            RegisterArchetypeLateFixMe(new NativeString256(name.Value, false), builder);
-        }
+        if (_archetypes.Exists(archetype => archetype.Name == name))
+            throw new InvalidOperationException($"An archetype named '{name}' is already registered.");
+
+        _archetypes.Add((name, builder));
     }
 
-    // FixMe(2026-10-18-twins-archetypes): registers on the host through a pointer, after Store sealed, and keeps the
-    // id the host handed back. Mod archetypes become registrations Store receives before it seals.
-    private ArchetypeId RegisterArchetypeLateFixMe(NativeString256 name, ArchetypeBuilder builder)
+    /// <summary>Stages what the callback adds to the archetype, on a fresh builder; throws once sealed.</summary>
+    public void ModifyArchetype(ArchetypeName name, Action<ArchetypeBuilder> callback)
+    {
+        ThrowIfSealed($"modify the archetype '{name}'");
+
+        var added = new ArchetypeBuilder();
+        callback(added);
+        _modifications.Add((name, added));
+    }
+
+    /// <summary>Stages a filter every builder gets as it seals; throws once sealed.</summary>
+    public void RegisterFilter(IArchetypeBuilderCallback filter)
+    {
+        ThrowIfSealed($"add the filter {filter.GetType().Name}");
+        _filters.Add(filter);
+    }
+
+    /// <summary>
+    /// Every filter on every builder, so each mod networked component's change component crosses too: the AOT side's
+    /// copy of the filter skips mod components.
+    /// </summary>
+    private void Seal()
     {
         foreach (var filter in _filters)
         {
-            builder.RegisterFilter(filter);
+            foreach (var (_, builder) in _archetypes)
+                builder.RegisterFilter(filter);
+
+            foreach (var (_, added) in _modifications)
+                added.RegisterFilter(filter);
         }
 
-        var componentList = GetComponentIds(builder);
-        var nativeComponentList = ToNative(componentList);
-        var archetypeId = _registerArchetypeDelegate(name, nativeComponentList);
-
-        _archetypeEntries[archetypeId] = new ArchetypeEntry
-        {
-            Builder = builder,
-            ComponentIds = componentList,
-            PostCreateInit = CreatePostCreateInit(builder),
-        };
-
-        _logger.LogDebug("Registering archetype {Archetype} '{Name}' {Components}", archetypeId, name.ToString(), componentList);
-
-        return archetypeId;
+        _sealed = true;
     }
 
-    // FixMe(2026-10-18-twins-archetypes): a mod cannot modify an archetype by name yet, since its registrations run
-    // after Store sealed. It records the modification for Store's seal, like Store.ModifyArchetype.
-    public void ModifyArchetype(ArchetypeName name, Action<ArchetypeBuilder> callback)
-        => throw new NotSupportedException(
-            $"A mod cannot modify the archetype '{name}' yet: its registrations run after the host's archetypes sealed.");
-    
     /// <summary>
-    /// Runs for an entity of an archetype no mod registered, which is where a mod's components
-    /// sit when it extended one of the game's own archetypes.
+    /// Bind step 3: each staged archetype, then each modification, to its same-named call on ModArchetypeRegistration,
+    /// components and tags by full type name; then Complete.
     /// </summary>
-    internal Action<RawEntity, bool>? ExtensionInit { get; set; }
-
-    public void RunPostCreateInit(ArchetypeId archetypeId, RawEntity entity, byte local)
+    public void Bind(NativeBinding binding)
     {
-        try
-        {
-            // An archetype a mod registered is one a mod creates entities of, and that path has
-            // already run everything the shape asked for. This is the other kind.
-            if (_archetypeEntries.TryGetValue(archetypeId, out var entry))
-                entry.PostCreateInit?.Invoke(entity.Id);
-            else
-                ExtensionInit?.Invoke(entity, local != 0);
-        }
-        catch (Exception e)
-        {
-            // Throwing here would propagate across the interop border out of the host's entity creation.
-            _logger.LogError(e, "Native init failed for entity {EntityId} of archetype {Archetype}", entity.Id, archetypeId);
-        }
-    }
-    
-    public void RegisterFilter(IArchetypeBuilderCallback filter)
-    {
-        _filters.Add(filter);
+        var registerArchetype = Marshal.GetDelegateForFunctionPointer<RegisterArchetypeDelegate>(binding.RegisterArchetype);
+        var modifyArchetype = Marshal.GetDelegateForFunctionPointer<ModifyArchetypeDelegate>(binding.ModifyArchetype);
 
-        // FixMe(2026-10-18-twins-archetypes): a filter added after a mod's archetypes registered changes them on the
-        // host after Store sealed. Filters reach Store before it seals, with the mods' registrations.
-        foreach (var archetypeId in _archetypeEntries.Keys.ToList())
+        foreach (var (name, builder) in _archetypes)
         {
-            var entry = _archetypeEntries[archetypeId];
-            entry.Builder.RegisterFilter(filter);
+            var collected = Collect(name, builder);
+            var components = ToNative(collected.Components);
+            var tags = ToNative(collected.Tags);
 
-            var added = GetUnsentComponentIds(entry);
-            if (added.Count == 0)
+            try
             {
-                continue;
+                registerArchetype(new NativeString256(name.Value, false), builder.IsReplicated ? (byte)1 : (byte)0, components, tags);
             }
-
-            entry.ComponentIds.AddRange(added);
-            entry.PostCreateInit = CreatePostCreateInit(entry.Builder);
-            _archetypeEntries[archetypeId] = entry;
-
-            _logger.LogDebug("Filter added {Components} to already registered archetype {Archetype}",
-                added, archetypeId);
-
-            _modifyArchetypeDelegate(archetypeId, ToNative(added));
+            finally
+            {
+                components.Dispose();
+                tags.Dispose();
+            }
         }
+
+        foreach (var (name, added) in _modifications)
+        {
+            var collected = Collect(name, added);
+            var components = ToNative(collected.Components);
+            var tags = ToNative(collected.Tags);
+
+            try
+            {
+                modifyArchetype(new NativeString256(name.Value, false), components, tags);
+            }
+            finally
+            {
+                components.Dispose();
+                tags.Dispose();
+            }
+        }
+
+        Marshal.GetDelegateForFunctionPointer<CompleteModArchetypeRegistrationDelegate>(binding.Complete)();
     }
 
-    public void Dispose()
+    /// <summary>Bind step 4b: from here each lookup carries to Store's.</summary>
+    public void BindIds(NativeBinding binding)
     {
-        // do nothing
+        _tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(binding.TryGetArchetypeId);
+        _tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(binding.TryGetName);
+    }
+
+    /// <summary>Store's id for the name; throws before BindIds.</summary>
+    public unsafe bool TryGetArchetypeId(ArchetypeName name, out ArchetypeId archetypeId)
+    {
+        var tryGetArchetypeId = _tryGetArchetypeId ?? throw new InvalidOperationException(
+            $"ModArchetypeRegistry's lookups are not bound yet, so the archetype '{name}' has no id here.");
+
+        ArchetypeId found;
+        var hit = tryGetArchetypeId(new NativeString256(name.Value, false), &found) != 0;
+
+        archetypeId = found;
+        return hit;
+    }
+
+    /// <summary>Store's name for the id; throws before BindIds.</summary>
+    public unsafe bool TryGetName(ArchetypeId archetypeId, out ArchetypeName name)
+    {
+        var tryGetName = _tryGetName ?? throw new InvalidOperationException(
+            $"ModArchetypeRegistry's lookups are not bound yet, so the archetype {archetypeId} has no name here.");
+
+        NativeString256 found;
+
+        if (tryGetName(archetypeId, &found) == 0)
+        {
+            name = default;
+            return false;
+        }
+
+        name = new ArchetypeName(found.ToString());
+        return true;
+    }
+
+    public ArchetypeId GetArchetypeId(ArchetypeName name)
+        => TryGetArchetypeId(name, out var archetypeId)
+            ? archetypeId
+            : throw new InvalidOperationException($"No archetype named '{name}' is registered.");
+
+    private static CollectNamesCallback Collect(ArchetypeName name, ArchetypeBuilder builder)
+    {
+        var collected = new CollectNamesCallback(name);
+        builder.Accept(collected);
+        return collected;
+    }
+
+    private static NativeList<NativeString256> ToNative(List<string> names)
+    {
+        var list = new NativeList<NativeString256>(names.Count, AllocatorKind.Default);
+
+        foreach (var name in names)
+            list.Add(new NativeString256(name, false));
+
+        return list;
+    }
+
+    private void ThrowIfSealed(string what)
+    {
+        if (_sealed)
+            throw new InvalidOperationException(
+                $"ModArchetypeRegistry is sealed, so it cannot {what}: register through an IArchetypeRegistration it receives.");
     }
 }

@@ -1,6 +1,7 @@
 ﻿using Friflo.Engine.ECS;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Server.Fixtures;
@@ -41,21 +42,34 @@ public abstract class ServerSdkTest : IDisposable
         Relay.RegisterManaged<WealthComponent>();
         Relay.RegisterBlittable<MoodComponent>();
 
-        // Everything else a fixture needs, which is the archetype markers and any component
-        // belonging to another assembly. Whatever is already registered above keeps its kind.
+        // Everything else a fixture needs, which is the archetype markers, any component belonging to another assembly
+        // and the change components the relay's filter adds. Whatever is already registered above keeps its kind.
         foreach (var component in ComponentsOfEveryFixture())
             Relay.RegisterUnnamed(component);
 
+        Relay.RegisterShapes(typeof(Npc).Assembly);
         Api = Relay.CreateEntityApi();
         Entities = new ServerEntities(Api);
     }
 
-    /// <summary>Found rather than listed, so a new fixture does not need remembering here.</summary>
+    /// <summary>
+    /// Found rather than listed, so a new fixture does not need remembering here: every shape of this assembly registers
+    /// its archetype with the relay, the client's fixtures too.
+    /// </summary>
     private static IEnumerable<Type> ComponentsOfEveryFixture()
-        => typeof(Npc).Assembly
-            .GetTypes()
+    {
+        var types = typeof(Npc).Assembly.GetTypes();
+
+        var components = types
             .Where(type => type.IsValueType && typeof(IComponent).IsAssignableFrom(type))
-            .Concat(ComponentsOf<Peddler>().Types);
+            .Concat(types
+                .Where(type => type.IsValueType && !type.IsGenericTypeDefinition && typeof(IArchetypeQueryable).IsAssignableFrom(type))
+                .SelectMany(shape => ((IArchetypeQueryable)Activator.CreateInstance(shape)!).Components.Types))
+            .Distinct()
+            .ToList();
+
+        return components.Concat(components.Select(ChangeComponents.Of).OfType<Type>());
+    }
 
     internal FakeRelay Relay { get; }
 

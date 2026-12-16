@@ -1,8 +1,10 @@
+using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
+using ReadyM.Native.Container;
 using Xunit;
 
 namespace ReadyM.Api.Tests;
@@ -23,9 +25,20 @@ public sealed class ArchetypeIdTests
         public int Value;
     }
 
+    private struct MarkerComponent : IComponent;
+
+    private struct GameTag : ITag;
+
+    private struct ShapeTag : ITag;
+
     private sealed class Registration(Action<IArchetypeRegistry> configure) : IArchetypeRegistration
     {
         public void Register(IArchetypeRegistry registry) => configure(registry);
+    }
+
+    private sealed class ShapeBindings(params (string Shape, ArchetypeName Archetype)[] bindings) : IArchetypeShapeBindings
+    {
+        public IEnumerable<(string Shape, ArchetypeName Archetype)> Bindings => bindings;
     }
 
     private sealed class CountingFilter : IArchetypeBuilderCallback
@@ -46,10 +59,12 @@ public sealed class ArchetypeIdTests
     private static readonly ArchetypeName C = new("C");
     private static readonly ArchetypeName Z = new("Z");
 
-    private static Store Build(params Action<IArchetypeRegistry>[] registrations)
+    private static Store Build(params Action<IArchetypeRegistry>[] registrations) => Build([], registrations);
+
+    private static Store Build(IArchetypeShapeBindings[] bindings, params Action<IArchetypeRegistry>[] registrations)
     {
         var store = new Store(new EntityStore(), NullLogger.Instance,
-            registrations.Select(configure => new Registration(configure)).ToArray());
+            registrations.Select(configure => new Registration(configure)).ToArray(), bindings);
         store.SetThread(Thread.CurrentThread);
         return store;
     }
@@ -59,9 +74,9 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void The_same_archetypes_registered_in_another_order_get_the_same_ids()
     {
-        var forward = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain()),
+        using var forward = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain()),
             r => r.RegisterArchetype(C, Plain()));
-        var backward = Build(r => r.RegisterArchetype(C, Plain()), r => r.RegisterArchetype(B, Plain()),
+        using var backward = Build(r => r.RegisterArchetype(C, Plain()), r => r.RegisterArchetype(B, Plain()),
             r => r.RegisterArchetype(A, Plain()));
 
         foreach (var name in new[] { A, B, C })
@@ -71,7 +86,7 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void Replicated_archetypes_take_the_lower_ids()
     {
-        var store = Build(
+        using var store = Build(
             r => r.RegisterArchetype(A, Plain().Unreplicated()),
             r => r.RegisterArchetype(Z, Plain()));
 
@@ -82,8 +97,8 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void Adding_an_archetype_renames_none()
     {
-        var before = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(C, Plain()));
-        var after = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(C, Plain()),
+        using var before = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(C, Plain()));
+        using var after = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(C, Plain()),
             r => r.RegisterArchetype(B, Plain()));
 
         foreach (var name in new[] { A, C })
@@ -107,7 +122,7 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void A_modification_registered_before_its_archetype_lands_on_it()
     {
-        var store = Build(
+        using var store = Build(
             r => r.ModifyArchetype(A, builder => builder.Add<OtherComponent>()),
             r => r.RegisterArchetype(A, Plain()));
 
@@ -128,7 +143,7 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void An_unknown_name_throws_naming_it()
     {
-        var store = Build(r => r.RegisterArchetype(A, Plain()));
+        using var store = Build(r => r.RegisterArchetype(A, Plain()));
 
         var refused = Assert.Throws<InvalidOperationException>(() => store.GetArchetypeId(new ArchetypeName("Ghost")));
 
@@ -150,25 +165,109 @@ public sealed class ArchetypeIdTests
     [Fact]
     public void Registering_or_adding_a_filter_after_the_seal_throws()
     {
-        IArchetypeRegistry store = Build(r => r.RegisterArchetype(A, Plain()));
+        using var built = Build(r => r.RegisterArchetype(A, Plain()));
+        IArchetypeRegistry store = built;
 
         Assert.Throws<InvalidOperationException>(() => store.RegisterArchetype(B, Plain()));
         Assert.Throws<InvalidOperationException>(() => store.ModifyArchetype(A, builder => builder.Add<OtherComponent>()));
         Assert.Throws<InvalidOperationException>(() => store.RegisterFilter(new CountingFilter()));
     }
 
-    // FixMe(2026-10-18-twins-archetypes): the late path registers after the seal. It goes with the late path.
     [Fact]
-    public void The_late_path_takes_the_ids_after_the_sealed_ones()
+    public void A_bound_shape_and_an_extension_of_it_land_on_the_game_archetype_whose_id_its_name_resolves_to()
     {
-        var store = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain()));
+        var shape = new ArchetypeName("My.Shape");
 
-        var late = store.RegisterArchetypeLateFixMe(C, Plain());
-        var unnamed = store.RegisterArchetypeLateFixMe(null, Plain());
+        using var store = Build([new ShapeBindings(("My.Shape", A))],
+            r => r.RegisterArchetype(A, Plain().AddTag<GameTag>()),
+            r => r.RegisterArchetype(shape, new ArchetypeBuilder().Add<PlainComponent>().Add<MarkerComponent>().AddTag<ShapeTag>()),
+            r => r.ModifyArchetype(shape, builder => builder.Add<OtherComponent>()));
 
-        Assert.Equal(new ArchetypeId(2), late);
-        Assert.Equal(new ArchetypeId(3), unnamed);
-        Assert.Equal(late, store.GetArchetypeId(C));
-        Assert.False(store.TryGetName(unnamed, out _));
+        Assert.Equal(store.GetArchetypeId(A), store.GetArchetypeId(shape));
+        var entity = store.CreateEntity(store.GetArchetypeId(shape));
+
+        Assert.True(entity.HasComponent<PlainComponent>());
+        Assert.True(entity.HasComponent<MarkerComponent>());
+        Assert.True(entity.HasComponent<OtherComponent>());
+        Assert.True(entity.Tags.Has<GameTag>());
+        Assert.True(entity.Tags.Has<ShapeTag>());
+        Assert.True(store.TryGetName(store.GetArchetypeId(shape), out var named));
+        Assert.Equal(A, named);
+    }
+
+    [Fact]
+    public void A_bound_shape_keeps_the_game_archetype_replicated_flag()
+    {
+        var shape = new ArchetypeName("My.Shape");
+
+        using var store = Build([new ShapeBindings(("My.Shape", A))],
+            r => r.RegisterArchetype(A, Plain().Unreplicated()),
+            r => r.RegisterArchetype(shape, Plain()));
+
+        Assert.False(store.IsReplicated(store.GetArchetypeId(shape)));
+    }
+
+    [Fact]
+    public void A_shape_bound_to_an_unknown_archetype_throws_naming_both()
+    {
+        var refused = Assert.Throws<InvalidOperationException>(() =>
+            Build([new ShapeBindings(("My.Shape", new ArchetypeName("Ghost")))], r => r.RegisterArchetype(A, Plain())));
+
+        Assert.Contains("'My.Shape'", refused.Message);
+        Assert.Contains("'Ghost'", refused.Message);
+    }
+
+    [Fact]
+    public unsafe void Each_pinned_lookup_answers_as_its_Try_lookup_and_a_miss_as_0()
+    {
+        using var store = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain().Unreplicated()));
+
+        var (tryGetArchetypeIdPointer, tryGetNamePointer) = store.CreateNativeBinding();
+        var tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(tryGetArchetypeIdPointer);
+        var tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(tryGetNamePointer);
+
+        ArchetypeId id;
+        Assert.Equal(1, tryGetArchetypeId(new NativeString256("B", false), &id));
+        Assert.Equal(store.GetArchetypeId(B), id);
+        Assert.Equal(0, tryGetArchetypeId(new NativeString256("Ghost", false), &id));
+
+        NativeString256 name;
+        Assert.Equal(1, tryGetName(store.GetArchetypeId(A), &name));
+        Assert.Equal("A", name.ToString());
+        Assert.Equal(0, tryGetName(new ArchetypeId(7), &name));
+    }
+
+    [Fact]
+    public void Pinning_the_lookups_after_Dispose_throws()
+    {
+        var store = Build(r => r.RegisterArchetype(A, Plain()));
+        store.Dispose();
+        store.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => store.CreateNativeBinding());
+    }
+
+    [Fact]
+    public void MergeInto_adds_only_what_the_target_lacks_and_every_tag()
+    {
+        var target = new ArchetypeBuilder().Add(new PlainComponent { Value = 5 }).AddTag<GameTag>();
+
+        new ArchetypeBuilder().Add<PlainComponent>().Add<MarkerComponent>().AddTag<ShapeTag>().MergeInto(target);
+
+        using var store = Build(r => r.RegisterArchetype(A, target));
+        var entity = store.CreateEntity(store.GetArchetypeId(A));
+
+        Assert.Equal(5, entity.GetComponent<PlainComponent>().Value);
+        Assert.True(entity.HasComponent<MarkerComponent>());
+        Assert.True(entity.Tags.Has<GameTag>());
+        Assert.True(entity.Tags.Has<ShapeTag>());
+    }
+
+    [Fact]
+    public void AddTag_by_type_puts_the_tag_on_the_archetype()
+    {
+        using var store = Build(r => r.RegisterArchetype(A, Plain().AddTag(typeof(ShapeTag))));
+
+        Assert.True(store.CreateEntity(store.GetArchetypeId(A)).Tags.Has<ShapeTag>());
     }
 }

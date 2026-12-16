@@ -9,7 +9,8 @@ namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>
 /// Gathers the registrations a compilation emits into one well-known type per concern, which a loader calls with its
-/// container: the shapes' components, their replication, and the services. The kinds that still fill the SDK's statics are gathered
+/// container: the shapes' components, their replication, their archetypes, and the services. The kinds that still fill
+/// the SDK's statics are gathered
 /// into ShapeRegistrations.RegisterAll.
 /// </summary>
 [Generator]
@@ -19,6 +20,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
     private const string ClassName = "ShapeRegistrations";
     private const string ComponentClassName = "GeneratedComponentRegistrationHelper";
     private const string ReplicationClassName = "GeneratedReplicationRegistrationHelper";
+    private const string ArchetypeClassName = "GeneratedArchetypeRegistrationHelper";
     private const string ServiceClassName = "GeneratedServiceRegistrationHelper";
 
     /// <summary>The registration classes one shape produces, by the generated type that lists them.</summary>
@@ -26,10 +28,11 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
     {
         public readonly List<string> Components = [];
         public readonly List<string> Replication = [];
+        public readonly List<string> Archetypes = [];
 
         // FixMe(2026-10-19-twins-scan-sdk): the kinds ShapeRegistrations.RegisterAll still lists, which fill the SDK's
-        // statics: archetypes until 2026-10-18-twins-archetypes, native init, handlers, mod entries, configs, services
-        // and RPC handlers. Each gets a list and a helper of its own.
+        // statics: native init, handlers, mod entries, configs, services and RPC handlers. Each gets a list and a helper
+        // of its own.
         public readonly List<string> RegisterAllFixMe = [];
     }
 
@@ -80,6 +83,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
             var components = Sorted(declared.SelectMany(names => names.Components));
             var replication = Sorted(declared.SelectMany(names => names.Replication));
+            var archetypes = Sorted(declared.SelectMany(names => names.Archetypes));
 
             if (components.Count > 0)
                 spc.AddSource($"{Namespace}.{ComponentClassName}.g.cs", EmitHelper(ComponentClassName, components));
@@ -87,15 +91,17 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             if (replication.Count > 0)
                 spc.AddSource($"{Namespace}.{ReplicationClassName}.g.cs", EmitHelper(ReplicationClassName, replication));
 
+            if (archetypes.Count > 0)
+                spc.AddSource($"{Namespace}.{ArchetypeClassName}.g.cs", EmitHelper(ArchetypeClassName, archetypes));
+
             var serviceRegistrations = Sorted(serviceNames);
 
             if (serviceRegistrations.Count > 0)
                 spc.AddSource($"{Namespace}.{ServiceClassName}.g.cs", EmitHelper(ServiceClassName, serviceRegistrations));
 
             {
-                // FixMe(2026-10-19-twins-scan-sdk): these kinds still fill the SDK's statics through RegisterAll, and
-                // archetypes until 2026-10-18-twins-archetypes. Each gets a helper of its own that registers in the
-                // container.
+                // FixMe(2026-10-19-twins-scan-sdk): these kinds still fill the SDK's statics through RegisterAll. Each
+                // gets a helper of its own that registers in the container.
                 var registerAll = Sorted(declared.SelectMany(names => names.RegisterAllFixMe).Concat(otherNames));
 
                 if (registerAll.Count > 0)
@@ -142,14 +148,11 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             found.Replication.Add($"{prefix}{symbol.Name}Replication");
 
         if (model.IsArchetype)
-            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Declared");
+            found.Archetypes.Add($"{prefix}{symbol.Name}Declared");
 
-        // An archetype's [Extends] and a mixin's [Tag] are errors (ShapeAttributeRules), and nothing is emitted for them
+        // An archetype's [Extends] is an error (ShapeAttributeRules), and nothing is emitted for it
         if (model.Extends.Count > 0 && !model.IsArchetype)
-            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Extends");
-
-        if (model.Tags.Count > 0 && model.IsArchetype)
-            found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}Tags");
+            found.Archetypes.Add($"{prefix}{symbol.Name}Extends");
 
         if (NativeInitEmitter.Applies(model))
             found.RegisterAllFixMe.Add($"{prefix}{symbol.Name}NativeInit");

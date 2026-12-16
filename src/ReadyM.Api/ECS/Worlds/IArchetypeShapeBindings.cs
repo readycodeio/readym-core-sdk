@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using ReadyM.Api.Idents;
 
-namespace ReadyM.Api.Multiplayer.ECS.Archetypes;
+namespace ReadyM.Api.ECS.Worlds;
 
 /// <summary>
 /// What an SDK shape creates entities of, e.g. ("OblivionMP.SDK.Common.Archetypes.MainCharacter", the main character's

@@ -1,4 +1,5 @@
 using ReadyM.Api.Idents;
+using ReadyM.Native.Container;
 
 namespace ReadyM.Api.ECS.Worlds;
 
@@ -14,8 +15,12 @@ internal interface IArchetypeNames
     /// <summary>Resolves a name to its archetype; false when no archetype was registered under it.</summary>
     bool TryGetArchetypeId(ArchetypeName name, out ArchetypeId archetypeId);
 
-    // FixMe(2026-10-18-twins-archetypes): the late path can leave an archetype unnamed. It goes, and the doc says
-    // false for an unknown id only.
-    /// <summary>Resolves an archetype to its name; false for an unknown archetype, or one the late path registered unnamed.</summary>
+    /// <summary>Resolves an archetype to its name; false for an id no archetype has.</summary>
     bool TryGetName(ArchetypeId archetypeId, out ArchetypeName name);
 }
+
+/// <summary>Store's <see cref="IArchetypeNames.TryGetArchetypeId"/> across the boundary, 1 for found.</summary>
+internal unsafe delegate byte TryGetArchetypeIdDelegate(NativeString256 name, ArchetypeId* archetypeId);
+
+/// <summary>Store's <see cref="IArchetypeNames.TryGetName"/> across the boundary, 1 for found.</summary>
+internal unsafe delegate byte TryGetNameDelegate(ArchetypeId archetypeId, NativeString256* name);

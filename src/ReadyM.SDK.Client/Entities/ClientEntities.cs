@@ -28,7 +28,7 @@ internal class ClientEntities(EntityStore store, IEntityApi api) : IEntities
     }
 
     public T Create<T>() where T : struct, IArchetype
-        => new() { Handle = new EntityHandle(api.Create(ArchetypeRegistry.SetFor(typeof(T), default(T).Components)), api) };
+        => new() { Handle = new EntityHandle(api.Create(typeof(T), default(T).Components), api) };
 
 #if NET
     public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => api.Delete(shape.Handle.RawEntity);
@@ -101,5 +101,5 @@ internal class ClientEntities(EntityStore store, IEntityApi api) : IEntities
     }
 
     public T Create<T>(Scope scope) where T : struct, IArchetype
-        => new() { Handle = new EntityHandle(api.Create(ArchetypeRegistry.SetFor(typeof(T), default(T).Components), scope.Handle.RawEntity), api) };
+        => new() { Handle = new EntityHandle(api.Create(typeof(T), default(T).Components, scope.Handle.RawEntity), api) };
 }

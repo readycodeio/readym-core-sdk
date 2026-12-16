@@ -8,22 +8,16 @@ namespace ReadyM.Api.Multiplayer.Interop;
 
 internal delegate int GetComponentIdByNameDelegate(NativeString256 typeName);
 
-/// <summary>
-/// Registers an archetype on the host. An empty <paramref name="name"/> registers it unnamed, which means its entities
-/// are never persisted.
-/// </summary>
-internal delegate ArchetypeId RegisterArchetypeDelegate(NativeString256 name, NativeList<int> componentsSerialized);
+/// <summary>Bind step 3: one mod archetype, its components and tags by full type name.</summary>
+internal delegate void RegisterArchetypeDelegate(
+    NativeString256 name, byte replicated, NativeList<NativeString256> components, NativeList<NativeString256> tags);
 
-internal delegate void ModifyArchetypeDelegate(ArchetypeId archetype, NativeList<int> componentsSerialized);
+/// <summary>Bind step 3: what a mod adds to an archetype, by name, its components and tags by full type name.</summary>
+internal delegate void ModifyArchetypeDelegate(
+    NativeString256 name, NativeList<NativeString256> components, NativeList<NativeString256> tags);
 
-/// <summary>Puts one tag on an archetype, so every entity created as it carries the tag.</summary>
-internal delegate byte AddArchetypeTagDelegate(ArchetypeId archetype, NativeString256 tagFullName);
-
-/// <summary>The id this game already gave the shape, or -1 when it registers no archetype for it.</summary>
-internal delegate int ResolveArchetypeDelegate(NativeString256 shape);
-
-/// <summary>Adds one component to an archetype the server owns, both named by their full type name.</summary>
-internal delegate void AddArchetypeExtensionDelegate(NativeString256 shape, NativeString256 component);
+/// <summary>Bind step 3's end: every mod archetype has been carried over.</summary>
+internal delegate void CompleteModArchetypeRegistrationDelegate();
 
 // Entity identity crosses the boundary as a RawEntity, id plus revision, because the relay world
 // recycles ids: the id freed by a delete is the next one handed out. A caller that kept an identity

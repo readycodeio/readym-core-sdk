@@ -3,29 +3,28 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Friflo.Engine.ECS;
 using ReadyM.Api.DI;
-using ReadyM.Api.ECS.Worlds;
 
 namespace ReadyM.Api.ECS.Managers;
 
 internal class EntityDeleteManager : IHostedService
 {
-    private readonly Store _world;
+    private readonly EntityStore _entities;
     private readonly List<IEntityDeleteImpl> _impls = [];
 
-    public EntityDeleteManager(Store world, IReadOnlyList<IEntityDeleteImpl> impls)
+    public EntityDeleteManager(EntityStore entities, IReadOnlyList<IEntityDeleteImpl> impls)
     {
-        _world = world;
+        _entities = entities;
         _impls.AddRange(impls);
     }
 
     public void OnScopeStart()
     {
-        _world.OnEntityDelete += OnEntityDeleteHandler;
+        _entities.OnEntityDelete += OnEntityDeleteHandler;
     }
 
     public void Dispose()
     {
-        _world.OnEntityDelete -= OnEntityDeleteHandler;
+        _entities.OnEntityDelete -= OnEntityDeleteHandler;
     }
 
     public bool TryGetImpl<TImpl>([NotNullWhen(true)] out TImpl? impl)

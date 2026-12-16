@@ -59,6 +59,7 @@ internal class ClientState : IDisposable
     }
 
     private readonly Store _world;
+    private readonly EntityStore _entities;
     private readonly INetworkedEntityManager _netEntity;
     private readonly IRelayClient _relayClient;
     private readonly ILogger _logger;
@@ -105,6 +106,8 @@ internal class ClientState : IDisposable
         => _localPlayerEntry?.PlayerEntity;
 
     internal Store World => _world;
+
+    internal EntityStore Entities => _entities;
 
     public BaseSystem System
         => _system;
@@ -180,11 +183,13 @@ internal class ClientState : IDisposable
 
     public ClientState(
         Store world,
+        EntityStore entities,
         INetworkedEntityManager netEntity,
         IRelayClient relayClient,
         ILogger logger)
     {
         _world = world;
+        _entities = entities;
         _netEntity = netEntity;
         _relayClient = relayClient;
         _logger = logger;
@@ -352,7 +357,7 @@ internal class ClientState : IDisposable
         if (_localPlayerEntry != null || _relayClient.PlayerId is not { } playerId)
             return;
 
-        foreach (var entity in _world.Query<PlayerScopeComponent, MetadataComponent>().Entities)
+        foreach (var entity in _entities.Query<PlayerScopeComponent, MetadataComponent>().Entities)
         {
             if (entity.GetComponent<PlayerScopeComponent>().PlayerId != playerId)
                 continue;
@@ -369,7 +374,7 @@ internal class ClientState : IDisposable
             return;
         }
 
-        foreach (var entity in _world.Query<PlayerScopeComponent, MetadataComponent>().Entities)
+        foreach (var entity in _entities.Query<PlayerScopeComponent, MetadataComponent>().Entities)
             PlayerEntityArrived(entity, OtherPlayerCreatedReason.NotifyAfterSelfConnected);
     }
 

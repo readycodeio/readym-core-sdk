@@ -101,7 +101,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         RelayClient = relayClient;
         Logger = logger;
         this.NetworkedComponentJobRegistry = netJobRegistry;
-        Ledger = new ClientLedger(state.World, (NetworkedEntityManager)netEntity, PlayerId.Invalid, logger);
+        Ledger = new ClientLedger(state.Entities, (NetworkedEntityManager)netEntity, PlayerId.Invalid, logger);
         ((NetworkedEntityManager)netEntity).DeleteGuard = Ledger.MayDelete;
 
         // NOTE: when an entity is created locally on the client, it's marked with a special tag that allows it to be
@@ -177,7 +177,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
         ReceiveSystemGroup.Add(_receiveSystem);
         SyncSystemGroup.Add(State.System);
-        SendSystemGroup.Add(new ClientLedgerSendSystem(State.World, Ledger, NetworkedComponentJobRegistry, RelayClient, Logger));
+        SendSystemGroup.Add(new ClientLedgerSendSystem(State.Entities, Ledger, NetworkedComponentJobRegistry, RelayClient, Logger));
 
         // NOTE: iterates over all network components with generics without reflection
         _netComponentRegistry.Accept(new RegisterSystemCallback(this));

@@ -29,15 +29,12 @@ public static class NativeInitRegistry
     /// </summary>
     internal static bool Any => !Initializers.IsEmpty;
 
-    internal static bool Needs(Type component) => Initializers.ContainsKey(component);
-
-    /// <summary>
-    /// Runs the init for one component if the entity carries it. For an entity the host built from
-    /// an archetype rather than a shape, where what it carries is not known here.
-    /// </summary>
-    internal static void InitIfPresent(int entityId, IComponentsById components, Type component)
+    /// <summary>Runs every initializer's init on the entity, for each component it carries.</summary>
+    // FixMe(2026-10-19-twins-scan-sdk): reads the static Initializers table. EntityHandlerRegistry.InitNativeIfPresent
+    // replaces it, over the inits the scan registered.
+    internal static void InitIfPresentFixMe(int entityId, IComponentsById components)
     {
-        if (Initializers.TryGetValue(component, out var initializer))
+        foreach (var initializer in Initializers.Values)
             initializer.InitIfPresent(entityId, components);
     }
 

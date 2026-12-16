@@ -2,6 +2,7 @@
 
 [assembly: InternalsVisibleTo("ReadyM.Client.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Tests")]
+[assembly: InternalsVisibleTo("ReadyM.SDK.Tests.Benchmarks")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Multiplayer")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]

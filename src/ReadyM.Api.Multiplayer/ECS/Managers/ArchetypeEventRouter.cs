@@ -24,7 +24,7 @@ internal sealed class ArchetypeEventRouter : IDisposable
         }
     }
     
-    private readonly Store _store;
+    private readonly EntityStore _store;
 
     private readonly Dictionary<ArchetypeId, Action<EntityCreate>?> _createHandlers = new();
     private readonly Dictionary<ArchetypeId, Action<EntityDelete>?> _deleteHandlers = new();
@@ -42,7 +42,7 @@ internal sealed class ArchetypeEventRouter : IDisposable
         }
     }
     
-    public ArchetypeEventRouter(Store store)
+    public ArchetypeEventRouter(EntityStore store)
     {
         _store = store;
         

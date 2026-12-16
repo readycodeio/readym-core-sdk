@@ -427,8 +427,8 @@ public class ShapeMappingTests : ClientSdkTest
         public bool HasComponents(RawEntity rawEntity, ComponentSet components)
             => inner.HasComponents(rawEntity, components);
 
-        public RawEntity Create(ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
-            => inner.Create(components, scope, owner);
+        public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
+            => inner.Create(shape, components, scope, owner);
 
         public bool Delete(RawEntity rawEntity) => inner.Delete(rawEntity);
 
