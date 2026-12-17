@@ -1,4 +1,4 @@
-﻿using DryIoc;
+﻿using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Systems;
@@ -15,27 +15,14 @@ namespace ReadyM.SDK.Tests.Rpc;
 /// </summary>
 public class RpcLateBindTests : ClientSdkTest
 {
-    private int _lateBinds;
-
     public RpcLateBindTests()
     {
-        // LateBind asks for the relay client once each time it runs, and nothing else here asks for it after the
-        // receive system is built, so each resolve of it counts one LateBind
-        var client = new FakeRpcClient();
-        ((DependencyContainerBase)Container).Container.RegisterDelegate<IRpcClient>(_ =>
-        {
-            _lateBinds++;
-            return client;
-        }, Reuse.Transient);
-
+        Container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         Container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
         Container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         Container.RegisterSingleton<ReceiveSystem>();
         Container.RegisterSingleton(new Dependency("wired"));
         RpcBase.Register<Handlers>(Container);
-
-        _ = Container.Resolve<ReceiveSystem>();
-        _lateBinds = 0;
     }
 
     [Fact]
@@ -48,13 +35,7 @@ public class RpcLateBindTests : ClientSdkTest
 
     [Fact]
     public void A_class_from_DI_has_its_late_bound_members()
-    {
-        var handlers = Container.Resolve<Handlers>();
-
-        Assert.Same(Container.Resolve<IRpcClient>(), handlers.Client);
-        Assert.Same(Api, handlers.Entities);
-        Assert.NotNull(handlers.Logger);
-    }
+        => AssertLateBound(Container.Resolve<Handlers>());
 
     [Fact]
     public void A_class_built_with_new_has_none()
@@ -66,12 +47,12 @@ public class RpcLateBindTests : ClientSdkTest
     }
 
     [Fact]
-    public void Registered_twice_it_is_one_instance_late_bound_once()
+    public void Registered_twice_it_is_one_instance_late_bound()
     {
         RpcBase.Register<Handlers>(Container);
 
         Assert.Same(Container.Resolve<Handlers>(), Container.Resolve<Handlers>());
-        Assert.Equal(1, _lateBinds);
+        AssertLateBound(Container.Resolve<Handlers>());
     }
 
     /// <summary>A mod that also registers the instance under the API it implements, as the chat mod does.</summary>
@@ -82,11 +63,20 @@ public class RpcLateBindTests : ClientSdkTest
         Container.RegisterSingleton<IRole, Handlers>(handlers);
 
         Assert.Same(handlers, Container.Resolve<IRole>());
-        Assert.Equal(1, _lateBinds);
+        AssertLateBound(handlers);
 
         ((DependencyContainerBase)Container).StartHostedServices();
 
         Assert.Equal(1, handlers.Started);
+    }
+
+    // Late-bound means every member LateBind sets is the container's own singleton
+    private void AssertLateBound(Handlers handlers)
+    {
+        Assert.Same(Container.Resolve<IRpcClient>(), handlers.Client);
+        Assert.Same(Container.Resolve<IRelaySerializer>(), handlers.BoundSerializer);
+        Assert.Same(Api, handlers.Entities);
+        Assert.Same(Container.Resolve<ILogger>(), handlers.Logger);
     }
 
     private sealed record Dependency(string Value);
@@ -99,6 +89,8 @@ public class RpcLateBindTests : ClientSdkTest
         public string Saw { get; } = dependency.Value;
 
         public IRpcClient? Client => RelayClient;
+
+        public IRelaySerializer? BoundSerializer => Serializer;
 
         public int Started { get; private set; }
 

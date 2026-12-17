@@ -52,10 +52,7 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
     // The types registered late-bound, so a second registration of one adds no second initializer
     private readonly HashSet<Type> _lateBound = [];
 
-    // The instances a lateBind has run on, so resolving one again under another service type does not bind it twice
-    private readonly List<object> _lateBoundInstances = [];
-
-    // DryIoc builds the service by constructor injection and runs lateBind on it once before returning it to anyone, whatever service type it is resolved as; a second registration of the type keeps the first lateBind
+    // DryIoc builds the service by constructor injection and runs lateBind on it before returning it to anyone, whatever service type it is resolved as; lateBind only assigns singletons, so running it again under another service type changes nothing; a second registration of the type keeps the first lateBind
     public void RegisterLateBound<TService>(Action<TService, IResolverContext> lateBind) where TService : class
     {
         if (!_lateBound.Add(typeof(TService)))
@@ -63,14 +60,7 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
 
         Container.Register<TService>(Reuse.Singleton);
         Container.RegisterInitializer<object>(
-            (service, resolver) =>
-            {
-                if (_lateBoundInstances.Any(other => ReferenceEquals(other, service)))
-                    return;
-
-                _lateBoundInstances.Add(service);
-                lateBind((TService)service, resolver);
-            },
+            (service, resolver) => lateBind((TService)service, resolver),
             request => request.ImplementationType == typeof(TService));
     }
 

@@ -1,5 +1,4 @@
-﻿using DryIoc;
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
@@ -16,20 +15,11 @@ public sealed class ServerRpcLateBindTests : IDisposable
 {
     private readonly Container _container = new();
 
-    private int _lateBinds;
-
     public ServerRpcLateBindTests()
     {
         _container.Init();
         _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
-
-        // LateBind asks for the logger once each time it runs, and nothing else here asks for it, so each resolve of it
-        // counts one LateBind
-        _container.Container.RegisterDelegate<ILogger>(_ =>
-        {
-            _lateBinds++;
-            return new FailOnErrorLogger();
-        }, Reuse.Transient);
+        _container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
 
         // The container owns the relay and the APIs, so disposing the container disposes them
         var relay = new FakeRelay();
@@ -47,21 +37,15 @@ public sealed class ServerRpcLateBindTests : IDisposable
 
     [Fact]
     public void A_class_from_DI_has_its_late_bound_members()
-    {
-        var handlers = _container.Resolve<Handlers>();
-
-        Assert.Same(_container.Resolve<RpcApi>(), handlers.BoundRpc);
-        Assert.Same(_container.Resolve<IEntityApi>(), handlers.Entities);
-        Assert.NotNull(handlers.Logger);
-    }
+        => AssertLateBound(_container.Resolve<Handlers>());
 
     [Fact]
-    public void Registered_twice_it_is_one_instance_late_bound_once()
+    public void Registered_twice_it_is_one_instance_late_bound()
     {
         ServerRpcHandlersBase.Register<Handlers>(_container);
 
         Assert.Same(_container.Resolve<Handlers>(), _container.Resolve<Handlers>());
-        Assert.Equal(1, _lateBinds);
+        AssertLateBound(_container.Resolve<Handlers>());
     }
 
     /// <summary>A mod that maps the API it implements onto the class, as the chat mod does.</summary>
@@ -70,19 +54,17 @@ public sealed class ServerRpcLateBindTests : IDisposable
     {
         _container.RegisterMapping<IRole, Handlers>();
 
-        var handlers = (Handlers)_container.Resolve<IRole>();
-
-        Assert.Same(_container.Resolve<RpcApi>(), handlers.BoundRpc);
+        AssertLateBound((Handlers)_container.Resolve<IRole>());
     }
 
     [Fact]
-    public void Resolved_through_a_mapped_role_and_as_the_class_it_is_one_instance_late_bound_once()
+    public void Resolved_through_a_mapped_role_and_as_the_class_it_is_one_instance_late_bound()
     {
         _container.RegisterMapping<IRole, Handlers>();
 
         Assert.Same(_container.Resolve<IRole>(), _container.Resolve<Handlers>());
         Assert.Same(_container.Resolve<Handlers>(), Assert.Single(_container.ResolveAll<IRole>()));
-        Assert.Equal(1, _lateBinds);
+        AssertLateBound(_container.Resolve<Handlers>());
     }
 
     /// <summary>A mod that also registers the instance under the API it implements by hand.</summary>
@@ -93,11 +75,20 @@ public sealed class ServerRpcLateBindTests : IDisposable
         _container.RegisterSingleton<IRole, Handlers>(handlers);
 
         Assert.Same(handlers, _container.Resolve<IRole>());
-        Assert.Equal(1, _lateBinds);
+        AssertLateBound(handlers);
 
         _container.StartHostedServices();
 
         Assert.Equal(1, handlers.Started);
+    }
+
+    // Late-bound means every member LateBind sets is the container's own singleton
+    private void AssertLateBound(Handlers handlers)
+    {
+        Assert.Same(_container.Resolve<RpcApi>(), handlers.BoundRpc);
+        Assert.Same(_container.Resolve<IRelaySerializer>(), handlers.BoundSerializer);
+        Assert.Same(_container.Resolve<IEntityApi>(), handlers.Entities);
+        Assert.Same(_container.Resolve<ILogger>(), handlers.Logger);
     }
 
     private sealed class Container : DependencyContainerBase;
@@ -108,6 +99,8 @@ public sealed class ServerRpcLateBindTests : IDisposable
     private sealed class Handlers : ServerRpcHandlersBase, IRole
     {
         public RpcApi BoundRpc => Rpc;
+
+        public IRelaySerializer BoundSerializer => Serializer;
 
         public int Started { get; private set; }
 
