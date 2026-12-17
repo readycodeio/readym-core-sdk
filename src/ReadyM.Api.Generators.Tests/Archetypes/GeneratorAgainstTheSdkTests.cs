@@ -130,40 +130,13 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
     // -- the chunk fast path ----------------------------------------------------------------------
 
     /// <summary>
-    /// The fast path turning itself off is silent by design: a shape without a view still compiles
-    /// and still walks, just by identity. Asserting the view exists is what makes it loud.
+    /// A shape always gets a view. Asserting it exists is what makes a generator that emits nothing loud.
     /// </summary>
     [Theory]
     [InlineData("NpcView")]
     [InlineData("PositionView")]
     public void A_shape_in_scope_of_the_chunk_types_gets_a_view(string expected)
         => Assert.Contains(expected, Generated(Run()));
-
-    [Fact]
-    public void The_generator_does_not_report_the_fast_path_as_disabled()
-    {
-        var reported = Run().DriverRunResult.Diagnostics;
-
-        Assert.DoesNotContain(reported, diagnostic => diagnostic.Id == "READYM001");
-    }
-
-    /// <summary>
-    /// A mod's shared project, as the Common package compiles it: the chunk types without either half's query
-    /// type. It cannot query, so there is no fast path to report as off.
-    /// </summary>
-    [Fact]
-    public void A_shared_project_does_not_report_the_fast_path_as_disabled()
-    {
-        var reported = SourceGeneratorTestHelper.RunGenerators(
-            [("Declarations.cs", Declarations)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
-            output,
-            [typeof(SDK.Attributes.ArchetypeAttribute).Assembly, typeof(SDK.Chunks.ChunkSlot).Assembly],
-            withoutReferences: ["ReadyM.SDK.Client", "ReadyM.SDK.Server"])
-            .DriverRunResult.Diagnostics;
-
-        Assert.DoesNotContain(reported, diagnostic => diagnostic.Id == "READYM001");
-    }
 
     /// <summary>
     /// A loop written the way a mod writes one, compiled. It binds a generated GetEnumerator, so it
@@ -261,10 +234,6 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
     /// <summary>
     /// The shape keeps too, so a loop that hands over the shape rather than a view reads the same.
     /// </summary>
-    /// <remarks>
-    /// A shape loses its chunk view when an include leaves the slot order unknowable, which the call
-    /// site cannot see. Without this, whether Keep compiles would depend on that.
-    /// </remarks>
     [Theory]
     [InlineData("Npc")]
     [InlineData("Position")]
@@ -290,10 +259,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
     }
 
     /// <summary>Collecting out of a loop compiles, whichever way the loop walks the shape.</summary>
-    /// <remarks>
-    /// Both members are asserted above. A shape that lost its chunk view cannot be staged here, since
-    /// what takes it away is a contributor from an assembly compiled without the server SDK.
-    /// </remarks>
+    /// <remarks>Both members are asserted above.</remarks>
     [Theory]
     [InlineData("Server", "Npc")]
     [InlineData("Client", "Npc")]

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -13,16 +14,12 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// component first and then one per mixin it includes. An included archetype is flattened in the
 /// order its own set lists them, so the order is always knowable here.
 /// <para>
-/// What does turn the path off is a contributor this compilation only sees as metadata whose
-/// accessors take no chunk: that is a declaration from an assembly compiled without the chunk types
-/// in scope, and it has no chunk accessors to read through. Including one mixin like that is enough,
-/// however deep it sits, and the shape is walked by identity instead. See
-/// <c>DeclarationModel.SupportsChunks</c> for the question as it is actually asked.
+/// Every shape gets a view, whichever side the project is for.
 /// </para>
 /// </remarks>
 internal static class ChunkViewEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, ChunkNames chunks, Compilation compilation, bool chunkWrites = true)
+    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation, bool host, bool chunkWrites = true)
     {
         var view = ArchetypeNames.ViewOf(model.Symbol);
         var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
@@ -31,10 +28,10 @@ internal static class ChunkViewEmitter
 
         writer.Line("/// <summary>Walks this shape by chunk. Valid only inside the loop that produced it.</summary>");
 
-        using (writer.Braces($"{model.Access} readonly ref struct {view} : {chunks.ChunkView}<{qualified}>"))
+        using (writer.Braces($"{model.Access} readonly ref struct {view} : {ChunkNames.ChunkView}<{qualified}>"))
         {
             foreach (var field in fields)
-                writer.Line($"private readonly {chunks.ComponentChunk} {field};");
+                writer.Line($"private readonly {ChunkNames.ComponentChunk} {field};");
 
             // A reference rather than a span: this is copied per entity, and the length is not
             // needed because the loop never walks past the chunk it bound.
@@ -43,13 +40,16 @@ internal static class ChunkViewEmitter
             writer.Line("private readonly int _index;");
             writer.Line();
 
-            EmitConstructor(writer, view, fields, chunks);
-            EmitBinding(writer, model, qualified, slots, chunks);
-            EmitOf(writer, model, qualified, slots, chunks, compilation);
+            EmitConstructor(writer, view, fields);
+            EmitBinding(writer, model, qualified, slots);
+            if (host)
+                EmitOf(writer, model, qualified, slots);
+
             EmitAccessors(writer, model, slots, chunkWrites);
         }
 
-        EmitAsView(writer, model, qualified, slots, compilation);
+        if (host)
+            EmitAsView(writer, model, qualified, slots, compilation);
     }
 
     /// <summary>
@@ -58,20 +58,25 @@ internal static class ChunkViewEmitter
     /// general one because a non-generic candidate is preferred over a generic one. The view type
     /// never appears in anything an author writes.
     /// </summary>
-    public static void EmitQueryBinding(SourceWriter writer, DeclarationModel model, ChunkNames chunks)
+    public static void EmitQueryBinding(SourceWriter writer, DeclarationModel model, ImmutableArray<SdkRuntime.QueryTarget> queries)
     {
         var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
+        var bound = queries.Where(target => target.Supports(1)).ToList();
+
+        // A shared project is for no side, so there is no query to bind.
+        if (bound.Count == 0)
+            return;
 
         writer.Line("/// <exclude />");
         writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 
         using (writer.Braces($"{model.Access} static class {ArchetypeNames.ChunkQueryOf(model.Symbol)}"))
         {
-            // One per half in scope. A mod sees one; a project testing both sees two, and the
-            // parameter types differ so they never collide.
-            foreach (var query in chunks.EntityQueries.Where(target => target.Supports(1)))
+            // One per half the side is for, whether or not the project references it. A project testing both sees
+            // two, and the parameter types differ so they never collide.
+            foreach (var query in bound)
             {
-                writer.Line($"public static {chunks.ChunkQuery}<{qualified}>.Enumerator GetEnumerator(");
+                writer.Line($"public static {ChunkNames.ChunkQuery}<{qualified}>.Enumerator GetEnumerator(");
                 writer.Line($"    this {query.Qualified}<{model.QualifiedName}> query)");
                 writer.Line($"    => query.Chunks<{qualified}>();");
                 writer.Line();
@@ -79,9 +84,9 @@ internal static class ChunkViewEmitter
         }
     }
 
-    private static void EmitConstructor(SourceWriter writer, string view, IReadOnlyList<string> fields, ChunkNames chunks)
+    private static void EmitConstructor(SourceWriter writer, string view, IReadOnlyList<string> fields)
     {
-        var parameters = fields.Select(field => $"{chunks.ComponentChunk} {Parameter(field)}").ToList();
+        var parameters = fields.Select(field => $"{ChunkNames.ComponentChunk} {Parameter(field)}").ToList();
 
         parameters.Add($"ref readonly {ArchetypeNames.RawEntity} entities");
         parameters.Add($"{ArchetypeNames.EntityHandle} prototype");
@@ -98,10 +103,10 @@ internal static class ChunkViewEmitter
         }
     }
 
-    private static void EmitBinding(SourceWriter writer, DeclarationModel model, string qualified, IReadOnlyList<Slot> slots, ChunkNames chunks)
+    private static void EmitBinding(SourceWriter writer, DeclarationModel model, string qualified, IReadOnlyList<Slot> slots)
     {
         var arguments = Held(slots)
-            .Select(slot => $"new {chunks.ComponentChunk}(slots[{slot.Index}])")
+            .Select(slot => $"new {ChunkNames.ComponentChunk}(slots[{slot.Index}])")
             .Concat(["in global::System.Runtime.InteropServices.MemoryMarshal.GetReference(entities)", "prototype", "0"]);
 
         writer.Line();
@@ -110,7 +115,7 @@ internal static class ChunkViewEmitter
         writer.Line($"public static {ArchetypeNames.ComponentSet} Components => {model.QualifiedAccessors}.Components;");
         writer.Line();
         writer.Line($"public static {qualified} Bind(");
-        writer.Line($"    global::System.ReadOnlySpan<{chunks.ChunkSlot}> slots,");
+        writer.Line($"    global::System.ReadOnlySpan<{ChunkNames.ChunkSlot}> slots,");
         writer.Line($"    global::System.ReadOnlySpan<{ArchetypeNames.RawEntity}> entities,");
         writer.Line($"    {ArchetypeNames.EntityHandle} prototype)");
         writer.Line($"    => new({string.Join(", ", arguments)});");
@@ -138,45 +143,46 @@ internal static class ChunkViewEmitter
     }
 
     /// <summary>
-    /// A view over components a caller already holds, in place: the chunk each one is made of is one component
-    /// long, read at index 0, and the entity is the caller's own reference.
+    /// A view over the component a caller already holds, in place: the chunk it is made of is one component long, read at
+    /// index 0, and the entity is the caller's own reference.
     /// </summary>
     /// <remarks>
-    /// Skipped when a held component cannot be named from the assembly being compiled, which is the case for the
-    /// generated component of a shape declared in another assembly: it is internal to that one.
+    /// A helper for converting from the internal component API to the views, which only the game integration does, so
+    /// it is emitted for a host project only and is always internal. Only for a shape whose view holds exactly its own
+    /// one component: it names that component's type, which only the assembly that declared it should do, so a view
+    /// over several components, or of a shape that only includes others, has none.
     /// </remarks>
     private static void EmitOf(
         SourceWriter writer,
         DeclarationModel model,
         string qualified,
-        IReadOnlyList<Slot> slots,
-        ChunkNames chunks,
-        Compilation compilation)
+        IReadOnlyList<Slot> slots)
     {
-        var held = Held(slots).Select(slot => ComponentOf(model, slot, compilation)).ToList();
-
-        if (held.Count == 0 || held.Any(component => !component.Nameable))
+        if (OwnComponent(slots) is not { } slot)
             return;
 
-        var names = ParameterNames(held);
-        var parameters = held.Select((component, index) => $"ref {component.Qualified} {names[index]}")
-            .Append($"in {ArchetypeNames.RawEntity} entity")
-            .Append($"{ArchetypeNames.EntityHandle} world");
-        var arguments = names.Select(name => $"{chunks.ComponentChunk}.Of(ref {name})")
-            .Concat(["in entity", "world", "0"]);
+        var component = ComponentOf(model, slot);
 
         writer.Line();
         writer.Line("/// <summary>");
-        writer.Line("/// Over the components where they lie, for a caller that already holds them. Valid only as long as they are.");
+        writer.Line("/// Over the component where it lies, for a caller that already holds it. Valid only as long as it is.");
         writer.Line("/// </summary>");
         writer.Line("/// <remarks>");
         writer.Line("/// <paramref name=\"world\"/> is any handle of the world the entity lives in: the view uses only the entity API it carries.");
-        writer.Line("/// The components and the entity must be the same entity's, and the view must not live across a structural change to it.");
+        writer.Line("/// The component and the entity must be the same entity's, and the view must not live across a structural change to it.");
         writer.Line("/// </remarks>");
         writer.Line("/// <exclude />");
         writer.Line(ArchetypeNames.Hidden);
-        writer.Line($"{AccessOf(model, held)} static {qualified} Of({string.Join(", ", parameters)})");
-        writer.Line($"    => new({string.Join(", ", arguments)});");
+        writer.Line($"internal static {qualified} Of(ref {component} component, in {ArchetypeNames.RawEntity} entity, {ArchetypeNames.EntityHandle} world)");
+        writer.Line($"    => new({ChunkNames.ComponentChunk}.Of(ref component), in entity, world, 0);");
+    }
+
+    /// <summary>The one slot a view holds when it holds exactly one and it is the shape's own, or null.</summary>
+    private static Slot? OwnComponent(IReadOnlyList<Slot> slots)
+    {
+        var held = Held(slots);
+
+        return held.Count == 1 && held[0].Include is null ? held[0] : null;
     }
 
     /// <summary>
@@ -192,19 +198,13 @@ internal static class ChunkViewEmitter
         IReadOnlyList<Slot> slots,
         Compilation compilation)
     {
-        var held = Held(slots);
-
-        // Only the shape that declares the component: one that merely includes another shape's gets Of and
-        // nothing else, so declaring it cannot rename what the declaring shape's callers already write.
-        if (held.Count != 1 || held[0].Include is not null)
+        // The same shapes as Of: the one view over its own single component.
+        if (OwnComponent(slots) is not { } own)
             return;
 
-        var component = ComponentOf(model, held[0], compilation);
+        var component = ComponentOf(model, own);
 
-        if (!component.Nameable)
-            return;
-
-        var method = model.ExplicitComponent is not null && DeclaredOverCount(component.Qualified, compilation) > 1
+        var method = model.ExplicitComponent is not null && DeclaredOverCount(component, compilation) > 1
             ? $"As{ArchetypeNames.ViewOf(model.Symbol)}"
             : "AsView";
 
@@ -212,76 +212,21 @@ internal static class ChunkViewEmitter
         writer.Line("/// <exclude />");
         writer.Line(ArchetypeNames.Hidden);
 
-        using (writer.Braces($"{AccessOf(model, [component])} static class {ArchetypeNames.ViewOf(model.Symbol)}Of"))
+        using (writer.Braces($"internal static class {ArchetypeNames.ViewOf(model.Symbol)}Of"))
         {
             writer.Line("/// <exclude />");
             writer.Line(ArchetypeNames.Hidden);
-            writer.Line($"public static {qualified} {method}(this ref {component.Qualified} component, in {ArchetypeNames.Entity} entity, {ArchetypeNames.EntityHandle} world)");
+            writer.Line($"public static {qualified} {method}(this ref {component} component, in {ArchetypeNames.Entity} entity, {ArchetypeNames.EntityHandle} world)");
             writer.Line($"    => {qualified}.Of(ref component, in entity.RawEntity, world);");
         }
     }
 
-    /// <summary>
-    /// Public only when the shape and every component named are: a public method cannot take an internal type,
-    /// and a generated component is internal.
-    /// </summary>
-    private static string AccessOf(DeclarationModel model, IReadOnlyList<HeldComponent> held)
-        => model.Access == "public" && held.All(component => component.IsPublic) ? "public" : "internal";
-
-    /// <summary>The component a held slot reads, and whether this compilation can name it.</summary>
-    private static HeldComponent ComponentOf(DeclarationModel model, Slot slot, Compilation compilation)
+    /// <summary>The component a held slot reads.</summary>
+    private static string ComponentOf(DeclarationModel model, Slot slot)
     {
         var owner = slot.Include is null ? model : DeclarationModel.For(slot.Include.Type);
 
-        if (owner.ExplicitComponent is { } explicitComponent)
-            return new HeldComponent(
-                owner.QualifiedComponent,
-                explicitComponent.Name,
-                compilation.IsSymbolAccessibleWithin(explicitComponent, compilation.Assembly),
-                IsPublic(explicitComponent));
-
-        // One declared here is generated here, internal. One that arrived as metadata is found by name, and
-        // is nameable only where its assembly lets this one see it.
-        var nameable = !owner.Symbol.DeclaringSyntaxReferences.IsEmpty
-                       || compilation.GetTypeByMetadataName(MetadataNameOf(owner)) is { } found
-                           && compilation.IsSymbolAccessibleWithin(found, compilation.Assembly);
-
-        return new HeldComponent(owner.QualifiedComponent, owner.Component, nameable, isPublic: false);
-    }
-
-    private static string MetadataNameOf(DeclarationModel owner)
-        => ArchetypeNames.NamespaceOf(owner.Symbol) is { Length: > 0 } ns ? $"{ns}.{owner.Component}" : owner.Component;
-
-    private static bool IsPublic(INamedTypeSymbol type)
-    {
-        for (var current = type; current is not null; current = current.ContainingType)
-            if (current.DeclaredAccessibility != Accessibility.Public)
-                return false;
-
-        return true;
-    }
-
-    /// <summary>Each named after its component, which is how a caller with several to pass tells them apart.</summary>
-    private static IReadOnlyList<string> ParameterNames(IReadOnlyList<HeldComponent> held)
-    {
-        if (held.Count == 1)
-            return ["component"];
-
-        var used = new HashSet<string> { "entity", "world" };
-        var names = new List<string>();
-
-        foreach (var component in held)
-        {
-            var plain = component.Name.ToLowerFirst();
-            var name = SyntaxFacts.GetKeywordKind(plain) != SyntaxKind.None ? "@" + plain : plain;
-
-            for (var attempt = 2; !used.Add(name); attempt++)
-                name = $"{plain}{attempt}";
-
-            names.Add(name);
-        }
-
-        return names;
+        return owner.QualifiedComponent;
     }
 
     /// <summary>
@@ -297,7 +242,7 @@ internal static class ChunkViewEmitter
         {
             var other = DeclarationModel.For(type);
 
-            if (other.ExplicitComponent is null || !other.SupportsChunks || other.QualifiedComponent != component)
+            if (other.ExplicitComponent is null || other.QualifiedComponent != component)
                 continue;
 
             var held = Held(Slots(other));
@@ -320,17 +265,6 @@ internal static class ChunkViewEmitter
         foreach (var child in containing.GetNamespaceMembers())
             foreach (var type in Declared(child))
                 yield return type;
-    }
-
-    private sealed class HeldComponent(string qualified, string name, bool nameable, bool isPublic)
-    {
-        public string Qualified { get; } = qualified;
-
-        public string Name { get; } = name;
-
-        public bool Nameable { get; } = nameable;
-
-        public bool IsPublic { get; } = isPublic;
     }
 
     private static void EmitAccessors(SourceWriter writer, DeclarationModel model, IReadOnlyList<Slot> slots, bool writes)

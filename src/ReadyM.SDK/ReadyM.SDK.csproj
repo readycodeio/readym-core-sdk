@@ -6,7 +6,15 @@
         <Nullable>enable</Nullable>
         <TargetFrameworks>net10.0;netstandard2.0</TargetFrameworks>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <!-- States what side this project is for, which the generators otherwise guess. A project that references neither
+             SDK half is guessed Common, a mod's shared project; this one is the SDK's own, the game integration's, so
+             its shapes get the host helpers. -->
+        <SdkRuntime>CommonHost</SdkRuntime>
     </PropertyGroup>
+
+    <ItemGroup>
+        <CompilerVisibleProperty Include="SdkRuntime" />
+    </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\Friflo.Engine.ECS\src\ECS\Friflo.Engine.ECS.csproj"/>
@@ -20,10 +28,10 @@
         <PackageReference Include="Microsoft.Bcl.TimeProvider" Version="10.0.8"/>
     </ItemGroup>
 
-    <!-- The chunk fast path needs ref fields, allows ref struct and static abstract interface
-         members, none of which netstandard2.0 has. An ns2.0 build leaves it out, and the generator
-         emits no view against that build because it cannot see these types. -->
-    <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <!-- The chunk types hold a chunk by reference in a field of a ref struct and allow ref struct and static abstract
+         interface members, which a target older than net9.0 does not have. Such a build leaves them out, and the
+         generators emit no view for a compilation against it: they ask the target for those capabilities. -->
+    <ItemGroup Condition="!$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net9.0'))">
         <Compile Remove="Chunks\**"/>
     </ItemGroup>
 

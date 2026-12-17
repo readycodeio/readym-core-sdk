@@ -236,7 +236,8 @@ public class ComputedMemberTests(ITestOutputHelper output)
             [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
             output,
             Sdk,
-            assemblyName: "Mod.Common");
+            assemblyName: "Mod.Common",
+            buildProperties: Kind("Common"));
 
         Assert.Empty(Errors(library));
 
@@ -261,10 +262,14 @@ public class ComputedMemberTests(ITestOutputHelper output)
             output,
             Sdk,
             assemblyName: "Mod.Client",
+            buildProperties: Kind("Client"),
             alsoReferenceMetadata: [MetadataReference.CreateFromImage(image.ToArray())]);
 
         Assert.Empty(Errors(run));
     }
+
+    /// <summary>A mod is a shared project plus a client or server one, none of which is a host and so none has the Of helpers.</summary>
+    private static Dictionary<string, string> Kind(string kind) => new() { ["build_property.SdkRuntime"] = kind };
 
     private static Diagnostic[] Errors(SourceGeneratorTestHelper.GeneratorRunResult run)
         => [.. run.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)];
