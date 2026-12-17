@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 
@@ -63,6 +64,13 @@ internal static class SideMemberEmitter
         return writer.ToString();
     }
 
+    /// <summary>
+    /// The names of the members <see cref="Client"/> generates for a shape, each once: its own guesses, the ones its includes
+    /// bring under the names it gives them, and the ones it puts on each archetype it extends. Empty when it generates none.
+    /// </summary>
+    public static ImmutableArray<string> ClientNames(DeclarationModel model)
+        => [.. Own(model).Concat(Extended(model).SelectMany(extended => extended.Guesses)).Select(guess => guess.Member).Distinct()];
+
     /// <summary>What only the server has of a shape. Nothing yet.</summary>
     public static string? Server(DeclarationModel model) => null;
 
@@ -86,7 +94,7 @@ internal static class SideMemberEmitter
                 if (guess.Hidden)
                     writer.Line(ArchetypeNames.Hidden);
 
-                writer.Line($"public void Predict{guess.Name}({guess.Type} value)");
+                writer.Line($"public void {guess.Member}({guess.Type} value)");
                 writer.Line($"    => {guess.Accessors}.Predict{guess.Value}({handle}, value);");
             }
         }
@@ -130,7 +138,8 @@ internal static class SideMemberEmitter
     /// <summary>One guess: the name it is made under, and the accessors of the shape that declares the value it goes to.</summary>
     private sealed class Guess(string name, string value, string type, string accessors, bool hidden)
     {
-        public string Name { get; } = name;
+        /// <summary>The generated member, which is what <see cref="ClientNames"/> lists.</summary>
+        public string Member { get; } = "Predict" + name;
 
         /// <summary>What the declaring shape calls the value, which its accessors name the helper after.</summary>
         public string Value { get; } = value;

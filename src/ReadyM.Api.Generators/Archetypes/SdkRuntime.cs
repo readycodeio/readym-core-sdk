@@ -42,8 +42,6 @@ internal static class SdkRuntime
 {
     private const string Property = "build_property.SdkRuntime";
 
-    private const string CompanionProperty = "build_property.SdkCompanionOf";
-
     private const string ClientHalf = "ReadyM.SDK.Client";
 
     private const string ServerHalf = "ReadyM.SDK.Server";
@@ -111,25 +109,19 @@ internal static class SdkRuntime
     public static bool IsHost(SdkSupportKind kind)
         => kind is SdkSupportKind.CommonHost or SdkSupportKind.ClientHost or SdkSupportKind.ServerHost or SdkSupportKind.Both;
 
-    /// <summary>Whether the project is for the client: it generates the client's members of the shapes it is the companion of.</summary>
+    /// <summary>
+    /// Whether the project is for the client: it generates the client's members of its own shapes and of the shapes of
+    /// every shared assembly that names it its client companion.
+    /// </summary>
     public static bool HasClient(SdkSupportKind kind)
         => kind is SdkSupportKind.Client or SdkSupportKind.ClientHost or SdkSupportKind.Both;
 
-    /// <summary>Whether the project is for the server: it generates the server's members of the shapes it is the companion of.</summary>
+    /// <summary>
+    /// Whether the project is for the server: it generates the server's members of its own shapes and of the shapes of
+    /// every shared assembly that names it its server companion.
+    /// </summary>
     public static bool HasServer(SdkSupportKind kind)
         => kind is SdkSupportKind.Server or SdkSupportKind.ServerHost or SdkSupportKind.Both;
-
-    /// <summary>
-    /// The assemblies this project is the companion of, from <c>SdkCompanionOf</c>: names separated by <c>;</c>, trimmed,
-    /// with empty entries dropped. Unset gives none.
-    /// </summary>
-    public static ImmutableArray<string> CompanionOf(AnalyzerConfigOptionsProvider options)
-    {
-        if (!options.GlobalOptions.TryGetValue(CompanionProperty, out var value) || string.IsNullOrWhiteSpace(value))
-            return ImmutableArray<string>.Empty;
-
-        return [.. value.Split(';').Select(name => name.Trim()).Where(name => name.Length > 0)];
-    }
 
     /// <summary>Only a client restricts how replicated values are written.</summary>
     public static bool RestrictsWrites(SdkSupportKind kind) => kind == SdkSupportKind.Client;

@@ -10,10 +10,17 @@
              SDK half is guessed Common, a mod's shared project; this one is the SDK's own, the game integration's, so
              its shapes get the host helpers. -->
         <SdkRuntime>CommonHost</SdkRuntime>
+        <!-- Names the projects that generate what this project's shapes have on one side only, which the generator
+             writes into this assembly for every project that references it to read. Its name does not end in .Common,
+             which would name them by default, so it states both. -->
+        <SdkClientCompanion>ReadyM.SDK.Client</SdkClientCompanion>
+        <SdkServerCompanion>ReadyM.SDK.Server</SdkServerCompanion>
     </PropertyGroup>
 
     <ItemGroup>
         <CompilerVisibleProperty Include="SdkRuntime" />
+        <CompilerVisibleProperty Include="SdkClientCompanion" />
+        <CompilerVisibleProperty Include="SdkServerCompanion" />
     </ItemGroup>
 
     <ItemGroup>

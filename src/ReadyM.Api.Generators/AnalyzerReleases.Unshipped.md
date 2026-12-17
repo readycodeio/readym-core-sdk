@@ -13,8 +13,10 @@ READYM054 | ReadyM | Warning | A server writes a property its archetype's [Write
 READYM055 | ReadyM | Error | A mod entry point's Register cannot be called by the scan.
 READYM056 | ReadyM | Error | A mod entry point's constructor takes parameters.
 READYM057 | ReadyM | Error | SdkRuntime is not one of the allowed values.
-READYM058 | ReadyM | Error | SdkCompanionOf is stated in a project that is for neither the client nor the server.
-READYM059 | ReadyM | Error | SdkCompanionOf names an assembly the project does not reference.
+READYM058 | ReadyM | Error | SdkClientCompanion or SdkServerCompanion is stated in a project that is not a shared one.
+READYM059 | ReadyM | Error | A referenced shared assembly names a companion this project does not reference.
+READYM060 | ReadyM | Error | A side member is used where it is not available; the message says why and what to do.
+READYM061 | ReadyM | Error | A shared assembly names this project its client (server) companion, and this project has no client (server) side.
 
 ### Removed Rules
 
