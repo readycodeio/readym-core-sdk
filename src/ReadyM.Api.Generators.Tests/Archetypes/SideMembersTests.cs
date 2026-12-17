@@ -397,7 +397,6 @@ public class SideMembersTests(ITestOutputHelper output)
         {
             Assert.DoesNotMatch(new Regex(@"[A-Za-z]Component\b"), text);
             Assert.DoesNotContain(".Fields.", text);
-            Assert.DoesNotContain("ClientAccess", text);
             Assert.Contains("Accessors.Predict", text);
         }
     }
@@ -537,6 +536,26 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Equal(6, Members(client, "ClientMembers").Length);
         Assert.Equal(6, client.GeneratedSyntaxTrees.Select(tree => tree.FilePath).Distinct().Count(path => path.EndsWith(".ClientMembers.g.cs", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// The case above only counts files. Both assemblies put a class of the same name in the same namespace, so the
+    /// consumer does not compile: this pins what is reported today, for the owner to decide what it should be.
+    /// </summary>
+    [Fact]
+    public void Two_shapes_of_the_same_name_from_two_assemblies_do_not_compile_together()
+    {
+        var first = Image(Shared("Mod.CommonA"));
+        var second = Image(Shared("Mod.CommonB"));
+
+        var client = Project(
+            "Mod.Client", "Client", "namespace Elsewhere; public static class Nothing { }",
+            companionOf: "Mod.CommonA;Mod.CommonB", references: [first, second], server: false);
+
+        Assert.Empty(Reported(client));
+        Assert.Equal(
+            ["CS0101", "CS0111", "CS0433", "CS0579", "CS9301"],
+            client.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Distinct().Order());
     }
 
     // -- what is reported ---------------------------------------------------------------------------------------

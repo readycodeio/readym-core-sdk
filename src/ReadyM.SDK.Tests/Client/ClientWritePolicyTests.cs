@@ -43,6 +43,14 @@ public class ClientWritePolicyTests : IDisposable
         Assert.False(api.Allows(AnEntity(), typeof(TelemetryComponent), WriteKind.Override));
     }
 
+    /// <summary>What decides whether the ECS is shown to the game: the opposite of the game copying in.</summary>
+    [Fact]
+    public void Applying_to_the_game_is_what_the_policy_gives()
+    {
+        Assert.True(ApiWith(new Policy { GameCopiesIn = false }).ShouldApplyToGame(AnEntity(), typeof(TelemetryComponent)));
+        Assert.False(ApiWith(new Policy { GameCopiesIn = true }).ShouldApplyToGame(AnEntity(), typeof(TelemetryComponent)));
+    }
+
     /// <summary>
     /// And an override asks whether the API may set it, which a server-authoritative component
     /// allows on an entity you own while refusing the mirror.

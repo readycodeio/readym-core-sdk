@@ -1,6 +1,7 @@
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
@@ -31,6 +32,20 @@ public class GuessedValueTests : ClientSdkTest
 
     private static void Guess(Settlement town, int hour)
         => EntityHandle.Of(town).Predict(LockdownComponent.Fields.Hour, hour, "Curfew.Hour");
+
+    [Fact]
+    public void A_guess_on_a_handle_from_a_server_world_is_refused()
+    {
+        // The only server thing needed is a handle whose api is the server's, so a bare relay is enough
+        using var relay = new FakeRelay();
+        relay.RegisterShapes(typeof(FakeRelay).Assembly);
+        var handle = new EntityHandle(relay.Create(), relay.CreateEntityApi());
+
+        var thrown = Assert.Throws<InvalidOperationException>(() =>
+            handle.Predict(LockdownComponent.Fields.Hour, 6, "Curfew.Hour"));
+
+        Assert.Contains("Curfew.Hour", thrown.Message);
+    }
 
     [Fact]
     public void A_guess_reads_back_as_the_value()

@@ -81,10 +81,10 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
     private static void Emit(SourceProductionContext context, Target target, SdkSupportKind kind)
     {
         if (SdkRuntime.HasClient(kind) && target.Client is { } client)
-            context.AddSource(target.HintName("ClientMembers"), client);
+            context.AddSource(target.ClientHint, client);
 
         if (SdkRuntime.HasServer(kind) && target.Server is { } server)
-            context.AddSource(target.HintName("ServerMembers"), server);
+            context.AddSource(target.ServerHint, server);
     }
 
     /// <summary>What the project is for, what it is the companion of, what is wrong with that, and what to emit.</summary>
@@ -139,7 +139,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
             return new Plan(
                 kind,
                 problems.ToImmutable(),
-                [.. targets.OrderBy(target => target.HintName(string.Empty), StringComparer.Ordinal)]);
+                [.. targets.OrderBy(target => target.ClientHint, StringComparer.Ordinal)]);
         }
 
         public bool Equals(Plan? other)
@@ -182,9 +182,6 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
     /// <summary>A shape's generated side members, as the text to add: equal when the text is, whatever the symbols are.</summary>
     internal sealed class Target(INamedTypeSymbol symbol, string? client, string? server) : IEquatable<Target>
     {
-        private readonly string _namespace = ArchetypeNames.NamespaceOf(symbol);
-        private readonly string _assembly = symbol.ContainingAssembly.Name;
-
         public string Name { get; } = symbol.Name;
 
         public string? Client { get; } = client;
@@ -193,16 +190,17 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
 
         /// <summary>
         /// Unique across everything this generator emits: two assemblies may declare shapes of one name in one
-        /// namespace, and the name of the assembly is what tells them apart.
+        /// namespace, and the name of the assembly in front is what tells them apart. Worked out here, where the
+        /// symbol is, because the plan holds no symbols.
         /// </summary>
-        public string HintName(string kind)
-            => _namespace.Length == 0 ? $"{_assembly}.{Name}.{kind}.g.cs" : $"{_assembly}.{_namespace}.{Name}.{kind}.g.cs";
+        public string ClientHint { get; } = $"{symbol.ContainingAssembly.Name}.{ArchetypeNames.HintOf(symbol, "ClientMembers")}";
+
+        /// <summary>See <see cref="ClientHint"/>.</summary>
+        public string ServerHint { get; } = $"{symbol.ContainingAssembly.Name}.{ArchetypeNames.HintOf(symbol, "ServerMembers")}";
 
         public bool Equals(Target? other)
             => other is not null
-               && _assembly == other._assembly
-               && _namespace == other._namespace
-               && Name == other.Name
+               && ClientHint == other.ClientHint
                && Client == other.Client
                && Server == other.Server;
 

@@ -1,4 +1,5 @@
-﻿using ReadyM.SDK.Archetypes;
+﻿using ReadyM.Api.Mapping.Data;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Access;
 using ReadyM.SDK.Entities;
 
@@ -17,6 +18,23 @@ public static class SyncExtensions
         where TOwner : struct, IArchetypeQueryable
         => _mappings?.Find<TValue, TContext>(value.Access);
 
+    private static bool Allows(in EntityHandle handle, Type component, WriteKind kind)
+        => Api(handle).Allows(handle.RawEntity, component, kind);
+
+    private static bool ShouldApplyToGame(in EntityHandle handle, Type component)
+        => Api(handle).ShouldApplyToGame(handle.RawEntity, component);
+
+    private static IClientEntityApi Api(in EntityHandle handle)
+        => handle.Api switch
+        {
+            IClientEntityApi api => api,
+
+            // A handle with no api has nothing to ask.
+            null => throw new NullReferenceException($"{handle} holds no entity api"),
+
+            _ => throw new InvalidOperationException($"{handle} does not belong to a client world")
+        };
+
     extension<TShape>(TShape shape) where TShape : struct, IArchetypeQueryable
     {
         /// <summary>Whether this value should be applied from the ECS to the game.</summary>
@@ -24,7 +42,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return ClientAccess.ShouldApplyToGame(handle, value.Access.Component) || value.Access.WasSetFromApi(handle);
+            return ShouldApplyToGame(handle, value.Access.Component) || value.Access.WasSetFromApi(handle);
         }
 
         /// <summary>Whether this collection should be applied from the ECS to the game.</summary>
@@ -35,7 +53,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return ClientAccess.ShouldApplyToGame(handle, collection.Value.Component) || collection.Value.WasSetFromApi(handle);
+            return ShouldApplyToGame(handle, collection.Value.Component) || collection.Value.WasSetFromApi(handle);
         }
 
         /// <summary>Whether this collection should be loaded from the game into the ECS.</summary>
@@ -47,7 +65,7 @@ public static class SyncExtensions
             var handle = EntityHandle.Of(shape);
 
             return !collection.Value.WasSetFromApi(handle)
-                   && ClientAccess.Allows(handle, collection.Value.Component, WriteKind.Mirror);
+                   && Allows(handle, collection.Value.Component, WriteKind.Mirror);
         }
 
         /// <summary>
@@ -91,7 +109,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return ClientAccess.ShouldApplyToGame(handle, whole.Access.Component) || whole.Access.WasOverridden(handle);
+            return ShouldApplyToGame(handle, whole.Access.Component) || whole.Access.WasOverridden(handle);
         }
 
         /// <summary>Whether this value should be loaded from the game into the ECS.</summary>
@@ -100,7 +118,7 @@ public static class SyncExtensions
             var handle = EntityHandle.Of(shape);
 
             return !value.Access.WasSetFromApi(handle)
-                   && ClientAccess.Allows(handle, value.Access.Component, WriteKind.Mirror);
+                   && Allows(handle, value.Access.Component, WriteKind.Mirror);
         }
 
         /// <summary>Whether this shape should be loaded from the game into the ECS.</summary>
@@ -108,7 +126,7 @@ public static class SyncExtensions
         {
             var handle = EntityHandle.Of(shape);
 
-            return !whole.Access.WasOverridden(handle) && ClientAccess.Allows(handle, whole.Access.Component, WriteKind.Mirror);
+            return !whole.Access.WasOverridden(handle) && Allows(handle, whole.Access.Component, WriteKind.Mirror);
         }
 
         /// <summary>Applies value the ECS holds to the game.</summary>
