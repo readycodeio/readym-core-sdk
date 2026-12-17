@@ -84,7 +84,7 @@ public class SideMembersTests(ITestOutputHelper output)
     private static readonly string OwnCalls = Calls.Replace("namespace Mod;", string.Empty).Replace("public static class Calls", "public static class OwnCalls");
 
     /// <summary>
-    /// One project: its sources, the side it states, the client companion it names if it is a shared one, and what it
+    /// One project: its sources, the side it states, the companions it names if it is a shared one, and what it
     /// references.
     /// </summary>
     private SourceGeneratorTestHelper.GeneratorRunResult Project(
@@ -96,12 +96,16 @@ public class SideMembersTests(ITestOutputHelper output)
         MetadataReference[]? references = null,
         bool client = true,
         bool server = true,
-        bool components = false)
+        bool components = false,
+        string? serverCompanion = null)
     {
         var properties = new Dictionary<string, string> { ["build_property.SdkRuntime"] = kind };
 
         if (clientCompanion is not null)
             properties["build_property.SdkClientCompanion"] = clientCompanion;
+
+        if (serverCompanion is not null)
+            properties["build_property.SdkServerCompanion"] = serverCompanion;
 
         return SourceGeneratorTestHelper.RunGenerators(
             extra is null ? [($"{name}.cs", source)] : [($"{name}.cs", source), ("Extra.cs", extra)],
@@ -123,8 +127,9 @@ public class SideMembersTests(ITestOutputHelper output)
     private SourceGeneratorTestHelper.GeneratorRunResult Shared(
         string name = "Mod.Common",
         string shapes = Shapes,
-        string? clientCompanion = null)
-        => Project(name, "Common", shapes, clientCompanion: clientCompanion, client: false, server: false);
+        string? clientCompanion = null,
+        string? serverCompanion = null)
+        => Project(name, "Common", shapes, clientCompanion: clientCompanion, client: false, server: false, serverCompanion: serverCompanion);
 
     private static MetadataReference Image(SourceGeneratorTestHelper.GeneratorRunResult run)
     {
@@ -304,8 +309,13 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Equal(3, shapes.Count);
 
+        Assert.False(SideMemberEmitter.ServerHasKinds);
+
         foreach (var shape in shapes)
-            Assert.Null(SideMemberEmitter.Server(DeclarationModel.For(shape)));
+        {
+            Assert.Empty(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape)));
+            Assert.Null(SideMemberEmitter.Server(DeclarationModel.For(shape), views: true));
+        }
     }
 
     // -- who the companion is ----------------------------------------------------------------------------------
@@ -638,6 +648,54 @@ public class SideMembersTests(ITestOutputHelper output)
             + "'Server'): set SdkClientCompanion in 'Mod.Common' to its client project",
             error.GetMessage());
         Assert.Empty(Members(run, "ClientMembers"));
+    }
+
+    [Fact]
+    public void A_project_named_the_server_companion_that_has_no_server_side_is_reported()
+    {
+        var shared = Image(Shared(serverCompanion: "Mod.Other"));
+        var run = Project("Mod.Other", "Client", "namespace Mod; public static class Nothing { }", references: [shared], server: false);
+
+        var error = Assert.Single(Reported(run), d => d.Id == "READYM061");
+
+        Assert.Equal(
+            "'Mod.Common' names this project its server companion, but this project has no server side (SdkRuntime is "
+            + "'Client'): set SdkServerCompanion in 'Mod.Common' to its server project",
+            error.GetMessage());
+    }
+
+    /// <summary>
+    /// Named for the server, a project for both sides still has the client side to check: the client members of the
+    /// shapes come from the client companion, which it does not reference.
+    /// </summary>
+    [Fact]
+    public void A_project_named_for_one_side_is_checked_for_the_other_sides_companion()
+    {
+        var shared = Image(Shared(serverCompanion: "Mod.Both"));
+        var run = Project("Mod.Both", "Both", "namespace Mod; public static class Nothing { }", references: [shared]);
+
+        var error = Assert.Single(Reported(run));
+
+        Assert.Equal("READYM059", error.Id);
+        Assert.Contains("'Mod.Common' names 'Mod.Client' its client companion", error.GetMessage());
+        Assert.Empty(Members(run, "ClientMembers"));
+    }
+
+    /// <summary>Assemblies are told apart by simple name without regard to case, and so are the companions that name them.</summary>
+    [Fact]
+    public void A_companion_is_named_without_regard_to_case()
+    {
+        var shared = Image(Shared(clientCompanion: "mod.client"));
+        var companion = Project("Mod.Client", "Client", Calls, references: [shared], server: false);
+
+        Assert.Equal(3, Members(companion, "ClientMembers").Length);
+        Assert.Empty(Reported(companion));
+        AssertCompiles(companion);
+
+        var second = Project("Mod.Client2", "Client", Calls.Replace("class Calls", "class OtherCalls"), references: [shared, Image(companion)], server: false);
+
+        Assert.Empty(Reported(second));
+        AssertCompiles(second);
     }
 
     [Fact]

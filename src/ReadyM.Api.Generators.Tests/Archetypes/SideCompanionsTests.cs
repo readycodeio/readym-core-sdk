@@ -143,18 +143,18 @@ public class SideCompanionsTests(ITestOutputHelper output)
     {
         var shared = Shared("Mod.Common", server: "none");
 
-        Assert.Contains("SideCompanions(Client = \"Mod.Client\")]", Declaration(shared));
-        Assert.Equal(new SideCompanions.Names("Mod.Client", null), ReadBack(shared));
+        Assert.Contains("SideCompanions(Client = \"Mod.Client\", Server = null)]", Declaration(shared));
+        Assert.Equal(new SideCompanions.Names("Mod.Client", null, serverOff: true), ReadBack(shared));
     }
 
-    /// <summary>Both sides stated None is said, so a reader can tell it from an assembly that says nothing.</summary>
+    /// <summary>A side switched off is written as null, so a reader can tell it from a side that is not named.</summary>
     [Fact]
-    public void Both_sides_None_declares_with_neither_set()
+    public void Both_sides_None_declares_both_switched_off()
     {
         var shared = Shared("Mod.Common", client: "None", server: "NONE");
 
-        Assert.Contains("[assembly: global::ReadyM.SDK.Attributes.SideCompanions()]", Declaration(shared));
-        Assert.Equal(new SideCompanions.Names(null, null), ReadBack(shared));
+        Assert.Contains("[assembly: global::ReadyM.SDK.Attributes.SideCompanions(Client = null, Server = null)]", Declaration(shared));
+        Assert.Equal(new SideCompanions.Names(null, null, clientOff: true, serverOff: true), ReadBack(shared));
     }
 
     [Fact]
@@ -171,7 +171,22 @@ public class SideCompanionsTests(ITestOutputHelper output)
     {
         var shared = Shared("Mod.Shared", client: "Mod.Game");
 
+        Assert.Contains("SideCompanions(Client = \"Mod.Game\")]", Declaration(shared));
         Assert.Equal(new SideCompanions.Names("Mod.Game", null), ReadBack(shared));
+    }
+
+    /// <summary>A side that is not named is left out of the declaration and read back as not named, not as switched off.</summary>
+    [Fact]
+    public void A_side_not_named_is_left_out_and_read_back_as_not_named()
+    {
+        var shared = Shared("Mod.Shared", server: "Mod.Server");
+
+        Assert.Contains("SideCompanions(Server = \"Mod.Server\")]", Declaration(shared));
+
+        var names = ReadBack(shared);
+
+        Assert.Equal(new SideCompanions.Names(null, "Mod.Server"), names);
+        Assert.False(names!.ClientOff);
     }
 
     [Fact]
@@ -206,12 +221,21 @@ public class SideCompanionsTests(ITestOutputHelper output)
 
     // -- the rule ------------------------------------------------------------------------------------------------
 
+    /// <summary>An expected side: a name, <c>None</c> for switched off, or null for not named.</summary>
+    private static SideCompanions.Names Expected(string? client, string? server)
+        => new(
+            client == "None" ? null : client,
+            server == "None" ? null : server,
+            clientOff: client == "None",
+            serverOff: server == "None");
+
     [Theory]
     [InlineData("X.Common", null, null, "X.Client", "X.Serverside")]
     [InlineData("A.B.Common", null, null, "A.B.Client", "A.B.Serverside")]
     [InlineData("X.Common", "Game", null, "Game", "X.Serverside")]
     [InlineData("X.Common", null, " Host ", "X.Client", "Host")]
-    [InlineData("X.Common", "None", "none", null, null)]
+    [InlineData("X.Common", "None", "none", "None", "None")]
+    [InlineData("X.Shared", "NONE", null, "None", null)]
     [InlineData("X.Common", " ", "", "X.Client", "X.Serverside")]
     [InlineData("X.Shared", null, null, null, null)]
     [InlineData("X.Shared", "Game", null, "Game", null)]
@@ -221,9 +245,7 @@ public class SideCompanionsTests(ITestOutputHelper output)
     public void Resolve_takes_a_stated_name_then_the_default(
         string assemblyName, string? client, string? server, string? expectedClient, string? expectedServer)
     {
-        Assert.Equal(
-            new SideCompanions.Names(expectedClient, expectedServer),
-            SideCompanions.Resolve(assemblyName, Options(client, server)));
+        Assert.Equal(Expected(expectedClient, expectedServer), SideCompanions.Resolve(assemblyName, Options(client, server)));
     }
 
     [Theory]
@@ -261,6 +283,42 @@ public class SideCompanionsTests(ITestOutputHelper output)
             $"SdkClientCompanion or SdkServerCompanion is stated in this project, which is for a side (SdkRuntime is '{kind}'): "
             + "a companion states nothing, the shared project names it; state the property in the shared project",
             error.GetMessage());
+    }
+
+    /// <summary>The shapes have client members and nothing would generate them: the shared project is told to name one.</summary>
+    [Fact]
+    public void A_shared_project_whose_shapes_have_client_members_and_that_names_no_client_companion_is_reported()
+    {
+        var shared = Shared("Mod.Shared");
+
+        var error = Assert.Single(Reported(shared));
+
+        Assert.Equal("READYM062", error.Id);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal(
+            "'Mod.Shared' declares shapes with client-only members, such as Curse.PredictActive, and names no client "
+            + "companion to generate them: set SdkClientCompanion to the assembly name of its client project, or to None "
+            + "if it has none",
+            error.GetMessage());
+    }
+
+    [Theory]
+    [InlineData("Mod.Common", null)]
+    [InlineData("Mod.Shared", "None")]
+    [InlineData("Mod.Shared", "Mod.Game")]
+    public void A_shared_project_that_names_or_switches_off_its_client_companion_is_not_reported(string name, string? client)
+    {
+        var shared = Shared(name, client: client);
+
+        Assert.Empty(Reported(shared));
+    }
+
+    [Fact]
+    public void A_shared_project_whose_shapes_have_no_client_members_is_not_reported()
+    {
+        var shared = Project("Mod.Shared", "Common", Shapes.Replace("[Predictable]", string.Empty));
+
+        Assert.Empty(Reported(shared));
     }
 
     /// <summary>A build passes every compiler-visible property, set or not, so a blank one is not a stated one.</summary>

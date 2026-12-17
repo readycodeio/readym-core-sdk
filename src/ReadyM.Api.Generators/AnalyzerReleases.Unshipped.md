@@ -17,6 +17,7 @@ READYM058 | ReadyM | Error | SdkClientCompanion or SdkServerCompanion is stated 
 READYM059 | ReadyM | Error | A referenced shared assembly names a companion this project does not reference.
 READYM060 | ReadyM | Error | A side member is used where it is not available; the message says why and what to do.
 READYM061 | ReadyM | Error | A shared assembly names this project its client (server) companion, and this project has no client (server) side.
+READYM062 | ReadyM | Error | A shared project's shapes have members of a side and it names no companion for that side.
 
 ### Removed Rules
 
