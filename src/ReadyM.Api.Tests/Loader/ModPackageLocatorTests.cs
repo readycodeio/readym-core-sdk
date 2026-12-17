@@ -84,6 +84,49 @@ public sealed class ModPackageLocatorTests
     }
 
     [Fact]
+    public void A_stated_id_no_mod_has_is_one_warning_and_skipped()
+    {
+        var order = new ModPackageLocator(_log).Order([Mod("1", "a")], loadOrder: ["nope", "a"], placed: []);
+
+        Assert.Equal(["a"], Ids(order));
+        Assert.Contains("nope", Assert.Single(_log.Entries, e => e.Level == LogLevel.Warning).Message);
+        Assert.Empty(Errors);
+    }
+
+    [Fact]
+    public void A_mod_with_a_blank_uniqueId_is_dropped()
+    {
+        var order = new ModPackageLocator(_log).Order([Mod("1", " "), Mod("2", "a")], loadOrder: [], placed: []);
+
+        Assert.Equal(["a"], Ids(order));
+        Assert.Contains(Errors, m => m.Contains("'1' has no uniqueId"));
+    }
+
+    [Fact]
+    public void A_repeated_uniqueId_drops_the_later_folder_by_ordinal_path()
+    {
+        var order = new ModPackageLocator(_log).Order([Mod("b", "a"), Mod("B", "a")], loadOrder: [], placed: []);
+
+        Assert.Equal("B", Assert.Single(order).Directory);
+        Assert.Contains(Errors, m => m.Contains("'b' declares id a, already used by 'B'"));
+    }
+
+    [Fact]
+    public void A_dependency_below_its_minimum_version_drops_the_mod()
+    {
+        var needsNew = new ModPackage("2", new ModManifest
+        {
+            UniqueId = "needs-new", Name = "needs-new", Version = "1.0.0", Author = "test",
+            Dependencies = [new ModManifest.ModDependency { UniqueId = "base", MinimumVersion = "2.0.0" }]
+        });
+
+        var order = new ModPackageLocator(_log).Order([Mod("1", "base"), needsNew], loadOrder: [], placed: []);
+
+        Assert.Equal(["base"], Ids(order));
+        Assert.Contains(Errors, m => m.Contains("'needs-new' needs 'base' 2.0.0 or newer, found 1.0.0"));
+    }
+
+    [Fact]
     public void The_relay_ignores_an_authored_loadOrder()
     {
         var packages = new[] { Mod("1", "a", loadOrder: 5), Mod("2", "b", loadOrder: 0) };
@@ -121,5 +164,37 @@ public sealed class ModPackageLocatorTests
         var packages = new[] { Mod("1", "a", 0), Mod("2", "b", 0) };
 
         Assert.Throws<InvalidOperationException>(() => new ModPackageLocator(new FailOnErrorLogger()).Follow(packages));
+    }
+
+    [Fact]
+    public void The_client_fails_as_a_whole_on_a_mod_with_a_blank_uniqueId()
+    {
+        var packages = new[] { Mod("1", "a", 0), Mod("2", " ", 1) };
+
+        Assert.Throws<InvalidOperationException>(() => new ModPackageLocator(new FailOnErrorLogger()).Follow(packages));
+    }
+
+    [Fact]
+    public void The_client_fails_as_a_whole_on_two_mods_with_one_uniqueId()
+    {
+        var packages = new[] { Mod("1", "a", 0), Mod("2", "a", 1) };
+
+        Assert.Throws<InvalidOperationException>(() => new ModPackageLocator(new FailOnErrorLogger()).Follow(packages));
+    }
+
+    [Fact]
+    public void The_client_fails_as_a_whole_on_an_unreadable_manifest()
+    {
+        var mods = Path.Combine(AppContext.BaseDirectory, "ModPackageLocatorTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(mods, "mod"));
+        File.WriteAllText(Path.Combine(mods, "mod", ModManifest.FileName), "{ not json");
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => new ModPackageLocator(new FailOnErrorLogger()).Follow(mods));
+        }
+        finally
+        {
+            Directory.Delete(mods, recursive: true);
+        }
     }
 }
