@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace ReadyM.Abi.Generators;
+namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>The mechanical name projection: C# PascalCase to Lua snake_case, and an interface's module name.</summary>
 internal static class Names

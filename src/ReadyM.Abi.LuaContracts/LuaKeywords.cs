@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace ReadyM.Abi.Generators;
+namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>Lua's reserved words: a projected name that is one gets a trailing underscore, so mods can write it.</summary>
 internal static class LuaKeywords

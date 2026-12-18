@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace ReadyM.Abi.Generators;
+namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>
 /// FNV-1a 64 of "Namespace.IInterface.Method(System.Type,...)": stable across builds, and a different id for any change to

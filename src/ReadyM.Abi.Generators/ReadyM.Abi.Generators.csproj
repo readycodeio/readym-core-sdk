@@ -9,7 +9,14 @@
         <Platforms>AnyCPU</Platforms>
         <RootNamespace>ReadyM.Abi.Generators</RootNamespace>
         <TargetFramework>netstandard2.0</TargetFramework>
+        <!-- The shared Lua contract source below compiles internal here, so no consumer sees two copies of its types -->
+        <DefineConstants>$(DefineConstants);RM_GENERATOR</DefineConstants>
     </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Linked, not referenced: an analyzer carries no dependencies of its own -->
+        <Compile Include="..\ReadyM.Abi.LuaContracts\*.cs" Exclude="..\ReadyM.Abi.LuaContracts\IsExternalInit.cs" LinkBase="LuaContracts" />
+    </ItemGroup>
 
     <ItemGroup>
         <!-- Analysis-time only: the compiler host provides these, so they must not flow to consumers. -->

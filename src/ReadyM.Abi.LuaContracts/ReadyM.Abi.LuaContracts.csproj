@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+    What Lua mods declare for others to call: the @export classes in a Lua file, read into contracts with function ids and
+    schema chunks. The relay reads a Lua part with it before creating it; ReadyM.Abi.Generators compiles the same source,
+    so the ids C# proxies call are the ones the relay routes.
+    -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>enable</Nullable>
+        <IsAotCompatible>true</IsAotCompatible>
+        <Configurations>Debug;Release</Configurations>
+        <Platforms>AnyCPU</Platforms>
+        <RootNamespace>ReadyM.Abi.LuaContracts</RootNamespace>
+    </PropertyGroup>
+</Project>
