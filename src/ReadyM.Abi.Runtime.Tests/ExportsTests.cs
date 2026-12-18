@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using ReadyM.Abi;
+using ReadyM.Abi.LuaContracts;
 using ReadyM.Abi.Generators;
 using ReadyM.Abi.Runtime.CoreClr;
 using ReadyM.Abi.Server;
@@ -30,14 +32,24 @@ public sealed unsafe class ExportsTests : IDisposable
             .Append(MetadataReference.CreateFromFile(typeof(IAbiMod).Assembly.Location))
             .Append(MetadataReference.CreateFromFile(typeof(RmStatus).Assembly.Location));
 
-    private static string Emit(string folder, string name, string source, bool generate, params string[] references)
+    private sealed class LuaFile(string path) : AdditionalText
+    {
+        public override string Path => path;
+        public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(File.ReadAllText(path));
+    }
+
+    private static string Emit(string folder, string name, string source, bool generate, params string[] references) =>
+        Emit(folder, name, source, generate, [], references);
+
+    private static string Emit(string folder, string name, string source, bool generate, string[] lua, params string[] references)
     {
         Directory.CreateDirectory(folder);
         Compilation compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)],
             Platform().Concat(references.Select(r => MetadataReference.CreateFromFile(r))),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         if (generate)
-            CSharpGeneratorDriver.Create(new SdkExportGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
+            CSharpGeneratorDriver.Create([new SdkExportGenerator().AsSourceGenerator()], additionalTexts: [.. lua.Select(p => new LuaFile(p))])
+                .RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
 
         var path = Path.Combine(folder, name + ".dll");
         var result = compilation.Emit(path);
@@ -112,6 +124,111 @@ public sealed unsafe class ExportsTests : IDisposable
             _host.Log.Lines);
         _host.Destroy(lua, luaFan);
         _host.Destroy(_cs, fan);
+    }
+
+    private string WriteLua(string mod, string lua)
+    {
+        var path = Path.Combine(_root, mod, "server", "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, lua.Replace("\r\n", "\n"));
+        return path;
+    }
+
+    // What the relay gives a Lua part that declares exports: the SDK's schema and the contracts it may provide
+    private static string ProviderSchema(string entry)
+    {
+        var set = LuaContractParser.Parse(File.ReadAllText(entry));
+        Assert.Empty(set.Errors);
+        return SdkSchemaComposer.Compose([global::ReadyM.Abi.Server.SdkSchema.Lua, LuaContractSchema.Provides(set.Contracts)]);
+    }
+
+    private const string CounterLua = """
+        ---@export
+        ---@class Test.Counter
+        local counter = {}
+        local total = 0
+
+        ---Adds to the total.
+        ---@param amount i32
+        ---@return i32
+        function counter.add(amount) total = total + amount; return total end
+
+        ---@param who string
+        ---@return string
+        function counter.label(who) return who .. " at " .. total end
+
+        function counter.fail() error("counting went wrong") end
+
+        ---@return i32
+        function counter.bad_return() return "seven" end
+
+        readym.provide("Test.Counter", counter)
+        return {}
+        """;
+
+    [Fact]
+    public void A_lua_mod_provides_the_contract_its_annotations_declare_and_C_sharp_and_Lua_call_it()
+    {
+        var lua = LuaRuntime();
+        var providerEntry = WriteLua("Counter", CounterLua);
+        var (provider, code, message) = _host.Create(lua, "Test.Counter", Path.GetDirectoryName(providerEntry)!, providerEntry, ProviderSchema(providerEntry));
+        Assert.True(provider != 0, $"{code}: {message}");
+        Assert.Equal(4, _host.Routes.Count(r => r.Value == provider));
+
+        // C# sees the Lua contract through the generator reading the provider's Lua file
+        var csFolder = Path.Combine(_root, "CsCounting");
+        Emit(csFolder, "CsCounting", """
+            using ReadyM.Abi.Server;
+            public sealed class Counting(ILog log, Test.ICounter counter) : IAbiMod
+            {
+                public void Start() => log.Info($"{counter.Add(2)} {counter.Label("cs")}");
+                public void Update()
+                {
+                    try { counter.Fail(); } catch (System.Exception e) { log.Info(e.Message); }
+                    try { counter.BadReturn(); } catch (System.Exception e) { log.Info(e.Message); }
+                }
+            }
+            """, generate: true, lua: [providerEntry]);
+        var (cs, csCode, csMessage) = _host.Create(_cs, "Test.CsCounting", csFolder, entry: null);
+        Assert.True(cs != 0, $"{csCode}: {csMessage}");
+        _host.Phase(_cs, cs, RmPhase.Start);
+        _host.Phase(_cs, cs, RmPhase.Update);
+
+        var luaEntry = WriteLua("LuaCounting", """
+            local mod = {}
+            function mod.start() print(readym.counter.add(3), readym.counter.label("lua")) end
+            return mod
+            """);
+        var (luaFan, luaCode, luaMessage) = _host.Create(lua, "Test.LuaCounting", Path.GetDirectoryName(luaEntry)!, luaEntry, _host.SchemaWith(provider));
+        Assert.True(luaFan != 0, $"{luaCode}: {luaMessage}");
+        _host.Phase(lua, luaFan, RmPhase.Start);
+
+        Assert.Equal(
+            [
+                "2 cs at 2",
+                "Test.Counter/main.lua:15: counting went wrong",
+                "counter.bad_return must return a 32-bit integer, got a string",
+                "5	lua at 5",
+            ],
+            _host.Log.Lines.Select(l => l.Replace(_root + "/", "")));
+        _host.Destroy(lua, luaFan);
+        _host.Destroy(_cs, cs);
+        _host.Destroy(lua, provider);
+    }
+
+    [Theory]
+    [InlineData("readym.provide(\"Test.Other\", {})", "readym.provide: Test.Other is not declared with ---@export ---@class Test.Other in this mod's entry file")]
+    [InlineData("readym.provide(\"Test.Counter\", { add = function() end })", "readym.provide: Test.Counter declares ")]
+    public void Providing_what_is_not_declared_or_not_implemented_fails_create(string provide, string expected)
+    {
+        var lua = LuaRuntime();
+        var entry = WriteLua("Bad", CounterLua.Replace("readym.provide(\"Test.Counter\", counter)", provide));
+
+        var (instance, code, message) = _host.Create(lua, "Test.Bad", Path.GetDirectoryName(entry)!, entry, ProviderSchema(entry));
+
+        Assert.Equal((0, RmStatus.Error), (instance, code));
+        Assert.Contains(expected, message);
+        Assert.Empty(_host.Routes);
     }
 
     private static ulong FnOf(string method)

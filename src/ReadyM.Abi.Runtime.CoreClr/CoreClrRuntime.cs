@@ -208,13 +208,13 @@ public static unsafe class CoreClrRuntime
     private static string GeneratedNamespace(Assembly assembly) =>
         string.Join(".", assembly.GetName().Name!.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
 
-    /// <summary>A proxy from the generated SdkProxies of the contracts assembly that declares the type, if any does.</summary>
+    /// <summary>
+    /// A proxy from the generated SdkProxies of the assembly that declares the type, if it has one: a contracts assembly,
+    /// or the mod's own, for a contract a Lua file declares.
+    /// </summary>
     private static bool TryContractProxy(Type contract, RmHostApi* host, nint caller, out object? proxy)
     {
         proxy = null;
-        if (!Contracts.Values.Contains(contract.Assembly))
-            return false;
-
         var tryCreate = contract.Assembly.GetType(GeneratedNamespace(contract.Assembly) + ".SdkProxies")?.GetMethod("TryCreate");
         if (tryCreate is null)
             return false;
