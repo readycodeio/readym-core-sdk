@@ -15,6 +15,9 @@ internal enum Kind
     I64,
     F64,
     Str,
+
+    /// <summary>An Action or Action&lt;...&gt; parameter: a function of the caller's, crossing as a Ref.</summary>
+    Fn,
 }
 
 /// <summary>One exported interface: where it lives, its Lua module name, and its methods.</summary>
@@ -23,7 +26,8 @@ internal sealed record ExportModel(string Namespace, string Name, string FullNam
 /// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters and return.</summary>
 internal sealed record ExportMethod(string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, Kind Ret);
 
-internal sealed record ExportParam(string Name, Kind Kind);
+/// <summary>A parameter; FnParams lists an Fn parameter's own argument kinds.</summary>
+internal sealed record ExportParam(string Name, Kind Kind, EquatableArray<Kind> FnParams);
 
 /// <summary>An immutable array compared by its items, so the incremental pipeline caches models.</summary>
 internal readonly struct EquatableArray<T>(T[] items) : IEquatable<EquatableArray<T>>, IEnumerable<T>

@@ -154,6 +154,36 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void Join_and_leave_handlers_and_a_timer_call_back_into_the_mod_and_a_fired_timer_is_released()
+    {
+        var runtime = Runtime();
+        var host = Host();
+        var entry = Entry("Events", """
+            local mod, fired = {}, 0
+            readym.players.on_joined(function(p) print("joined", p) end)
+            readym.players.on_left(function(p) print("left", p) end)
+            readym.timers.after(2.5, function() fired = fired + 1; print("timer", fired) end)
+            readym.players.on_joined(function(p) if p == 13 then error("unlucky " .. p) end end)
+            return mod
+            """);
+
+        var (instance, code, message) = host.Create(runtime, "Test.Events", Path.GetDirectoryName(entry)!, entry);
+        Assert.True(instance != 0, $"{code}: {message}");
+        host.Players.Join(7);
+        host.Players.Leave(7);
+        Assert.Equal(2.5, Assert.Single(host.Timers.Pending).Seconds);
+        var timer = host.Timers.Pending[0].Callback;
+        host.Timers.FireAll();
+        timer();   // after its release: the function is gone from the mod's state
+        host.Players.Join(13);
+        host.Destroy(runtime, instance);
+        host.Players.Join(8);   // after destroy: nothing reaches the mod
+
+        Assert.Equal(["joined	7", "left	7", "timer	1", "joined	13"], host.Log.Lines);
+        Assert.Equal(["No function is registered under that ref: it was released", "Test.Events/main.lua:5: unlucky 13"], host.CallbackErrors);
+    }
+
+    [Fact]
     public void A_syntax_error_fails_create_with_the_file_and_line()
     {
         var runtime = Runtime();

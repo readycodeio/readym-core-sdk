@@ -9,7 +9,7 @@ namespace ReadyM.Abi.Runtime.Tests;
 /// A host for runtime tests: the generated dispatch over a recording log and a settable clock, behind a real unmanaged
 /// invoke, and create, phase and destroy through a runtime's function table. One per test; tests using it run in sequence.
 /// </summary>
-internal sealed unsafe class FakeHost : IDisposable
+internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
 {
     // An [UnmanagedCallersOnly] invoke cannot capture
     private static Dictionary<ulong, RmDispatch> s_table = [];
@@ -20,6 +20,12 @@ internal sealed unsafe class FakeHost : IDisposable
     public RecordingLog Log { get; } = new();
     public FakeClock Clock { get; } = new();
     public FakePlayers Players { get; } = new();
+    public FakeTimers Timers { get; } = new();
+
+    /// <summary>Errors from mod functions the host called back, as the relay would log them.</summary>
+    public List<string> CallbackErrors { get; } = [];
+
+    private readonly Dictionary<nint, nint> _runtimes = [];   // instance -> its RmRuntimeApi*
     public RmHostApi* Api => _api;
 
     /// <summary>Every caller id an invoke arrived with, in order.</summary>
@@ -30,7 +36,8 @@ internal sealed unsafe class FakeHost : IDisposable
     /// <summary>A host exporting the server contracts, or another table and schema.</summary>
     public FakeHost(Func<FakeHost, Dictionary<ulong, RmDispatch>>? table = null, string? schema = null)
     {
-        s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock, Players);
+        s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock, Players, Timers);
+        SdkHostCallback.Sink = this;
         _schema = schema ?? global::ReadyM.Abi.Server.SdkSchema.Lua;
         Callers.Clear();
         _api = (RmHostApi*)NativeMemory.AllocZeroed((nuint)sizeof(RmHostApi));
@@ -70,6 +77,8 @@ internal sealed unsafe class FakeHost : IDisposable
                 var info = new RmModInfo { Id = Utf8(id), Root = Utf8(root), Entry = Utf8(entry), Schema = schemaPtr, SchemaLen = schema.Length };
                 RmError error = default;
                 var instance = runtime->Create(_api, &info, &error);
+                if (instance != 0)
+                    _runtimes[instance] = (nint)runtime;
                 return (instance, error.Code, error.GetMessage());
             }
         }
@@ -78,6 +87,24 @@ internal sealed unsafe class FakeHost : IDisposable
             strings.ForEach(Marshal.FreeCoTaskMem);
         }
     }
+
+    public void Destroy(RmRuntimeApi* runtime, nint instance)
+    {
+        _runtimes.Remove(instance);
+        runtime->Destroy(instance);
+    }
+
+    public void Call(nint caller, long reference, RmValue* args, int argc)
+    {
+        RmError error = default;
+        var call = new RmCall { Fn = 0, Caller = caller, Argc = argc, Args = args, Error = &error };
+        if (((RmRuntimeApi*)_runtimes[caller])->Call(caller, reference, &call) != RmStatus.Ok)
+            CallbackErrors.Add(error.GetMessage());
+    }
+
+    public bool IsAlive(nint caller) => _runtimes.ContainsKey(caller);
+
+    public void Release(nint caller, long reference) => ((RmRuntimeApi*)_runtimes[caller])->Release(caller, reference);
 
     public (int Status, string Message) Phase(RmRuntimeApi* runtime, nint instance, RmPhase phase)
     {
@@ -96,10 +123,36 @@ internal sealed unsafe class FakeHost : IDisposable
 
     public sealed class FakePlayers : IPlayers
     {
+        private readonly List<Action<uint>> _joined = [];
+        private readonly List<Action<uint>> _left = [];
+
         public List<uint> Kicked { get; } = [];
         public int Count() => 3;
         public void Kick(uint player) => Kicked.Add(player);
         public string GetReadyMId(uint player) => player == 7 ? "4f2c-readym-id" : "";
+        public void OnJoined(Action<uint> handler) => _joined.Add(handler);
+        public void OnLeft(Action<uint> handler) => _left.Add(handler);
+        public void Join(uint player) => _joined.ForEach(h => h(player));
+        public void Leave(uint player) => _left.ForEach(h => h(player));
+    }
+
+    public sealed class FakeTimers : ITimers
+    {
+        public List<(double Seconds, Action Callback)> Pending { get; } = [];
+        public void After(double seconds, Action callback) => Pending.Add((seconds, callback));
+
+        /// <summary>Fires every pending callback once and releases it, as the relay does.</summary>
+        public void FireAll()
+        {
+            var due = Pending.ToList();
+            Pending.Clear();
+            foreach (var (_, callback) in due)
+            {
+                callback();
+                if (SdkHostCallback.TryGet(callback, out var handle))
+                    handle.Release();
+            }
+        }
     }
 
     public sealed class FakeClock : INetworkTime

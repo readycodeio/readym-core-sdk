@@ -14,10 +14,12 @@ public sealed unsafe class RoundTripTests : IDisposable
     private readonly RmHostApi* _host;
     private readonly FakeCalc _calc = new();
     private readonly FakeTextSink _text = new();
+    private readonly FakeTicker _ticker = new();
 
     public RoundTripTests()
     {
-        s_table = SdkExports.Build(_calc, _text);
+        s_table = SdkExports.Build(_calc, _text, _ticker);
+        SdkHostCallback.Sink = new DirectSink();
         _host = (RmHostApi*)NativeMemory.AllocZeroed((nuint)sizeof(RmHostApi));
         _host->AbiVersion = RmHostApi.CurrentVersion;
         _host->Size = (uint)sizeof(RmHostApi);
@@ -34,6 +36,34 @@ public sealed unsafe class RoundTripTests : IDisposable
 
     private ICalc Calc => (ICalc)Proxy(typeof(ICalc));
     private ITextSink Text => (ITextSink)Proxy(typeof(ITextSink));
+    private ITicker Ticker => (ITicker)Proxy(typeof(ITicker));
+
+    [Fact]
+    public void A_function_crosses_to_the_host_as_a_real_delegate_that_calls_back_with_its_arguments()
+    {
+        var seen = new List<string>();
+        Ticker.Every((n, flag) => seen.Add($"{n}:{flag}"));
+
+        _ticker.Handler!(5, true);
+        _ticker.Handler!(-1, false);
+
+        Assert.Equal(["5:True", "-1:False"], seen);
+    }
+
+    [Fact]
+    public void The_host_sees_whose_function_it_holds_and_once_released_it_is_never_called_again()
+    {
+        var calls = 0;
+        Ticker.Once(() => calls++);
+
+        Assert.True(SdkHostCallback.TryGet(_ticker.Callback!, out var callback));
+        Assert.Equal(77, callback.Caller);
+        _ticker.Callback!();
+        callback.Release();
+        _ticker.Callback!();
+
+        Assert.Equal(1, calls);
+    }
 
     private object Proxy(Type contract)
     {
@@ -178,6 +208,10 @@ public sealed unsafe class RoundTripTests : IDisposable
                 pair = { fn = 0x{{SdkFn.ITextSink_Pair:x16}}, params = { "str", "str" }, ret = "void" },
                 describe = { fn = 0x{{SdkFn.ITextSink_Describe:x16}}, params = { "str", "i32" }, ret = "str" },
               },
+              ticker = {
+                every = { fn = 0x{{SdkFn.ITicker_Every:x16}}, params = { "fn(i32,bool)" }, ret = "void" },
+                once = { fn = 0x{{SdkFn.ITicker_Once:x16}}, params = { "fn()" }, ret = "void" },
+              },
             }
             """;
 
@@ -215,6 +249,22 @@ public sealed unsafe class RoundTripTests : IDisposable
         public uint Flip(uint value) => Record(FormattableString.Invariant($"Flip({value})"), ~value);
         public double Half(double value) => Record(FormattableString.Invariant($"Half({value})"), value / 2);
         public bool Not(bool value) => Record(FormattableString.Invariant($"Not({value})"), !value);
+    }
+
+    private sealed class FakeTicker : ITicker
+    {
+        public Action<int, bool>? Handler { get; private set; }
+        public Action? Callback { get; private set; }
+        public void Every(Action<int, bool> handler) => Handler = handler;
+        public void Once(Action callback) => Callback = callback;
+    }
+
+    // As the C# runtime's Call does: straight to the registered function; an unknown id is a function released
+    private sealed class DirectSink : IRmCallbackSink
+    {
+        public void Call(nint caller, long reference, RmValue* args, int argc) => SdkCallbacks.TryInvoke(reference, args, argc);
+        public bool IsAlive(nint caller) => true;
+        public void Release(nint caller, long reference) => SdkCallbacks.Release(reference);
     }
 
     private sealed class FakeTextSink : ITextSink

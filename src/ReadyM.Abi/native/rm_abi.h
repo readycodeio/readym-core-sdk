@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RM_ABI_VERSION 1
+#define RM_ABI_VERSION 2
 
 /* Status codes (RmStatus) */
 #define RM_OK 0
@@ -26,6 +26,7 @@ extern "C" {
 #define RM_I64 4u
 #define RM_F64 5u
 #define RM_STR 6u
+#define RM_REF 7u   /* a function of the sending runtime's, by its id: i */
 
 /* Phases (RmPhase) */
 #define RM_PHASE_START 1
@@ -84,6 +85,10 @@ typedef struct rm_runtime_api
     void* (*create)(const rm_host_api* host, const rm_mod_info* info, rm_error* error);
     int32_t (*phase)(void* instance, rm_phase phase, rm_error* error);
     void (*destroy)(void* instance);
+    /* runs a function the instance handed out as a ref (call->fn 0), or one of its exports (call->fn set) */
+    int32_t (*call)(void* instance, int64_t ref, rm_call* call);
+    /* the host no longer holds the ref */
+    void (*release)(void* instance, int64_t ref);
 } rm_runtime_api;
 
 #ifdef __cplusplus
@@ -100,6 +105,6 @@ RM_STATIC_ASSERT(sizeof(rm_error) == 260 && offsetof(rm_error, message) == 4, "r
 RM_STATIC_ASSERT(sizeof(rm_call) == 48 && offsetof(rm_call, caller) == 8 && offsetof(rm_call, argc) == 16 && offsetof(rm_call, args) == 24 && offsetof(rm_call, error) == 40, "rm_call layout");
 RM_STATIC_ASSERT(sizeof(rm_host_api) == 16 && offsetof(rm_host_api, invoke) == 8, "rm_host_api layout");
 RM_STATIC_ASSERT(sizeof(rm_mod_info) == 40 && offsetof(rm_mod_info, schema_len) == 32, "rm_mod_info layout");
-RM_STATIC_ASSERT(sizeof(rm_runtime_api) == 32 && offsetof(rm_runtime_api, create) == 8 && offsetof(rm_runtime_api, destroy) == 24, "rm_runtime_api layout");
+RM_STATIC_ASSERT(sizeof(rm_runtime_api) == 48 && offsetof(rm_runtime_api, create) == 8 && offsetof(rm_runtime_api, destroy) == 24 && offsetof(rm_runtime_api, call) == 32 && offsetof(rm_runtime_api, release) == 40, "rm_runtime_api layout");
 
 #endif

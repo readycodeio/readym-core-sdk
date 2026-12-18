@@ -6,7 +6,7 @@ namespace ReadyM.Abi;
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct RmHostApi
 {
-    public const uint CurrentVersion = 1;
+    public const uint CurrentVersion = 2;
 
     public uint AbiVersion;
     public uint Size;

@@ -22,6 +22,9 @@ public unsafe struct RmValue
     public static RmValue I64(long value) => new() { Kind = RmValueKind.I64, I = value };
     public static RmValue F64(double value) => new() { Kind = RmValueKind.F64, F = value };
 
+    /// <summary>A function the sending runtime keeps under this id until the receiver releases it.</summary>
+    public static RmValue Ref(long id) => new() { Kind = RmValueKind.Ref, I = id };
+
     /// <summary>A string slot over UTF-8 bytes the caller keeps alive for the call.</summary>
     public static RmValue Str(byte* utf8, int length) => new() { Kind = RmValueKind.Str, P = (nint)utf8, Len = (uint)length };
 
@@ -30,5 +33,6 @@ public unsafe struct RmValue
     public readonly uint ReadU32() => (uint)I;
     public readonly long ReadI64() => I;
     public readonly double ReadF64() => F;
+    public readonly long ReadRef() => I;
     public readonly string ReadString() => Len == 0 ? string.Empty : Encoding.UTF8.GetString((byte*)P, (int)Len);
 }

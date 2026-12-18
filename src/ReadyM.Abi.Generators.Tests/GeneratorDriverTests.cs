@@ -36,6 +36,8 @@ public sealed class GeneratorDriverTests
                 void TakesGuid(System.Guid id);
                 System.Guid ReturnsGuid();
                 void TakesRef(ref int value);
+                void TakesFunc(System.Func<int> f);
+                void TakesStringCallback(System.Action<string> f);
             }
             """);
 
@@ -44,6 +46,8 @@ public sealed class GeneratorDriverTests
                 "RMABI001: 'Mods.IBad.TakesGuid' uses System.Guid, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
                 "RMABI001: 'Mods.IBad.ReturnsGuid' uses System.Guid as a return type, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
                 "RMABI001: 'Mods.IBad.TakesRef' uses a ref parameter, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+                "RMABI001: 'Mods.IBad.TakesFunc' uses System.Func<int>, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+                "RMABI001: 'Mods.IBad.TakesStringCallback' uses System.Action<string>, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
             ],
             diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}"));
         Assert.Empty(sources);

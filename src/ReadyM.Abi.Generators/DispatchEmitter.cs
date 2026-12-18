@@ -28,7 +28,7 @@ internal static class DispatchEmitter
         {
             foreach (var method in model.Methods)
             {
-                var expected = $"{model.Name}.{method.Name}({string.Join(", ", method.Params.Select(p => KindText.Lua(p.Kind)))})" +
+                var expected = $"{model.Name}.{method.Name}({string.Join(", ", method.Params.Select(KindText.Lua))})" +
                                (method.Ret == Kind.Void ? "" : $" returning {KindText.Lua(method.Ret)}");
                 var checks = new List<string> { $"call->Argc != {method.Params.Length}" };
                 if (method.Params.Length > 0)
@@ -38,8 +38,12 @@ internal static class DispatchEmitter
                 if (method.Ret != Kind.Void)
                     checks.Add("call->Retc < 1 || call->Rets == null");
 
-                var args = string.Join(", ", method.Params.Select((p, i) =>
-                    p.Kind == Kind.Str ? $"call->Args[{i}].ReadString()" : $"call->Args[{i}].Read{KindText.Value(p.Kind)}()"));
+                var args = string.Join(", ", method.Params.Select((p, i) => p.Kind switch
+                {
+                    Kind.Str => $"call->Args[{i}].ReadString()",
+                    Kind.Fn => $"__fn{i}",
+                    _ => $"call->Args[{i}].Read{KindText.Value(p.Kind)}()",
+                }));
 
                 sb.AppendLine($"        table[SdkFn.{method.FnConst}] = call =>");
                 sb.AppendLine("        {");
@@ -47,6 +51,32 @@ internal static class DispatchEmitter
                 sb.AppendLine($"                return {Abi}.SdkCallSupport.BadArgument(call, \"{expected} was called with other arguments\");");
                 sb.AppendLine("            try");
                 sb.AppendLine("            {");
+                // A function argument becomes a real delegate that calls back through the caller's runtime
+                for (var i = 0; i < method.Params.Length; i++)
+                {
+                    var p = method.Params[i];
+                    if (p.Kind != Kind.Fn)
+                        continue;
+
+                    var lambdaParams = string.Join(", ", p.FnParams.Select((k, j) => $"{KindText.CSharp(k)} __p{j}"));
+                    sb.AppendLine($"                var __cb{i} = new {Abi}.SdkHostCallback(call->Caller, call->Args[{i}].ReadRef());");
+                    sb.AppendLine($"                {KindText.CSharp(p)} __fn{i} = ({lambdaParams}) =>");
+                    sb.AppendLine("                {");
+                    if (p.FnParams.Length == 0)
+                    {
+                        sb.AppendLine($"                    __cb{i}.Invoke(null, 0);");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"                    var __v = stackalloc {Abi}.RmValue[{p.FnParams.Length}];");
+                        for (var j = 0; j < p.FnParams.Length; j++)
+                            sb.AppendLine($"                    __v[{j}] = {Abi}.RmValue.{KindText.Value(p.FnParams[j])}(__p{j});");
+                        sb.AppendLine($"                    __cb{i}.Invoke(__v, {p.FnParams.Length});");
+                    }
+                    sb.AppendLine("                };");
+                    sb.AppendLine($"                {Abi}.SdkHostCallback.Remember(__fn{i}, __cb{i});");
+                }
+
                 if (method.Ret == Kind.Void)
                 {
                     sb.AppendLine($"                @{model.ImplName}.{method.Name}({args});");

@@ -18,7 +18,8 @@ public sealed class AbiLayoutTests
         Assert.Equal(16, Unsafe.SizeOf<RmHostApi>());
         Assert.Equal(40, Unsafe.SizeOf<RmModInfo>());
         Assert.Equal(32, (int)Marshal.OffsetOf<RmModInfo>(nameof(RmModInfo.SchemaLen)));
-        Assert.Equal(32, Unsafe.SizeOf<RmRuntimeApi>());
+        Assert.Equal(48, Unsafe.SizeOf<RmRuntimeApi>());
+        Assert.Equal([32, 40], new[] { nameof(RmRuntimeApi.Call), nameof(RmRuntimeApi.Release) }.Select(f => (int)Marshal.OffsetOf<RmRuntimeApi>(f)));
     }
 
     [Fact]

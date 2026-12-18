@@ -113,6 +113,12 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
                 continue;
             }
 
+            if (ActionKinds(p.Type) is { } fnParams)
+            {
+                parameters.Add(new ExportParam(p.Name, Kind.Fn, new EquatableArray<Kind>(fnParams)));
+                continue;
+            }
+
             if (KindOf(p.Type) is not { } kind || kind == Kind.Void)
             {
                 diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, p.Type.ToDisplayString()));
@@ -120,7 +126,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
                 continue;
             }
 
-            parameters.Add(new ExportParam(p.Name, kind));
+            parameters.Add(new ExportParam(p.Name, kind, new EquatableArray<Kind>([])));
         }
 
         var ret = method.ReturnsVoid ? Kind.Void : KindOf(method.ReturnType);
@@ -150,7 +156,22 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         _ => null,
     };
 
-    private static string MetadataName(ITypeSymbol type) => $"{type.ContainingNamespace.ToDisplayString()}.{type.MetadataName}";
+    // Generic types by their display name, so Action<uint> and Action<int> differ; others as before, which keeps ids stable
+    private static string MetadataName(ITypeSymbol type) => type is INamedTypeSymbol { IsGenericType: true }
+        ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "")
+        : $"{type.ContainingNamespace.ToDisplayString()}.{type.MetadataName}";
+
+    /// <summary>The argument kinds of System.Action or System.Action&lt;...&gt; over numbers and bools; null for any other type.</summary>
+    private static Kind[]? ActionKinds(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol { Name: "Action" } named || named.ContainingNamespace.ToDisplayString() != "System")
+            return null;
+
+        var kinds = named.TypeArguments.Select(KindOf).ToArray();
+        return kinds.All(k => k is { } kind && kind != Kind.Str && kind != Kind.Void) && kinds.Length <= 4
+            ? kinds.Select(k => k!.Value).ToArray()
+            : null;
+    }
 
     private static void Emit(SourceProductionContext spc, ImmutableArray<BuildResult> results, string assemblyName)
     {

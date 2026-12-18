@@ -1,8 +1,16 @@
+using System.Linq;
+
 namespace ReadyM.Abi.Generators;
 
 /// <summary>How each kind is spelled in generated C# and in the Lua schema.</summary>
 internal static class KindText
 {
+    public static string CSharp(ExportParam p) => p.Kind == Kind.Fn
+        ? p.FnParams.Length == 0 ? "global::System.Action" : $"global::System.Action<{string.Join(", ", p.FnParams.Select(CSharp))}>"
+        : CSharp(p.Kind);
+
+    public static string Lua(ExportParam p) => p.Kind == Kind.Fn ? $"fn({string.Join(",", p.FnParams.Select(Lua))})" : Lua(p.Kind);
+
     public static string CSharp(Kind kind) => kind switch
     {
         Kind.Void => "void",
@@ -22,6 +30,7 @@ internal static class KindText
         Kind.U32 => "U32",
         Kind.I64 => "I64",
         Kind.F64 => "F64",
+        Kind.Fn => "Ref",
         _ => "Str",
     };
 

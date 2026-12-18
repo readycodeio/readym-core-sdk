@@ -54,11 +54,23 @@ internal static class ProxyEmitter
         foreach (var method in model.Methods)
         {
             sb.AppendLine();
-            var parameters = string.Join(", ", method.Params.Select(p => $"{KindText.CSharp(p.Kind)} @{p.Name}"));
+            var parameters = string.Join(", ", method.Params.Select(p => $"{KindText.CSharp(p)} @{p.Name}"));
             sb.AppendLine($"    public {KindText.CSharp(method.Ret)} {method.Name}({parameters})");
             sb.AppendLine("    {");
             sb.AppendLine($"        var __args = stackalloc {Abi}.RmValue[{System.Math.Max(1, method.Params.Length)}];");
             sb.AppendLine($"        var __rets = stackalloc {Abi}.RmValue[1];");
+
+            // A function argument is registered with the C# runtime's callbacks and crosses as its id
+            foreach (var f in method.Params.Where(p => p.Kind == Kind.Fn))
+            {
+                var reads = string.Join(", ", f.FnParams.Select((k, i) => $"__a[{i}].Read{KindText.Value(k)}()"));
+                sb.AppendLine($"        if (@{f.Name} is null) throw new global::System.ArgumentNullException(nameof(@{f.Name}));");
+                sb.AppendLine($"        var __{f.Name}Ref = {Abi}.SdkCallbacks.Register(_caller, (__a, __n) =>");
+                sb.AppendLine("        {");
+                sb.AppendLine($"            if (__n != {f.FnParams.Length}) throw new global::System.ArgumentException(\"{method.Name}'s {f.Name} takes {f.FnParams.Length} argument(s), got \" + __n);");
+                sb.AppendLine($"            @{f.Name}({reads});");
+                sb.AppendLine("        });");
+            }
 
             var strings = method.Params.Where(p => p.Kind == Kind.Str).ToList();
             foreach (var s in strings)
@@ -79,9 +91,12 @@ internal static class ProxyEmitter
             for (var i = 0; i < method.Params.Length; i++)
             {
                 var p = method.Params[i];
-                var value = p.Kind == Kind.Str
-                    ? $"{Abi}.RmValue.Str(__{p.Name}Ptr, __{p.Name}Length)"
-                    : $"{Abi}.RmValue.{KindText.Value(p.Kind)}(@{p.Name})";
+                var value = p.Kind switch
+                {
+                    Kind.Str => $"{Abi}.RmValue.Str(__{p.Name}Ptr, __{p.Name}Length)",
+                    Kind.Fn => $"{Abi}.RmValue.Ref(__{p.Name}Ref)",
+                    _ => $"{Abi}.RmValue.{KindText.Value(p.Kind)}(@{p.Name})",
+                };
                 sb.AppendLine($"{indent}__args[{i}] = {value};");
             }
 

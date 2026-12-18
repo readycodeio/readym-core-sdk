@@ -22,6 +22,9 @@ namespace
 
     uint32_t kind_of(lua_State* L, const char* text, bool allowVoid)
     {
+        if (std::strncmp(text, "fn(", 3) == 0)
+            return RM_REF;   // a function of the mod's, which the host calls back through the runtime's call
+
         static const struct { const char* name; uint32_t kind; } kinds[] = {
             { "bool", RM_BOOL }, { "i32", RM_I32 }, { "u32", RM_U32 }, { "i64", RM_I64 }, { "f64", RM_F64 }, { "str", RM_STR }, { "void", RM_VOID },
         };
@@ -71,6 +74,12 @@ namespace
                 value->len = static_cast<uint32_t>(length);
                 break;
             }
+            case RM_REF:
+                // kept in the registry under its ref until the host releases it or the state closes
+                luaL_checktype(L, index, LUA_TFUNCTION);
+                lua_pushvalue(L, index);
+                value->i = luaL_ref(L, LUA_REGISTRYINDEX);
+                break;
             default:
                 luaL_error(L, "schema: kind %d cannot be an argument", static_cast<int>(kind));
         }

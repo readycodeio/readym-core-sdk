@@ -222,6 +222,65 @@ namespace
         return RM_OK;
     }
 
+    void push_value(lua_State* L, const rm_value& value)
+    {
+        switch (value.kind)
+        {
+            case RM_BOOL: lua_pushboolean(L, value.i != 0); break;
+            case RM_I32:
+            case RM_U32:
+            case RM_I64: lua_pushinteger(L, static_cast<lua_Integer>(value.i)); break;
+            case RM_F64: lua_pushnumber(L, value.f); break;
+            case RM_STR: lua_pushlstring(L, static_cast<const char*>(value.p), value.len); break;
+            default: lua_pushnil(L); break;
+        }
+    }
+
+    int32_t rt_call(void* handle, int64_t ref, rm_call* call)
+    {
+        auto* instance = static_cast<LuaModInstance*>(handle);
+        if (call->fn != 0)
+        {
+            rm_set_error(call->error, RM_UNKNOWN_FUNCTION, "This Lua mod exports no functions");
+            return RM_UNKNOWN_FUNCTION;
+        }
+
+        lua_State* L = instance->L;
+        lua_rawgeti(L, LUA_REGISTRYINDEX, static_cast<lua_Integer>(ref));
+        if (!lua_isfunction(L, -1))
+        {
+            lua_pop(L, 1);
+            rm_set_error(call->error, RM_BAD_ARGUMENT, "No function is registered under that ref: it was released");
+            return RM_BAD_ARGUMENT;
+        }
+
+        if (!lua_checkstack(L, call->argc))
+        {
+            lua_pop(L, 1);
+            rm_set_error(call->error, RM_ERROR, "Too many arguments for the Lua stack");
+            return RM_ERROR;
+        }
+
+        for (int i = 0; i < call->argc; i++)
+            push_value(L, call->args[i]);
+
+        if (lua_pcall(L, call->argc, 0, 0) != LUA_OK)
+        {
+            const char* message = lua_tostring(L, -1);
+            rm_set_error(call->error, RM_ERROR, message != nullptr ? message : "(error object is not a string)");
+            lua_pop(L, 1);
+            return RM_ERROR;
+        }
+
+        return RM_OK;
+    }
+
+    void rt_release(void* handle, int64_t ref)
+    {
+        auto* instance = static_cast<LuaModInstance*>(handle);
+        luaL_unref(instance->L, LUA_REGISTRYINDEX, static_cast<int>(ref));
+    }
+
     void rt_destroy(void* handle)
     {
         auto* instance = static_cast<LuaModInstance*>(handle);
@@ -231,7 +290,7 @@ namespace
         delete instance;
     }
 
-    const rm_runtime_api g_api = { RM_ABI_VERSION, sizeof(rm_runtime_api), rt_create, rt_phase, rt_destroy };
+    const rm_runtime_api g_api = { RM_ABI_VERSION, sizeof(rm_runtime_api), rt_create, rt_phase, rt_destroy, rt_call, rt_release };
 }
 
 RM_EXPORT int32_t rm_get_runtime_api(const rm_runtime_api** out)

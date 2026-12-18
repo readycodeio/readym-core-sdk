@@ -14,4 +14,10 @@ public interface IPlayers
 
     /// <summary>The player's ReadyM account id, the same on every server and across restarts, or empty if unknown.</summary>
     string GetReadyMId(uint player);
+
+    /// <summary>Calls the handler with each player who connects from now on, during a later server tick.</summary>
+    void OnJoined(Action<uint> handler);
+
+    /// <summary>Calls the handler with each player who disconnects from now on, during a later server tick.</summary>
+    void OnLeft(Action<uint> handler);
 }

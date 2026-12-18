@@ -21,3 +21,11 @@ public interface ITextSink
     void Pair(string first, string second);
     string Describe(string name, int count);
 }
+
+/// <summary>Functions as parameters: one with arguments kept and called often, one without.</summary>
+[SdkExport]
+public interface ITicker
+{
+    void Every(Action<int, bool> handler);
+    void Once(Action callback);
+}

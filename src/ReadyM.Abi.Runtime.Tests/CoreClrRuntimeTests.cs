@@ -77,6 +77,38 @@ public sealed unsafe class CoreClrRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void Join_handlers_and_timers_call_back_into_the_mod_until_it_is_destroyed()
+    {
+        var folder = Compile("Events", """
+            using ReadyM.Abi.Server;
+            public sealed class Events(ILog log, IPlayers players, ITimers timers) : IAbiMod
+            {
+                public void Start()
+                {
+                    players.OnJoined(p => log.Info($"joined {p}"));
+                    timers.After(1.5, () => log.Info("timer"));
+                }
+                public void Update() { }
+            }
+            """);
+        var before = SdkCallbacks.Count;
+
+        var (instance, code, message) = _host.Create(_runtime, "Test.Events", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        _host.Phase(_runtime, instance, RmPhase.Start);
+        Assert.Equal(before + 2, SdkCallbacks.Count);
+        _host.Players.Join(4);
+        _host.Timers.FireAll();
+        Assert.Equal(before + 1, SdkCallbacks.Count);   // the fired timer was released
+        _host.Destroy(_runtime, instance);
+        _host.Players.Join(5);
+
+        Assert.Equal(["joined 4", "timer"], _host.Log.Lines);
+        Assert.Equal(before, SdkCallbacks.Count);
+        Assert.Empty(_host.CallbackErrors);
+    }
+
+    [Fact]
     public void A_folder_with_no_IAbiMod_is_NoEntry_and_not_an_error()
     {
         var folder = Compile("Library", "public static class Helpers { public static int Two() => 2; }");

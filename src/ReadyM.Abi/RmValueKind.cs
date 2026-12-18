@@ -10,4 +10,7 @@ public enum RmValueKind : uint
     I64 = 4,
     F64 = 5,
     Str = 6,
+
+    /// <summary>A function of the calling runtime's, which the receiver calls back through that runtime's Call.</summary>
+    Ref = 7,
 }

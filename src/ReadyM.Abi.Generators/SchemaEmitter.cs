@@ -31,7 +31,7 @@ internal static class SchemaEmitter
             lua.AppendLine($"  {model.Module} = {{");
             foreach (var method in model.Methods)
             {
-                var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p.Kind)}\""));
+                var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p)}\""));
                 lua.AppendLine($"    {method.LuaName} = {{ fn = 0x{method.Fn:x16}, params = {{ {parameters} }}, ret = \"{KindText.Lua(method.Ret)}\" }},");
             }
 

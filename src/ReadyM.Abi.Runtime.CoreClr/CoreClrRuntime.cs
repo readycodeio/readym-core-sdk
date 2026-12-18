@@ -25,6 +25,8 @@ public static unsafe class CoreClrRuntime
             api->Create = &Create;
             api->Phase = &Phase;
             api->Destroy = &Destroy;
+            api->Call = &Call;
+            api->Release = &Release;
             s_api = api;
         }
 
@@ -95,8 +97,30 @@ public static unsafe class CoreClrRuntime
     }
 
     [UnmanagedCallersOnly]
+    private static int Call(nint instance, long reference, RmCall* call)
+    {
+        try
+        {
+            if (call->Fn != 0)
+                return SdkCallSupport.Fail(call, RmStatus.UnknownFunction, $"This mod exports no function {call->Fn:x16}");
+
+            return SdkCallbacks.TryInvoke(reference, call->Args, call->Argc)
+                ? RmStatus.Ok
+                : SdkCallSupport.Fail(call, RmStatus.BadArgument, $"No function {reference} is registered: it was released, or its mod destroyed");
+        }
+        catch (Exception e)
+        {
+            return SdkCallSupport.Fail(call, RmStatus.Error, Describe(e));
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void Release(nint instance, long reference) => SdkCallbacks.Release(reference);
+
+    [UnmanagedCallersOnly]
     private static void Destroy(nint instance)
     {
+        SdkCallbacks.DropCaller(instance);
         var handle = GCHandle.FromIntPtr(instance);
         var mod = (CsModInstance)handle.Target!;
         try
