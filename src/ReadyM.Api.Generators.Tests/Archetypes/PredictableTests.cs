@@ -42,12 +42,15 @@ public class PredictableTests(ITestOutputHelper output)
 
     /// <summary>
     /// A guess goes through the entity, which knows its world's guesses, with the field it is written into and the
-    /// member's own name, so a guess that cannot be made says which value it was about. Nothing is kept per member.
+    /// member's own name, so a guess that cannot be made says which value it was about. Nothing is kept per member. The
+    /// helper is the shape's accessors', whatever side the project is for.
     /// </summary>
-    [Fact]
-    public void A_guess_names_its_field_and_member_and_keeps_nothing_static()
+    [Theory]
+    [InlineData("Client")]
+    [InlineData("Server")]
+    public void A_guess_names_its_field_and_member_and_keeps_nothing_static(string runtime)
     {
-        var generated = Generated(Run(Shapes));
+        var generated = Generated(Run(Shapes, runtime: runtime));
 
         Assert.Contains(
             "=> handle.Predict(global::Mod.CurseComponent.Fields.Active, value, \"Curse.Active\");", generated);
@@ -71,16 +74,18 @@ public class PredictableTests(ITestOutputHelper output)
     /// <summary>
     /// Guessing is a call of its own, never a second meaning for the setter. Whether a write is a guess is
     /// a question about where control came from, and a helper called from inside the callback that guesses
-    /// looks exactly like one called from anywhere else.
+    /// looks exactly like one called from anywhere else. It is the client's: the accessors the shape is read and
+    /// written through have none.
     /// </summary>
     [Fact]
     public void Guessing_at_it_is_its_own_call()
     {
-        var generated = Generated(Run(Shapes));
+        var run = Run(Shapes, runtime: "Client");
+        var curse = Assert.Single(ClientMembers(run), text => text.Contains("class CurseClientMembers"));
 
-        Assert.Contains("public static void PredictActive(", generated);
-        Assert.Contains("=> handle.Predict(", generated);
-        Assert.DoesNotContain("PredictTurns", generated);
+        Assert.Contains("public void PredictActive(bool value)", curse);
+        Assert.Contains("public static void PredictActive(in global::ReadyM.SDK.Entities.EntityHandle handle, bool value)", Generated(run));
+        Assert.DoesNotContain("PredictTurns", Generated(run));
     }
 
     /// <summary>The setter keeps meaning the write it always meant, on both sides.</summary>
@@ -102,10 +107,20 @@ public class PredictableTests(ITestOutputHelper output)
     [Fact]
     public void Every_projection_of_it_can_be_guessed_at_under_its_own_name()
     {
-        var generated = Generated(Run(Shapes));
+        var members = ClientMembers(Run(Shapes, runtime: "Client"));
 
-        Assert.Contains("public void PredictActive(bool value)", generated);
-        Assert.Contains("public void PredictCurseActive(bool value)", generated);
+        Assert.Contains(members, text => text.Contains("class CurseClientMembers") && text.Contains("public void PredictActive(bool value)"));
+        Assert.Contains(members, text => text.Contains("class VictimClientMembers") && text.Contains("public void PredictCurseActive(bool value)"));
+    }
+
+    /// <summary>A server has no guess to make, so it gets no member that makes one: only the hidden helper on the accessors.</summary>
+    [Fact]
+    public void A_server_gets_no_guess_on_its_surface()
+    {
+        var run = Run(Shapes, runtime: "Server");
+
+        Assert.Empty(ClientMembers(run));
+        Assert.DoesNotContain("public void Predict", Generated(run));
     }
 
     /// <summary>
@@ -115,10 +130,10 @@ public class PredictableTests(ITestOutputHelper output)
     [Fact]
     public void A_client_is_kept_from_the_setter_and_still_gets_the_guess()
     {
-        var client = Generated(Run(Shapes, runtime: "Client"));
+        var run = Run(Shapes, runtime: "Client");
 
-        Assert.Contains("public bool CurseActive => global::Mod.CurseAccessors.GetActive(_handle);", client);
-        Assert.Contains("public void PredictCurseActive(bool value)", client);
+        Assert.Contains("public bool CurseActive => global::Mod.CurseAccessors.GetActive(_handle);", Generated(run));
+        Assert.Contains(ClientMembers(run), text => text.Contains("public void PredictCurseActive(bool value)"));
     }
 
     // -- where a guess cannot work -------------------------------------------------------------------
@@ -194,6 +209,11 @@ public class PredictableTests(ITestOutputHelper output)
     private static string Generated(SourceGeneratorTestHelper.GeneratorRunResult result)
         => string.Concat(result.GeneratedSyntaxTrees.Select(tree => tree.ToString())).Replace("\r\n", "\n");
 
+    private static string[] ClientMembers(SourceGeneratorTestHelper.GeneratorRunResult run)
+        => [.. run.GeneratedSyntaxTrees
+            .Where(tree => tree.FilePath.EndsWith(".ClientMembers.g.cs", StringComparison.Ordinal))
+            .Select(tree => tree.ToString().Replace("\r\n", "\n"))];
+
     private static Diagnostic[] Reported(SourceGeneratorTestHelper.GeneratorRunResult run)
         => [.. run.DriverRunResult.Diagnostics.Where(d => d.Id.StartsWith("READYM"))];
 
@@ -209,7 +229,7 @@ public class PredictableTests(ITestOutputHelper output)
                  {shapes}
                  """
             )],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator()],
             output,
             Sdk,
             SourceGeneratorTestHelper.SdkInternalsAssembly,

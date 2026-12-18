@@ -42,9 +42,6 @@ internal interface IEntityApi
     bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity)
         where TComponent : struct, IIndexedComponent<TKey>;
 
-    /// <summary>Whether a write of this kind would be applied to the component.</summary>
-    bool Allows(RawEntity rawEntity, Type component, WriteKind kind);
-
     /// <summary>Whether a mirror of this value would be applied, for a write that carries its own.</summary>
     bool Mirrors<TComponent, TValue>(RawEntity rawEntity, in TComponent component, Field<TComponent, TValue> field)
         where TComponent : struct, IComponent;
@@ -58,14 +55,6 @@ internal interface IEntityApi
         TValue value,
         WriteKind kind)
         where TComponent : struct, IComponent;
-
-    /// <summary>Does this component's data sync direction is from ECS to game?</summary>
-    bool ShouldApplyToGame(RawEntity rawEntity, Type component);
-
-    /// <summary>Writes a guess at a predictable value, inside a <c>.Predicting()</c> callback.</summary>
-    /// <param name="member">The predictable member, as an exception names it.</param>
-    void Predict<TComponent, TValue>(RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
-        where TComponent : struct, INetworkedComponent;
 
     bool IsAlive(RawEntity rawEntity);
 

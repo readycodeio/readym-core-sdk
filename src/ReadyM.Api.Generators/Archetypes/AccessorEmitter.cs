@@ -245,6 +245,8 @@ internal static class AccessorEmitter
             // Its own call rather than a second meaning for the setter. Whether a write is a guess is a
             // question about where control came from, which neither the compiler nor an analyzer can answer:
             // a helper called from inside the callback looks the same as one called from anywhere else.
+            // Hidden like the rest of the class, so it is no part of what an author sees: the shape's client
+            // members call it, from whatever assembly the shape was compiled into.
             writer.Line();
             writer.Line($"public static void Predict{accessor.Name}("
                         + $"in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");

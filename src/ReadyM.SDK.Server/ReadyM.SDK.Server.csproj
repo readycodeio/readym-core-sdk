@@ -9,6 +9,10 @@
         <!-- Never packed itself. Named apart from the ReadyM.SDK.Server package that ships this assembly, whose
              project references this one: NuGet restore refuses two projects of the same name. -->
         <PackageId>ReadyM.SDK.Server.Assembly</PackageId>
+        <!-- States what side this project is for, which the generators otherwise guess (a project that references
+             only ReadyM.SDK is guessed Common, which has no side). ReadyM.SDK names this project its server companion,
+             so it generates the server's members of that assembly's shapes. -->
+        <SdkRuntime>ServerHost</SdkRuntime>
     </PropertyGroup>
 
     <ItemGroup>
@@ -17,6 +21,10 @@
         <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer"/>
         <ProjectReference Include="..\ReadyM.Api.Multiplayer\ReadyM.Api.Multiplayer.csproj"/>
         <ProjectReference Include="..\ReadyM.Native\ReadyM.Native.csproj"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <CompilerVisibleProperty Include="SdkRuntime" />
     </ItemGroup>
 
 </Project>

@@ -141,7 +141,6 @@ internal static class HandleEmitter
         if (!writable)
         {
             writer.Line($"{declaration} => {accessors}.Get{accessor.Name}(_handle);");
-            Prediction(writer, accessor, accessors, name);
 
             return;
         }
@@ -151,23 +150,6 @@ internal static class HandleEmitter
             writer.Line($"get => {accessors}.Get{accessor.Name}(_handle);");
             writer.Line($"set => {accessors}.Set{accessor.Name}(_handle, value);");
         }
-
-        Prediction(writer, accessor, accessors, name);
-    }
-
-    /// <summary>
-    /// The guess at a predictable value. A method rather than a setter, because a guess is not a write and
-    /// nothing reading the code could otherwise tell which of the two a line meant.
-    /// </summary>
-    private static void Prediction(SourceWriter writer, AccessorModel accessor, string accessors, string? name)
-    {
-        if (!accessor.IsPredictable)
-            return;
-
-        writer.Line();
-        writer.Line("/// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>");
-        writer.Line($"public void Predict{name ?? accessor.Name}({accessor.Type} value)");
-        writer.Line($"    => {accessors}.Predict{accessor.Name}(_handle, value);");
     }
 
     public static void Accessors(

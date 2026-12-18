@@ -4,6 +4,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Mapping.Data;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
+using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
@@ -371,7 +372,7 @@ public class ShapeMappingTests : ClientSdkTest
     }
 
     /// <summary>Answers the direction questions itself, standing in for the policies a client would hold.</summary>
-    private sealed class Deciding(IEntityApi inner, bool ecsDrives) : IEntityApi
+    private sealed class Deciding(IClientEntityApi inner, bool ecsDrives) : IClientEntityApi
     {
         // The ownership policy in miniature: the side that does not drive the value from the game
         // is the side whose ECS is authoritative, and only the other may report or claim it.

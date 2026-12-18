@@ -29,6 +29,8 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
 
     internal RawEntity RawEntity => _rawEntity;
 
+    internal IEntityApi? Api => _api;
+
     /// <summary>Names the entity in a message without putting its raw id on the public surface.</summary>
     public override string ToString()
         => $"entity {_rawEntity.Id}";
@@ -87,10 +89,20 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
     }
 
     /// <summary>Writes a guess at a predictable value, inside a <c>.Predicting()</c> callback.</summary>
+    /// <param name="field">The field the member is stored in.</param>
+    /// <param name="value">The guess.</param>
     /// <param name="member">The predictable member, as an exception names it.</param>
+    /// <exception cref="InvalidOperationException">The entity is not the client's: only a client predicts.</exception>
     public void Predict<TComponent, TValue>(Field<TComponent, TValue> field, TValue value, string member)
         where TComponent : struct, INetworkedComponent
-        => _api!.Predict(_rawEntity, field, value, member);
+    {
+        if (_api is IClientEntityApi client)
+            client.Predict(_rawEntity, field, value, member);
+        else if (_api is null)
+            throw new NullReferenceException($"{this} holds no entity api");
+        else
+            throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
+    }
 
     /// <summary>Writes a value of a field, as the game reporting it or as an override of it.</summary>
     /// <returns><c>false</c> when the write does not belong on this side.</returns>
@@ -113,12 +125,6 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
     public bool Mirrors<TComponent, TValue>(Field<TComponent, TValue> field)
         where TComponent : struct, IComponent
         => _api!.Mirrors(_rawEntity, in GetComponent<TComponent>(), field);
-
-    internal bool Allows(Type component, WriteKind kind)
-        => _api!.Allows(_rawEntity, component, kind);
-
-    internal bool ShouldApplyToGame(Type component)
-        => _api!.ShouldApplyToGame(_rawEntity, component);
 
     /// <summary>Writes the whole component, which is what moves it in the index kept on it.</summary>
     public void ReplaceIndexed<TComponent, TKey>(in TComponent component)

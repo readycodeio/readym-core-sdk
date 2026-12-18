@@ -19,7 +19,7 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal sealed class ServerEntityApi : IEntityApi, IChunkSource
+internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
 {
     private readonly QueryDelegate _query;
     private readonly GetComponentSlotDelegate _getComponentSlot;
@@ -266,10 +266,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         return true;
     }
 
-    public bool Allows(RawEntity rawEntity, Type component, WriteKind kind) => true;
-
-    public bool ShouldApplyToGame(RawEntity rawEntity, Type component) => false;
-
     public bool Mirrors<TComponent, TValue>(
         RawEntity rawEntity,
         in TComponent component,
@@ -288,11 +284,6 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         field.SetFromApi(ref component, value, rawEntity.Id);
         return true;
     }
-
-    public void Predict<TComponent, TValue>(
-        RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
-        where TComponent : struct, INetworkedComponent
-        => throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
 
     public int ComponentIdOf(Type type) => _registry.GetComponentId(type);
 

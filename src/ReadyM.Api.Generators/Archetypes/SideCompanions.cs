@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace ReadyM.Api.Generators.Archetypes;
+
+/// <summary>
+/// Who generates the side members of a shared assembly's shapes: worked out in the shared project, written into its
+/// assembly, and read back from there by every project that references it.
+/// </summary>
+/// <remarks>
+/// The shared project is the one place that knows both its companions, so it says who they are, and a companion
+/// states nothing. Read from the referenced assembly, the answer is the same in every project that asks.
+/// </remarks>
+internal static class SideCompanions
+{
+    /// <summary>The build property that names the client companion, as a message tells an author to set it.</summary>
+    public const string ClientSetting = "SdkClientCompanion";
+
+    /// <summary>The build property that names the server companion.</summary>
+    public const string ServerSetting = "SdkServerCompanion";
+
+    private const string ClientProperty = "build_property." + ClientSetting;
+
+    private const string ServerProperty = "build_property." + ServerSetting;
+
+    private const string Attribute = "ReadyM.SDK.Attributes.SideCompanionsAttribute";
+
+    private const string QualifiedAttribute = "global::ReadyM.SDK.Attributes.SideCompanions";
+
+    /// <summary>The value that says a side has no companion, in any case.</summary>
+    private const string None = "None";
+
+    /// <summary>The suffix of a shared assembly whose companions are named after it.</summary>
+    private const string Common = ".Common";
+
+    /// <summary>
+    /// The assembly names of a shared assembly's two companions. A side with no companion has a null name, and is either
+    /// switched off (<c>None</c> stated) or not named at all.
+    /// </summary>
+    public sealed class Names(string? client, string? server, bool clientOff = false, bool serverOff = false) : IEquatable<Names>
+    {
+        public string? Client { get; } = client;
+
+        public string? Server { get; } = server;
+
+        /// <summary>Whether the client side is switched off: the shared project stated <c>None</c> for it.</summary>
+        public bool ClientOff { get; } = clientOff;
+
+        /// <summary>Whether the server side is switched off: the shared project stated <c>None</c> for it.</summary>
+        public bool ServerOff { get; } = serverOff;
+
+        public bool Equals(Names? other)
+            => other is not null
+               && Client == other.Client
+               && Server == other.Server
+               && ClientOff == other.ClientOff
+               && ServerOff == other.ServerOff;
+
+        public override bool Equals(object? obj) => Equals(obj as Names);
+
+        public override int GetHashCode() => (Client?.GetHashCode() ?? 0) ^ (Server?.GetHashCode() ?? 0);
+
+        public override string ToString() => $"Client = {Show(Client, ClientOff)}, Server = {Show(Server, ServerOff)}";
+
+        private static string Show(string? name, bool off) => name ?? (off ? None : "not named");
+    }
+
+    /// <summary>
+    /// <c>SdkClientCompanion</c> and <c>SdkServerCompanion</c> where stated (<c>None</c> switches that side off);
+    /// otherwise, for an assembly named <c>X.Common</c>, <c>X.Client</c> and <c>X.Serverside</c>; otherwise not named.
+    /// </summary>
+    public static Names Resolve(string assemblyName, AnalyzerConfigOptionsProvider options)
+    {
+        var stem = assemblyName.Length > Common.Length && assemblyName.EndsWith(Common, StringComparison.Ordinal)
+            ? assemblyName.Substring(0, assemblyName.Length - Common.Length)
+            : null;
+
+        var (client, clientOff) = Side(options, ClientProperty, stem is null ? null : stem + ".Client");
+        var (server, serverOff) = Side(options, ServerProperty, stem is null ? null : stem + ".Serverside");
+
+        return new Names(client, server, clientOff, serverOff);
+    }
+
+    /// <summary>
+    /// Whether the project states either property. A build passes every compiler-visible property, set or not, so a blank
+    /// value is not a stated one.
+    /// </summary>
+    public static bool Stated(AnalyzerConfigOptionsProvider options)
+        => Value(options, ClientProperty) is not null || Value(options, ServerProperty) is not null;
+
+    /// <summary>
+    /// Whether a companion name names an assembly. Assemblies are told apart by simple name without regard to case.
+    /// </summary>
+    public static bool Matches(string? companion, string? assemblyName)
+        => companion is not null && string.Equals(companion, assemblyName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The declaration for the shared project to compile in, such as
+    /// <c>[assembly: global::ReadyM.SDK.Attributes.SideCompanions(Client = "X.Client", Server = null)]</c>: a named side
+    /// with its name, a side switched off as null, and a side that is not named left out. Null when neither side is named
+    /// or switched off.
+    /// </summary>
+    public static string? Declare(string assemblyName, AnalyzerConfigOptionsProvider options)
+    {
+        var names = Resolve(assemblyName, options);
+        var arguments = new List<string>();
+
+        Argument(arguments, "Client", names.Client, names.ClientOff);
+        Argument(arguments, "Server", names.Server, names.ServerOff);
+
+        if (arguments.Count == 0)
+            return null;
+
+        var writer = new SourceWriter();
+
+        writer.Line("// <auto-generated/>");
+        writer.Line();
+        writer.Line($"[assembly: {QualifiedAttribute}({string.Join(", ", arguments)})]");
+
+        return writer.ToString();
+    }
+
+    /// <summary>
+    /// What a referenced assembly's <c>SideCompanionsAttribute</c> says; null when it carries none. A side set to null is
+    /// switched off; a side left out is not named.
+    /// </summary>
+    public static Names? Of(IAssemblySymbol assembly)
+    {
+        foreach (var attribute in assembly.GetAttributes())
+        {
+            if (attribute.AttributeClass?.ToDisplayString() != Attribute)
+                continue;
+
+            string? client = null;
+            string? server = null;
+            var clientOff = false;
+            var serverOff = false;
+
+            foreach (var argument in attribute.NamedArguments)
+            {
+                var name = argument.Value.Value as string;
+
+                if (argument.Key == "Client")
+                    (client, clientOff) = (name, name is null);
+                else if (argument.Key == "Server")
+                    (server, serverOff) = (name, name is null);
+            }
+
+            return new Names(client, server, clientOff, serverOff);
+        }
+
+        return null;
+    }
+
+    private static void Argument(List<string> arguments, string side, string? name, bool off)
+    {
+        if (name is not null)
+            arguments.Add($"{side} = {SymbolDisplay.FormatLiteral(name, quote: true)}");
+        else if (off)
+            arguments.Add($"{side} = null");
+    }
+
+    /// <summary>One side: the stated name, switched off for <c>None</c>, or the default when nothing is stated.</summary>
+    private static (string? Name, bool Off) Side(AnalyzerConfigOptionsProvider options, string property, string? fallback)
+        => Value(options, property) switch
+        {
+            null => (fallback, false),
+            var stated when stated.Equals(None, StringComparison.OrdinalIgnoreCase) => (null, true),
+            var stated => (stated, false),
+        };
+
+    /// <summary>The trimmed value of a property, or null when it is unset or blank.</summary>
+    private static string? Value(AnalyzerConfigOptionsProvider options, string property)
+        => options.GlobalOptions.TryGetValue(property, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : null;
+}

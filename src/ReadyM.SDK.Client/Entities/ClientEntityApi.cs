@@ -16,7 +16,7 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Client.Entities;
 
-internal sealed class ClientEntityApi : IEntityApi
+internal sealed class ClientEntityApi : IClientEntityApi
 {
     private readonly EntityStore _store;
     private readonly ILogger<ClientEntityApi> _logger;

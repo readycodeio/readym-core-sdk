@@ -109,6 +109,20 @@ internal static class SdkRuntime
     public static bool IsHost(SdkSupportKind kind)
         => kind is SdkSupportKind.CommonHost or SdkSupportKind.ClientHost or SdkSupportKind.ServerHost or SdkSupportKind.Both;
 
+    /// <summary>
+    /// Whether the project is for the client: it generates the client's members of its own shapes and of the shapes of
+    /// every shared assembly that names it its client companion.
+    /// </summary>
+    public static bool HasClient(SdkSupportKind kind)
+        => kind is SdkSupportKind.Client or SdkSupportKind.ClientHost or SdkSupportKind.Both;
+
+    /// <summary>
+    /// Whether the project is for the server: it generates the server's members of its own shapes and of the shapes of
+    /// every shared assembly that names it its server companion.
+    /// </summary>
+    public static bool HasServer(SdkSupportKind kind)
+        => kind is SdkSupportKind.Server or SdkSupportKind.ServerHost or SdkSupportKind.Both;
+
     /// <summary>Only a client restricts how replicated values are written.</summary>
     public static bool RestrictsWrites(SdkSupportKind kind) => kind == SdkSupportKind.Client;
 

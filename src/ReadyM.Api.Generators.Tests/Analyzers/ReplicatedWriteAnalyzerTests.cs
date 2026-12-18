@@ -81,7 +81,7 @@ public class ReplicatedWriteAnalyzerTests(ITestOutputHelper output)
 
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations), ("Use.cs", use)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator()],
             output,
             Sdk,
             buildProperties: properties);
