@@ -3,8 +3,7 @@
 namespace ReadyM.SDK.Server.Entities;
 
 /// <summary>The indexes this runtime keeps for components the relay stores but cannot index itself.</summary>
-// FixMe(2026-10-18-twins-friflo-indexing): a managed copy of the index, which misses relay-side changes (client deltas
-// applied, deletions). The index lives in one place.
+// The last entity seen with each key, a hint checked against the stored component on every hit.
 internal sealed class ComponentIndexes
 {
     private readonly Dictionary<Type, object> _tables = [];
