@@ -71,7 +71,9 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<PredictionDeltaHooks>();
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
-        container.RegisterSingleton<INetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterSingleton<ClientNetworkedEvents>();
+        container.RegisterMapping<INetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterMapping<IClientNetworkedEvents, ClientNetworkedEvents>();
         container.RegisterSingleton<IClientMetrics, LiveClientMetrics>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();

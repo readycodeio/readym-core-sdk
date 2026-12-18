@@ -74,7 +74,7 @@ public class NetworkedEventThreadTests : IDisposable
 
     private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes);
 
-    private INetworkedEvents Server() => new ServerNetworkedEvents(_server, _server.Resolve<IEntityApi>());
+    private IServerNetworkedEvents Server() => new ServerNetworkedEvents(_server, _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)

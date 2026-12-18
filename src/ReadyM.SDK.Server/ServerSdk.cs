@@ -58,7 +58,9 @@ internal static class ServerSdk
         services.RegisterSingleton<Events.ServerNetworkedEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
         services.RegisterSingleton<Events.ServerNetworkedEventSender>();
-        services.RegisterSingleton<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
+        services.RegisterSingleton<Events.ServerNetworkedEvents>();
+        services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
+        services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerNetworkedEvents>();
         services.RegisterSingleton<SDK.Events.NetworkedEventRegistry>();
 
         var networkedEvents = services.Resolve<SDK.Events.NetworkedEventRegistry>();
