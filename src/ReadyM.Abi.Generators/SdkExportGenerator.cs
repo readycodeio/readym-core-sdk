@@ -1,0 +1,170 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace ReadyM.Abi.Generators;
+
+/// <summary>
+/// Every [SdkExport] interface in the compilation becomes function ids, C# proxies, host dispatch and the Lua schema, all
+/// in the compilation's own namespace. Nothing per method is written by hand in any language.
+/// </summary>
+[Generator]
+public sealed class SdkExportGenerator : IIncrementalGenerator
+{
+    private const string AttributeName = "ReadyM.Abi.SdkExportAttribute";
+
+    internal static readonly DiagnosticDescriptor UnsupportedType = new(
+        "RMABI001", "Unsupported type in an exported interface",
+        "'{0}' uses {1}, which the host ABI cannot carry yet: use bool, int, uint, long, double or string, string only as a parameter",
+        "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor Overload = new(
+        "RMABI002", "Overloaded method in an exported interface",
+        "'{0}' is overloaded: Lua cannot tell overloads apart, so give each a distinct name",
+        "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor UnsupportedMember = new(
+        "RMABI003", "Unsupported member in an exported interface",
+        "'{0}' is a {1}: an exported interface holds methods only in this version",
+        "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        var exports = context.SyntaxProvider.ForAttributeWithMetadataName(
+            AttributeName,
+            static (node, _) => node is InterfaceDeclarationSyntax,
+            static (ctx, ct) => Build((INamedTypeSymbol)ctx.TargetSymbol, ct));
+
+        var all = exports.Collect().Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Generated"));
+
+        context.RegisterSourceOutput(all, static (spc, input) => Emit(spc, input.Left, input.Right));
+    }
+
+    private sealed record BuildResult(ExportModel? Model, ImmutableArray<Diagnostic> Diagnostics);
+
+    private static BuildResult Build(INamedTypeSymbol type, CancellationToken ct)
+    {
+        var diagnostics = new List<Diagnostic>();
+        var fullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
+        var location = type.Locations.FirstOrDefault();
+
+        if (type.IsGenericType)
+            diagnostics.Add(Diagnostic.Create(UnsupportedType, location, fullName, "type parameters"));
+
+        var methods = new List<ExportMethod>();
+        var names = new HashSet<string>();
+        foreach (var member in type.GetMembers().OrderBy(m => m.Locations.FirstOrDefault()?.SourceSpan.Start ?? 0))
+        {
+            ct.ThrowIfCancellationRequested();
+            var memberName = $"{fullName}.{member.Name}";
+            switch (member)
+            {
+                case IMethodSymbol { MethodKind: MethodKind.Ordinary } method:
+                    if (!names.Add(method.Name))
+                    {
+                        diagnostics.Add(Diagnostic.Create(Overload, method.Locations.FirstOrDefault(), memberName));
+                        continue;
+                    }
+
+                    if (BuildMethod(method, fullName, memberName, diagnostics) is { } built)
+                        methods.Add(built);
+                    break;
+                case IMethodSymbol:
+                    // property and event accessors: reported with their property or event
+                    break;
+                case IPropertySymbol:
+                    diagnostics.Add(Diagnostic.Create(UnsupportedMember, member.Locations.FirstOrDefault(), memberName, "property"));
+                    break;
+                case IEventSymbol:
+                    diagnostics.Add(Diagnostic.Create(UnsupportedMember, member.Locations.FirstOrDefault(), memberName, "event"));
+                    break;
+            }
+        }
+
+        if (diagnostics.Count > 0)
+            return new BuildResult(null, [.. diagnostics]);
+
+        var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString();
+        var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]));
+        return new BuildResult(model, []);
+    }
+
+    private static ExportMethod? BuildMethod(IMethodSymbol method, string interfaceFullName, string memberName, List<Diagnostic> diagnostics)
+    {
+        var location = method.Locations.FirstOrDefault();
+        var ok = true;
+
+        if (method.IsGenericMethod)
+        {
+            diagnostics.Add(Diagnostic.Create(UnsupportedType, location, memberName, "type parameters"));
+            ok = false;
+        }
+
+        var parameters = new List<ExportParam>();
+        foreach (var p in method.Parameters)
+        {
+            if (p.RefKind != RefKind.None)
+            {
+                diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, $"a {p.RefKind.ToString().ToLowerInvariant()} parameter"));
+                ok = false;
+                continue;
+            }
+
+            if (KindOf(p.Type) is not { } kind || kind == Kind.Void)
+            {
+                diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, p.Type.ToDisplayString()));
+                ok = false;
+                continue;
+            }
+
+            parameters.Add(new ExportParam(p.Name, kind));
+        }
+
+        var ret = method.ReturnsVoid ? Kind.Void : KindOf(method.ReturnType);
+        if (ret is null || ret == Kind.Str)
+        {
+            diagnostics.Add(Diagnostic.Create(UnsupportedType, location, memberName, $"{method.ReturnType.ToDisplayString()} as a return type"));
+            ok = false;
+        }
+
+        if (!ok)
+            return null;
+
+        var signature = $"{interfaceFullName}.{method.Name}({string.Join(",", method.Parameters.Select(p => MetadataName(p.Type)))})";
+        return new ExportMethod(
+            method.Name, Names.Lua(method.Name), FnId.Of(signature), $"{method.ContainingType.Name}_{method.Name}",
+            new EquatableArray<ExportParam>([.. parameters]), ret!.Value);
+    }
+
+    private static Kind? KindOf(ITypeSymbol type) => type.SpecialType switch
+    {
+        SpecialType.System_Boolean => Kind.Bool,
+        SpecialType.System_Int32 => Kind.I32,
+        SpecialType.System_UInt32 => Kind.U32,
+        SpecialType.System_Int64 => Kind.I64,
+        SpecialType.System_Double => Kind.F64,
+        SpecialType.System_String => Kind.Str,
+        _ => null,
+    };
+
+    private static string MetadataName(ITypeSymbol type) => $"{type.ContainingNamespace.ToDisplayString()}.{type.MetadataName}";
+
+    private static void Emit(SourceProductionContext spc, ImmutableArray<BuildResult> results, string assemblyName)
+    {
+        foreach (var diagnostic in results.SelectMany(r => r.Diagnostics))
+            spc.ReportDiagnostic(diagnostic);
+
+        var models = results.Where(r => r.Model is not null).Select(r => r.Model!).OrderBy(m => m.FullName, System.StringComparer.Ordinal).ToList();
+        if (models.Count == 0)
+            return;
+
+        var ns = string.Join(".", assemblyName.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
+        spc.AddSource("SdkFn.g.cs", SchemaEmitter.Ids(ns, models));
+        spc.AddSource("SdkProxies.g.cs", ProxyEmitter.Emit(ns, models));
+        spc.AddSource("SdkExports.g.cs", DispatchEmitter.Emit(ns, models));
+        spc.AddSource("SdkSchema.g.cs", SchemaEmitter.Emit(ns, models));
+    }
+}
