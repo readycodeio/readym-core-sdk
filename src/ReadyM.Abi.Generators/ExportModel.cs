@@ -21,8 +21,9 @@ internal enum Kind
 }
 
 /// <summary>
-/// One exported interface: where it lives, its Lua module name, and its methods. Declared is where a Lua file declared
-/// it (as "TestMod2.Counter in main.lua"), so the generator writes the interface too; null for a C# [SdkExport] one.
+/// One exported interface: where it lives, its Lua module name, and its methods. Declared is where it comes from when the
+/// generator writes the interface too: a Lua file ("TestMod2.Counter in main.lua") or another mod ("OtherMod.IGreeter of
+/// OtherMod"); null for this assembly's own [SdkExport] one.
 /// </summary>
 internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null);
 

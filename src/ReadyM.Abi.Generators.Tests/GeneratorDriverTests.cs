@@ -150,11 +150,11 @@ public sealed class GeneratorDriverTests
 
         Assert.Empty(diagnostics);
         Assert.Empty(errors);
-        Assert.Equal(["SdkFn.g.cs", "SdkLuaContracts.g.cs", "SdkProxies.g.cs"], sources.Select(s => s.HintName).Order());
+        Assert.Equal(["SdkDeclaredContracts.g.cs", "SdkFn.g.cs", "SdkProxies.g.cs"], sources.Select(s => s.HintName).Order());
 
-        var contracts = sources.Single(s => s.HintName == "SdkLuaContracts.g.cs").SourceText.ToString();
+        var contracts = sources.Single(s => s.HintName == "SdkDeclaredContracts.g.cs").SourceText.ToString();
         Assert.Contains("namespace TestMod2", contracts);
-        Assert.Contains("    /// <summary>TestMod2.Counter in main.lua, declared in Lua; calls reach the Lua mod that provides it.</summary>\n    public interface ICounter", contracts.ReplaceLineEndings("\n"));
+        Assert.Contains("    /// <summary>TestMod2.Counter in main.lua: calls reach the mod that provides it, through the host.</summary>\n    public interface ICounter", contracts.ReplaceLineEndings("\n"));
         Assert.Contains("        /// Adds to the count &amp; returns &lt;the&gt; total.", contracts);
         Assert.Contains("        int Add(int @amount);", contracts);
         Assert.Contains("        string GreetedBy(string @who);", contracts);
@@ -178,4 +178,78 @@ public sealed class GeneratorDriverTests
         Assert.Equal(("/mods/Bad/server/main.lua", 4), (diagnostic.Location.GetLineSpan().Path, diagnostic.Location.GetLineSpan().StartLinePosition.Line));
         Assert.Empty(sources);
     }
+
+    // The XML docs a compilation wrote, by member id, as the compiler reads them beside a referenced dll
+    private sealed class XmlDocs(byte[] xml) : DocumentationProvider
+    {
+        private readonly Dictionary<string, string> _members = System.Xml.Linq.XDocument.Load(new MemoryStream(xml)).Descendants("member")
+            .ToDictionary(m => (string)m.Attribute("name")!, m => m.ToString());
+
+        protected override string GetDocumentationForSymbol(string documentationMemberID, System.Globalization.CultureInfo preferredCulture, CancellationToken cancellationToken = default) =>
+            _members.GetValueOrDefault(documentationMemberID, "");
+
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+        public override int GetHashCode() => _members.Count;
+    }
+
+    // A provider mod built with the generator, as metadata with its XML docs, as a consumer references it
+    private static (MetadataReference Reference, string Fn) Provider(string name, string source)
+    {
+        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Select(path => MetadataReference.CreateFromFile(path))
+            .Append(MetadataReference.CreateFromFile(typeof(SdkExportAttribute).Assembly.Location));
+        Compilation compilation = CSharpCompilation.Create(name,
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose))],
+            references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        CSharpGeneratorDriver.Create(new SdkExportGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
+
+        using var pe = new MemoryStream();
+        using var xml = new MemoryStream();
+        var result = compilation.Emit(pe, xmlDocumentationStream: xml);
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        var fn = compilation.SyntaxTrees.Single(t => t.FilePath.EndsWith("SdkFn.g.cs")).ToString();
+        return (MetadataReference.CreateFromImage(pe.ToArray(), documentation: new XmlDocs(xml.ToArray())), fn);
+    }
+
+    [Fact]
+    public void An_aliased_mods_exports_are_copied_with_their_docs_and_ids_and_an_unaliased_reference_is_left_alone()
+    {
+        var (greeter, greeterFn) = Provider("OtherMod", """
+            using ReadyM.Abi;
+            namespace OtherMod;
+            [SdkExport] public interface IGreeter
+            {
+                /// <summary>A greeting for the name.</summary>
+                string Greet(string name);
+                int Greeted();
+            }
+            public sealed class Greeter : IGreeter { public string Greet(string name) => name; public int Greeted() => 0; }
+            """);
+        var (plain, _) = Provider("PlainLibrary", "using ReadyM.Abi; namespace PlainLibrary; [SdkExport] public interface IPlain { void Ping(); }");
+
+        var compilation = CSharpCompilation.Create("Consumer",
+            [CSharpSyntaxTree.ParseText("namespace Consumer; public sealed class Fan(OtherMod.IGreeter greeter) { public string Hi() => greeter.Greet(\"fan\"); }")],
+            ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path))
+                .Append(MetadataReference.CreateFromFile(typeof(SdkExportAttribute).Assembly.Location))
+                .Append(greeter.WithAliases(["OtherMod"]))
+                .Append(plain),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
+        var driver = CSharpGeneratorDriver.Create(new SdkExportGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        var sources = driver.GetRunResult().Results.Single().GeneratedSources;
+
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        Assert.Equal(["SdkDeclaredContracts.g.cs", "SdkFn.g.cs", "SdkProxies.g.cs"], sources.Select(s => s.HintName).Order());
+        var declared = sources.Single(s => s.HintName == "SdkDeclaredContracts.g.cs").SourceText.ToString();
+        Assert.Contains("    /// <summary>OtherMod.IGreeter of OtherMod: calls reach the mod that provides it, through the host.</summary>", declared);
+        Assert.Contains("        /// A greeting for the name.", declared);
+        Assert.Contains("        string Greet(string @name);", declared);
+        Assert.DoesNotContain("IPlain", string.Concat(sources.Select(s => s.SourceText.ToString())));
+
+        // The copy calls by the ids the provider dispatches on
+        var consumerFn = sources.Single(s => s.HintName == "SdkFn.g.cs").SourceText.ToString();
+        Assert.Equal(Constants(greeterFn), Constants(consumerFn));
+    }
+
+    private static string[] Constants(string sdkFn) =>
+        [.. sdkFn.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("public const ulong", StringComparison.Ordinal))];
 }

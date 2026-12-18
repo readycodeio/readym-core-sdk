@@ -48,8 +48,6 @@ public static unsafe class CoreClrRuntime
             if (host->AbiVersion != RmHostApi.CurrentVersion)
                 return Fail(error, RmStatus.Error, $"Mod {id}: the host speaks ABI version {host->AbiVersion}, this runtime {RmHostApi.CurrentVersion}");
 
-            // A mod's contracts load once, into the shared context, so its provider and every consumer see one type
-            LoadContracts(root);
             instance = new CsModInstance(new ModLoadContext(id, root), id);
             handle = GCHandle.Alloc(instance);
             var caller = GCHandle.ToIntPtr(handle);
@@ -164,8 +162,8 @@ public static unsafe class CoreClrRuntime
         var entries = new List<Type>();
         foreach (var path in Directory.EnumerateFiles(root, "*.dll").Order(StringComparer.Ordinal))
         {
-            // A copy of the shared contracts in the mod's folder would make its ILog a different type from the proxy's
-            if (Path.GetFileNameWithoutExtension(path) is "ReadyM.Abi" or "ReadyM.Abi.Server" || IsContracts(path))
+            // A copy of the shared ABI in the mod's folder would make its ILog a different type from the proxy's
+            if (Path.GetFileNameWithoutExtension(path) is "ReadyM.Abi" or "ReadyM.Abi.Server")
                 continue;
 
             var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(path));
@@ -192,25 +190,13 @@ public static unsafe class CoreClrRuntime
         return (IAbiMod)constructor.Invoke(args);
     }
 
-    // Contracts assemblies by simple name, loaded once into the shared context
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Assembly> Contracts = new();
-    private static readonly AssemblyLoadContext SharedContext = AssemblyLoadContext.GetLoadContext(typeof(CoreClrRuntime).Assembly) ?? AssemblyLoadContext.Default;
-
-    private static bool IsContracts(string path) => Path.GetFileNameWithoutExtension(path).EndsWith(".Contracts", StringComparison.Ordinal);
-
-    private static void LoadContracts(string root)
-    {
-        foreach (var path in Directory.EnumerateFiles(root, "*.Contracts.dll"))
-            Contracts.GetOrAdd(Path.GetFileNameWithoutExtension(path), _ => SharedContext.LoadFromAssemblyPath(Path.GetFullPath(path)));
-    }
-
     // The namespace the generator writes into: the assembly's name, each part made an identifier
     private static string GeneratedNamespace(Assembly assembly) =>
         string.Join(".", assembly.GetName().Name!.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
 
     /// <summary>
-    /// A proxy from the generated SdkProxies of the assembly that declares the type, if it has one: a contracts assembly,
-    /// or the mod's own, for a contract a Lua file declares.
+    /// A proxy from the generated SdkProxies of the assembly that declares the type, if it has one: the mod's own, where
+    /// the generator copies the contracts of the mods it calls and of Lua files.
     /// </summary>
     private static bool TryContractProxy(Type contract, RmHostApi* host, nint caller, out object? proxy)
     {
@@ -226,13 +212,14 @@ public static unsafe class CoreClrRuntime
     }
 
     /// <summary>
-    /// Announces to the host every contract interface the entry implements, one Provide per contracts assembly with its
-    /// schema; null when all were taken, else the failure to return from create.
+    /// Announces to the host every [SdkExport] interface the entry implements, one Provide per declaring assembly (the
+    /// mod's own) with its schema; null when all were taken, else the failure to return from create. The host's own
+    /// contracts are never a mod's to provide.
     /// </summary>
     private static nint? Provide(CsModInstance instance, RmHostApi* host, nint caller, RmError* error)
     {
         var byAssembly = instance.Mod!.GetType().GetInterfaces()
-            .Where(i => i.GetCustomAttribute<SdkExportAttribute>() is not null && Contracts.Values.Contains(i.Assembly))
+            .Where(i => i.GetCustomAttribute<SdkExportAttribute>() is not null && i.Assembly != typeof(ILog).Assembly)
             .GroupBy(i => i.Assembly);
 
         foreach (var group in byAssembly)
@@ -272,8 +259,9 @@ public static unsafe class CoreClrRuntime
     private static string Describe(Exception e) => e is TargetInvocationException { InnerException: { } inner } ? Describe(inner) : $"{e.GetType().Name}: {e.Message}";
 
     /// <summary>
-    /// A collectible context over one mod's server folder. The ABI assemblies resolve from the context this runtime runs
-    /// in, so the mod's ILog and the proxy's ILog are one type.
+    /// A collectible context over one mod's server folder: nothing of one mod is shared with another, as calls between
+    /// mods cross the host. The ABI assemblies resolve from the context this runtime runs in, so the mod's ILog and the
+    /// proxy's ILog are one type.
     /// </summary>
     private sealed class ModLoadContext(string id, string root) : AssemblyLoadContext($"abi:{id}", isCollectible: true)
     {
@@ -283,8 +271,6 @@ public static unsafe class CoreClrRuntime
         {
             if (name.Name is "ReadyM.Abi" or "ReadyM.Abi.Server")
                 return Shared.LoadFromAssemblyName(name);
-            if (name.Name is not null && Contracts.TryGetValue(name.Name, out var contracts))
-                return contracts;
 
             var local = Path.Combine(root, name.Name + ".dll");
             return File.Exists(local) ? LoadFromAssemblyPath(Path.GetFullPath(local)) : null;

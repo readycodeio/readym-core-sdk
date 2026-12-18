@@ -48,14 +48,19 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             .Where(static file => file.Path.EndsWith(".lua", System.StringComparison.OrdinalIgnoreCase))
             .Select(static (file, ct) => LuaContracts.Build(file, ct));
 
-        var all = exports.Collect().Combine(declared.Collect()).Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Generated"));
+        // Exports of the mods this one calls, from the references it gives an extern alias
+        var referenced = context.CompilationProvider.Select(static (c, ct) => ReferencedExports.Build(c, ct));
 
-        context.RegisterSourceOutput(all, static (spc, input) => Emit(spc, input.Left.Left.AddRange(input.Left.Right.SelectMany(r => r)), input.Right));
+        var all = exports.Collect().Combine(declared.Collect()).Combine(referenced)
+            .Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Generated"));
+
+        context.RegisterSourceOutput(all, static (spc, input) => Emit(
+            spc, input.Left.Left.Left.AddRange(input.Left.Left.Right.SelectMany(r => r)).AddRange(input.Left.Right), input.Right));
     }
 
     internal sealed record BuildResult(ExportModel? Model, ImmutableArray<Diagnostic> Diagnostics);
 
-    private static BuildResult Build(INamedTypeSymbol type, CancellationToken ct)
+    internal static BuildResult Build(INamedTypeSymbol type, CancellationToken ct)
     {
         var diagnostics = new List<Diagnostic>();
         var fullName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "");
@@ -192,7 +197,8 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         if (models.Count == 0)
             return;
 
-        // C# calls every contract through a proxy; only C# ones are implemented here, so only they get dispatch and a schema
+        // C# calls every contract through a proxy; only this assembly's own [SdkExport] ones are implemented here, so only
+        // they get dispatch and a schema. The rest, from Lua files and other mods, are declared here as copies.
         var implemented = models.Where(m => m.Declared is null).ToList();
         var declared = models.Where(m => m.Declared is not null).ToList();
 
@@ -206,6 +212,6 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         }
 
         if (declared.Count > 0)
-            spc.AddSource("SdkLuaContracts.g.cs", InterfaceEmitter.Emit(declared));
+            spc.AddSource("SdkDeclaredContracts.g.cs", InterfaceEmitter.Emit(declared));
     }
 }

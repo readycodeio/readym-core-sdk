@@ -10,8 +10,9 @@ using ReadyM.Abi.Server;
 
 namespace ReadyM.Abi.Runtime.Tests;
 
-// One mod calling another's export: a contracts assembly compiled with the generator, a C# mod providing it, a C# mod and
-// a Lua mod calling it through the host, and the provider's destruction leaving a clean error behind.
+// One mod calling another's export: a C# mod declaring and providing it, a C# mod calling it through the copy the
+// generator makes from an aliased reference, a Lua mod calling it, and the provider's destruction leaving a clean error
+// behind; and a Lua mod providing what its annotations declare.
 [Collection(nameof(FakeHost))]
 public sealed unsafe class ExportsTests : IDisposable
 {
@@ -38,18 +39,15 @@ public sealed unsafe class ExportsTests : IDisposable
         public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(File.ReadAllText(path));
     }
 
-    private static string Emit(string folder, string name, string source, bool generate, params string[] references) =>
-        Emit(folder, name, source, generate, [], references);
-
-    private static string Emit(string folder, string name, string source, bool generate, string[] lua, params string[] references)
+    /// <summary>A mod compiled with the generator, reading the given Lua files and calling the given mods (aliased, never copied).</summary>
+    private static string Emit(string folder, string name, string source, string[]? lua = null, string[]? calls = null)
     {
         Directory.CreateDirectory(folder);
         Compilation compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)],
-            Platform().Concat(references.Select(r => MetadataReference.CreateFromFile(r))),
+            Platform().Concat((calls ?? []).Select(r => MetadataReference.CreateFromFile(r).WithAliases([Path.GetFileNameWithoutExtension(r).Replace(".", "_")]))),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        if (generate)
-            CSharpGeneratorDriver.Create([new SdkExportGenerator().AsSourceGenerator()], additionalTexts: [.. lua.Select(p => new LuaFile(p))])
-                .RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
+        CSharpGeneratorDriver.Create([new SdkExportGenerator().AsSourceGenerator()], additionalTexts: [.. (lua ?? []).Select(p => new LuaFile(p))])
+            .RunGeneratorsAndUpdateCompilation(compilation, out compilation, out _);
 
         var path = Path.Combine(folder, name + ".dll");
         var result = compilation.Emit(path);
@@ -61,14 +59,11 @@ public sealed unsafe class ExportsTests : IDisposable
     public void A_mod_calls_another_mods_export_from_C_sharp_and_from_Lua_until_the_provider_is_gone()
     {
         var providerFolder = Path.Combine(_root, "Greeter");
-        var contracts = Emit(providerFolder, "Test.Contracts", """
+        var providerDll = Emit(providerFolder, "Test.Greeter", """
             using ReadyM.Abi;
-            namespace Test.Contracts;
-            [SdkExport] public interface IGreeter { string Greet(string name); int Greeted(); }
-            """, generate: true);
-        Emit(providerFolder, "Greeter", """
             using ReadyM.Abi.Server;
-            using Test.Contracts;
+            using Greeting;
+            namespace Greeting { [SdkExport] public interface IGreeter { string Greet(string name); int Greeted(); } }
             public sealed class Greeter(ILog log) : IAbiMod, IGreeter
             {
                 private int _greeted;
@@ -77,17 +72,24 @@ public sealed unsafe class ExportsTests : IDisposable
                 public string Greet(string name) => $"Hello, {name}, #{++_greeted}";
                 public int Greeted() => _greeted;
             }
-            """, generate: false, contracts);
+            """);
         var fanFolder = Path.Combine(_root, "Fan");
-        Emit(fanFolder, "Fan", """
+        Emit(fanFolder, "Test.Fan", """
             using ReadyM.Abi.Server;
-            using Test.Contracts;
+            using Greeting;
             public sealed class Fan(ILog log, IGreeter greeter) : IAbiMod
             {
                 public void Start() => log.Info(greeter.Greet("Fan"));
                 public void Update() => log.Info(greeter.Greeted().ToString());
             }
-            """, generate: false, contracts);
+            """, calls: [providerDll]);
+        Assert.Equal(["Test.Fan.dll"], Directory.GetFiles(fanFolder).Select(Path.GetFileName));   // the provider is never copied beside it
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(Path.Combine(fanFolder, "Test.Fan.dll"))))
+        {
+            var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+            Assert.DoesNotContain("Test.Greeter", metadata.AssemblyReferences.Select(r => metadata.GetString(metadata.GetAssemblyReference(r).Name)));
+        }
+
 
         var (provider, code, message) = _host.Create(_cs, "Test.Greeter", providerFolder, entry: null);
         Assert.True(provider != 0, $"{code}: {message}");
@@ -188,7 +190,7 @@ public sealed unsafe class ExportsTests : IDisposable
                     try { counter.BadReturn(); } catch (System.Exception e) { log.Info(e.Message); }
                 }
             }
-            """, generate: true, lua: [providerEntry]);
+            """, lua: [providerEntry]);
         var (cs, csCode, csMessage) = _host.Create(_cs, "Test.CsCounting", csFolder, entry: null);
         Assert.True(cs != 0, $"{csCode}: {csMessage}");
         _host.Phase(_cs, cs, RmPhase.Start);
@@ -234,7 +236,7 @@ public sealed unsafe class ExportsTests : IDisposable
     private static ulong FnOf(string method)
     {
         var hash = 0xcbf29ce484222325UL;
-        foreach (var b in System.Text.Encoding.UTF8.GetBytes($"Test.Contracts.IGreeter.{method}(System.String)"))
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes($"Greeting.IGreeter.{method}(System.String)"))
             hash = (hash ^ b) * 0x100000001b3UL;
         return hash;
     }

@@ -4,7 +4,10 @@ using System.Text;
 
 namespace ReadyM.Abi.Generators;
 
-/// <summary>The C# interface of each contract a Lua file declares: what a C# mod asks for in its constructor.</summary>
+/// <summary>
+/// The C# interface of each contract declared elsewhere, in a Lua file or another mod: what a C# mod asks for in its
+/// constructor.
+/// </summary>
 internal static class InterfaceEmitter
 {
     public static string Emit(IReadOnlyList<ExportModel> models)
@@ -20,7 +23,7 @@ internal static class InterfaceEmitter
             sb.AppendLine("{");
             foreach (var model in group)
             {
-                sb.AppendLine($"    /// <summary>{Xml(model.Declared!)}, declared in Lua; calls reach the Lua mod that provides it.</summary>");
+                sb.AppendLine($"    /// <summary>{Xml(model.Declared!)}: calls reach the mod that provides it, through the host.</summary>");
                 sb.AppendLine($"    public interface {model.Name}");
                 sb.AppendLine("    {");
                 foreach (var method in model.Methods)
