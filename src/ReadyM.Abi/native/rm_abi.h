@@ -1,0 +1,105 @@
+/* The host ABI as C sees it. Mirrors ReadyM.Abi's C# structs field for field; the asserts below pin every layout. */
+#ifndef RM_ABI_H
+#define RM_ABI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define RM_ABI_VERSION 1
+
+/* Status codes (RmStatus) */
+#define RM_OK 0
+#define RM_ERROR 1
+#define RM_UNKNOWN_FUNCTION 2
+#define RM_BAD_ARGUMENT 3
+#define RM_NO_ENTRY 4
+
+/* Value kinds (RmValueKind) */
+#define RM_VOID 0u
+#define RM_BOOL 1u
+#define RM_I32 2u
+#define RM_U32 3u
+#define RM_I64 4u
+#define RM_F64 5u
+#define RM_STR 6u
+
+/* Phases (RmPhase) */
+#define RM_PHASE_START 1
+#define RM_PHASE_UPDATE 2
+
+#define RM_ERROR_MESSAGE_CAPACITY 256
+
+typedef struct rm_value
+{
+    uint32_t kind;
+    uint32_t len;       /* bytes, for RM_STR */
+    int64_t i;          /* bool, integers */
+    double f;           /* RM_F64 */
+    const void* p;      /* RM_STR: UTF-8, borrowed for the call */
+} rm_value;
+
+typedef struct rm_error
+{
+    int32_t code;
+    char message[RM_ERROR_MESSAGE_CAPACITY];   /* NUL-terminated UTF-8 */
+} rm_error;
+
+typedef struct rm_call
+{
+    uint64_t fn;
+    void* caller;
+    int32_t argc;
+    int32_t retc;
+    rm_value* args;
+    rm_value* rets;
+    rm_error* error;
+} rm_call;
+
+typedef struct rm_host_api
+{
+    uint32_t abi_version;
+    uint32_t size;
+    int32_t (*invoke)(rm_call* call);
+} rm_host_api;
+
+typedef struct rm_mod_info
+{
+    const char* id;
+    const char* root;
+    const char* entry;
+    const char* schema;
+    int32_t schema_len;
+} rm_mod_info;
+
+typedef int32_t rm_phase;
+
+typedef struct rm_runtime_api
+{
+    uint32_t abi_version;
+    uint32_t size;
+    void* (*create)(const rm_host_api* host, const rm_mod_info* info, rm_error* error);
+    int32_t (*phase)(void* instance, rm_phase phase, rm_error* error);
+    void (*destroy)(void* instance);
+} rm_runtime_api;
+
+#ifdef __cplusplus
+}
+#define RM_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#else
+#define RM_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
+#endif
+
+/* 64-bit layouts; the C# side asserts the same numbers in its tests */
+RM_STATIC_ASSERT(sizeof(void*) == 8, "the host ABI is 64-bit only");
+RM_STATIC_ASSERT(sizeof(rm_value) == 32 && offsetof(rm_value, i) == 8 && offsetof(rm_value, f) == 16 && offsetof(rm_value, p) == 24, "rm_value layout");
+RM_STATIC_ASSERT(sizeof(rm_error) == 260 && offsetof(rm_error, message) == 4, "rm_error layout");
+RM_STATIC_ASSERT(sizeof(rm_call) == 48 && offsetof(rm_call, caller) == 8 && offsetof(rm_call, argc) == 16 && offsetof(rm_call, args) == 24 && offsetof(rm_call, error) == 40, "rm_call layout");
+RM_STATIC_ASSERT(sizeof(rm_host_api) == 16 && offsetof(rm_host_api, invoke) == 8, "rm_host_api layout");
+RM_STATIC_ASSERT(sizeof(rm_mod_info) == 40 && offsetof(rm_mod_info, schema_len) == 32, "rm_mod_info layout");
+RM_STATIC_ASSERT(sizeof(rm_runtime_api) == 32 && offsetof(rm_runtime_api, create) == 8 && offsetof(rm_runtime_api, destroy) == 24, "rm_runtime_api layout");
+
+#endif
