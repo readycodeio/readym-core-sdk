@@ -13,7 +13,7 @@ public class NativeTrackerNativeListTests
     [SetUp]
     public void SetUp()
     {
-        NativeTrackerRepo.Init(AllocatorKind.Marshal);
+        NativeTrackerRepo.Init(AllocatorKind.Marshal, new FailOnErrorLogger());
     }
 
     [TearDown]

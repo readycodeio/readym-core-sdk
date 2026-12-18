@@ -10,7 +10,7 @@ public class NativeDictionaryTests
     [SetUp]
     public void SetUp()
     {
-        NativeTrackerRepo.Init(AllocatorKind.Default);
+        NativeTrackerRepo.Init(AllocatorKind.Default, new FailOnErrorLogger());
     }
 
     [TearDown]

@@ -22,7 +22,7 @@ public class NativeDictionaryTrackingTests
     [SetUp]
     public void SetUp()
     {
-        NativeTrackerRepo.Init(AllocatorKind.Default);
+        NativeTrackerRepo.Init(AllocatorKind.Default, new FailOnErrorLogger());
     }
 
     [TearDown]

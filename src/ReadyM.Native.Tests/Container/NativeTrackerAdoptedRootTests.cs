@@ -22,8 +22,8 @@ public class NativeTrackerAdoptedRootTests
     public void SetUp()
     {
         _owner = new NativeTrackerRepo();
-        _owner.DoInit(AllocatorKind.Marshal);
-        NativeTrackerRepo.Init(_owner.GetNativeBinding(), AllocatorKind.Marshal);
+        _owner.DoInit(AllocatorKind.Marshal, new FailOnErrorLogger());
+        NativeTrackerRepo.Init(_owner.GetNativeBinding(), AllocatorKind.Marshal, new FailOnErrorLogger());
     }
 
     [TearDown]
@@ -59,7 +59,7 @@ public class NativeTrackerAdoptedRootTests
         NativeTrackerRepo.Dispose();
 
         // A reloaded generation adopts the same owner's root again, which is a fresh start, not a second init.
-        Assert.DoesNotThrow(() => NativeTrackerRepo.Init(_owner.GetNativeBinding(), AllocatorKind.Marshal));
+        Assert.DoesNotThrow(() => NativeTrackerRepo.Init(_owner.GetNativeBinding(), AllocatorKind.Marshal, new FailOnErrorLogger()));
 
         var list = new NativeList<int>(4, AllocatorKind.Marshal);
         list.Add(1);

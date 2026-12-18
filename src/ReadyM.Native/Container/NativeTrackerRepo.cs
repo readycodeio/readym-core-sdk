@@ -63,6 +63,7 @@ public class NativeTrackerRepo : IDisposable
     private AllocatorKind _allocator;
     private bool _alreadyInit;
     private bool _disposed;
+    private ILogger _logger = null!;
 
     // Whether this repo allocated the root it tracks into. An ADOPTED root belongs to whoever handed it over
     // (in the game, the C++ side), so releasing it lets go of it and leaves the freeing to its owner.
@@ -70,22 +71,23 @@ public class NativeTrackerRepo : IDisposable
 
     internal static readonly NativeTrackerRepo Instance = new();
 
-    public static void Init(AllocatorKind allocatorKind)
-        => Instance.DoInit(allocatorKind);
+    public static void Init(AllocatorKind allocatorKind, ILogger logger)
+        => Instance.DoInit(allocatorKind, logger);
 
-    public static void Init(IntPtr trackerPtr, AllocatorKind allocatorKind)
-        => Instance.DoInit(trackerPtr, allocatorKind);
+    public static void Init(IntPtr trackerPtr, AllocatorKind allocatorKind, ILogger logger)
+        => Instance.DoInit(trackerPtr, allocatorKind, logger);
 
     public static void Dispose()
         => ((IDisposable)Instance).Dispose();
 
-    internal void DoInit(AllocatorKind allocatorKind)
+    internal void DoInit(AllocatorKind allocatorKind, ILogger logger)
     {
         if (_alreadyInit)
             throw new InvalidOperationException("Tracker already initialized");
 
         _ptr = TypedPtr<EntryList>.Alloc(allocatorKind);
         _allocator = allocatorKind;
+        _logger = logger;
         ref var root = ref _ptr.Get();
         root.Entries = new NativeList<TrackEntryEx>(1024, allocatorKind);
         root.FreeList = new NativeList<int>(1024, allocatorKind);
@@ -94,19 +96,20 @@ public class NativeTrackerRepo : IDisposable
         _disposed = false;
     }
 
-    internal void DoInit(IntPtr trackerPtr, AllocatorKind allocatorKind)
+    internal void DoInit(IntPtr trackerPtr, AllocatorKind allocatorKind, ILogger logger)
     {
         if (_alreadyInit)
             throw new InvalidOperationException("Tracker already initialized");
 
         _ptr = new TypedPtr<EntryList>(trackerPtr);
         _allocator = allocatorKind;
+        _logger = logger;
         _ownsRoot = false;
         _alreadyInit = true;
         _disposed = false;
     }
 
-    /// <summary>The root, for another runtime to adopt with <see cref="Init(IntPtr, AllocatorKind)"/>. The C++
+    /// <summary>The root, for another runtime to adopt with <see cref="Init(IntPtr, AllocatorKind, ILogger)"/>. The C++
     /// repo has the same accessor; this one is how a test stands in for it.</summary>
     internal unsafe IntPtr GetNativeBinding()
         => (IntPtr)Unsafe.AsPointer(ref _ptr.Get());
@@ -160,12 +163,12 @@ public class NativeTrackerRepo : IDisposable
             case NativeLogLevel.Disabled:
                 break;
             case NativeLogLevel.Enabled:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking ALLOC {Index}, version: {Version}",
                     index, entry.AllocVersion);
                 break;
             case NativeLogLevel.EnableStacktrace:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking ALLOC {Index}, version: {Version}\n{Trace}",
                     index, entry.AllocVersion, new StackTrace(true));
                 break;
@@ -188,12 +191,12 @@ public class NativeTrackerRepo : IDisposable
             case NativeLogLevel.Disabled:
                 break;
             case NativeLogLevel.Enabled:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking FREE {Index}, version: {Version}",
                     index, entry.AllocVersion);
                 break;
             case NativeLogLevel.EnableStacktrace:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking FREE {Index}, version: {Version}\n{Trace}",
                     index, entry.AllocVersion, new StackTrace(true));
                 break;
@@ -298,12 +301,12 @@ public class NativeTrackerRepo : IDisposable
             case NativeLogLevel.Disabled:
                 break;
             case NativeLogLevel.Enabled:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking MARK CHANGE {Index}, change count: {FromCount} -> {ToCount}",
                     index, entry.ChangeCount, entry.ChangeCount + 1);
                 break;
             case NativeLogLevel.EnableStacktrace:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking MARK CHANGE {Index}, change count: {FromCount} -> {ToCount}\n{Trace}",
                     index, entry.ChangeCount, entry.ChangeCount + 1, new StackTrace(true));
                 break;
@@ -330,12 +333,12 @@ public class NativeTrackerRepo : IDisposable
             case NativeLogLevel.Disabled:
                 break;
             case NativeLogLevel.Enabled:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking MARK CHANGE {Index}, change count: {FromCount} -> {ToCount}",
                     index, entry.ChangeCount, entry.ChangeCount + 1);
                 break;
             case NativeLogLevel.EnableStacktrace:
-                NativeLogging.Logger.LogDebug(
+                _logger.LogDebug(
                     "Tracking MARK CHANGE {Index}, change count: {FromCount} -> {ToCount}\n{Trace}",
                     index, entry.ChangeCount, entry.ChangeCount + 1, new StackTrace(true));
                 break;

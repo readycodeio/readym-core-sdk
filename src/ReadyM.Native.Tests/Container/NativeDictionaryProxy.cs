@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
-using ReadyM.Native.Logging;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Container;
 
@@ -23,7 +21,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(DisposeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Dispose: expected {Args}, got {SizeBytes}", sizeof(DisposeArgs), sizeBytes);
             return 1;
         }
 
@@ -45,7 +42,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(IsCreatedArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for IsCreated: expected {Args}, got {SizeBytes}", sizeof(IsCreatedArgs), sizeBytes);
             return 1;
         }
 
@@ -67,7 +63,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(GetCountArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCount: expected {Args}, got {SizeBytes}", sizeof(GetCountArgs), sizeBytes);
             return 1;
         }
 
@@ -89,7 +84,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(GetCapacityArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCapacity: expected {Args}, got {SizeBytes}", sizeof(GetCapacityArgs), sizeBytes);
             return 1;
         }
 
@@ -112,7 +106,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(GetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetItem: expected {Args}, got {SizeBytes}", sizeof(GetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -135,7 +128,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(SetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for SetItem: expected {Args}, got {SizeBytes}", sizeof(SetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -159,7 +151,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(AddArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Add: expected {Args}, got {SizeBytes}", sizeof(AddArgs), sizeBytes);
             return 1;
         }
 
@@ -181,7 +172,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(ClearArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Clear: expected {Args}, got {SizeBytes}", sizeof(ClearArgs), sizeBytes);
             return 1;
         }
 
@@ -205,7 +195,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(ContainsArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Contains: expected {Args}, got {SizeBytes}", sizeof(ContainsArgs), sizeBytes);
             return 1;
         }
 
@@ -228,7 +217,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(ContainsKeyArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for ContainsKey: expected {Args}, got {SizeBytes}", sizeof(ContainsKeyArgs), sizeBytes);
             return 1;
         }
 
@@ -251,7 +239,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(RemoveArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Remove: expected {Args}, got {SizeBytes}", sizeof(RemoveArgs), sizeBytes);
             return 1;
         }
 
@@ -275,7 +262,6 @@ public static unsafe class NativeDictionaryProxy<TKey, TValue, THash>
     {
         if (sizeBytes != sizeof(TryGetValueArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for TryGetValue: expected {Args}, got {SizeBytes}", sizeof(TryGetValueArgs), sizeBytes);
             return 1;
         }
 

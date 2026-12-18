@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
-using ReadyM.Native.Logging;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Container;
 
@@ -22,7 +20,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(DisposeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Dispose: expected {Args}, got {SizeBytes}", sizeof(DisposeArgs), sizeBytes);
             return 1;
         }
 
@@ -44,7 +41,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(IsCreatedArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for IsCreated: expected {Args}, got {SizeBytes}", sizeof(IsCreatedArgs), sizeBytes);
             return 1;
         }
 
@@ -66,7 +62,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(GetCountArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCount: expected {Args}, got {SizeBytes}", sizeof(GetCountArgs), sizeBytes);
             return 1;
         }
 
@@ -88,7 +83,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(GetCapacityArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCapacity: expected {Args}, got {SizeBytes}", sizeof(GetCapacityArgs), sizeBytes);
             return 1;
         }
 
@@ -113,7 +107,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(InsertArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Insert: expected {Args}, got {SizeBytes}", sizeof(InsertArgs), sizeBytes);
             return 1;
         }
 
@@ -137,7 +130,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(RemoveArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Remove: expected {Args}, got {SizeBytes}", sizeof(RemoveArgs), sizeBytes);
             return 1;
         }
 
@@ -161,7 +153,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(FindArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Find: expected {Args}, got {SizeBytes}", sizeof(FindArgs), sizeBytes);
             return 1;
         }
 
@@ -182,7 +173,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(ClearArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Clear: expected {Args}, got {SizeBytes}", sizeof(ClearArgs), sizeBytes);
             return 1;
         }
 
@@ -204,7 +194,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(EntryGetHashArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for EntryGetHash: expected {Args}, got {SizeBytes}", sizeof(EntryGetHashArgs), sizeBytes);
             return 1;
         }
 
@@ -226,7 +215,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(EntryGetKeyArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for EntryGetKey: expected {Args}, got {SizeBytes}", sizeof(EntryGetKeyArgs), sizeBytes);
             return 1;
         }
 
@@ -248,7 +236,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(EntryGetValueArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for EntryGetValue: expected {Args}, got {SizeBytes}", sizeof(EntryGetValueArgs), sizeBytes);
             return 1;
         }
 
@@ -270,7 +257,6 @@ public static unsafe class NativeHashCollectionProxy<TKey, TValue>
     {
         if (sizeBytes != sizeof(EntryNextIsNullArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for EntryNextIsNull: expected {Args}, got {SizeBytes}", sizeof(EntryNextIsNullArgs), sizeBytes);
             return 1;
         }
 

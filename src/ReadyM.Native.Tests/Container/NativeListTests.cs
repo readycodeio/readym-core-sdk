@@ -10,7 +10,7 @@ public class NativeListTests
     [SetUp]
     public void SetUp()
     {
-        NativeTrackerRepo.Init(AllocatorKind.Default);
+        NativeTrackerRepo.Init(AllocatorKind.Default, new FailOnErrorLogger());
     }
 
     [TearDown]

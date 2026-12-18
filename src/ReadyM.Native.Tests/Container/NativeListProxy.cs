@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
-using ReadyM.Native.Logging;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Container;
 
@@ -21,7 +19,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(DisposeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Dispose: expected {Args}, got {SizeBytes}", sizeof(DisposeArgs), sizeBytes);
             return 1;
         }
 
@@ -43,7 +40,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(IsCreatedArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for IsCreated: expected {Args}, got {SizeBytes}", sizeof(IsCreatedArgs), sizeBytes);
             return 1;
         }
 
@@ -65,7 +61,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(GetCountArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCount: expected {Args}, got {SizeBytes}", sizeof(GetCountArgs), sizeBytes);
             return 1;
         }
 
@@ -87,7 +82,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(GetCapacityArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCapacity: expected {Args}, got {SizeBytes}", sizeof(GetCapacityArgs), sizeBytes);
             return 1;
         }
 
@@ -110,7 +104,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(GetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetItem: expected {Args}, got {SizeBytes}", sizeof(GetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -133,7 +126,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(SetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for SetItem: expected {Args}, got {SizeBytes}", sizeof(SetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -156,7 +148,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(AddArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Add: expected {Args}, got {SizeBytes}", sizeof(AddArgs), sizeBytes);
             return 1;
         }
 
@@ -179,7 +170,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(InsertArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Insert: expected {Args}, got {SizeBytes}", sizeof(InsertArgs), sizeBytes);
             return 1;
         }
 
@@ -203,7 +193,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(InsertRangeValueArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for InsertRangeValue: expected {Args}, got {SizeBytes}", sizeof(InsertRangeValueArgs), sizeBytes);
             return 1;
         }
 
@@ -226,7 +215,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(InsertRangeListArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for InsertRangeList: expected {Args}, got {SizeBytes}", sizeof(InsertRangeListArgs), sizeBytes);
             return 1;
         }
 
@@ -250,7 +238,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(RemoveAtArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for RemoveAt: expected {Args}, got {SizeBytes}", sizeof(RemoveAtArgs), sizeBytes);
             return 1;
         }
 
@@ -273,7 +260,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(RemoveSwapBackArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for RemoveSwapBack: expected {Args}, got {SizeBytes}", sizeof(RemoveSwapBackArgs), sizeBytes);
             return 1;
         }
 
@@ -296,7 +282,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(RemoveRangeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for RemoveRange: expected {Args}, got {SizeBytes}", sizeof(RemoveRangeArgs), sizeBytes);
             return 1;
         }
 
@@ -317,7 +302,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(ClearArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Clear: expected {Args}, got {SizeBytes}", sizeof(ClearArgs), sizeBytes);
             return 1;
         }
 
@@ -340,7 +324,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(EnsureLengthArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for EnsureLength: expected {Args}, got {SizeBytes}", sizeof(EnsureLengthArgs), sizeBytes);
             return 1;
         }
 
@@ -362,7 +345,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(ResizeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Resize: expected {Args}, got {SizeBytes}", sizeof(ResizeArgs), sizeBytes);
             return 1;
         }
 
@@ -385,7 +367,6 @@ public static unsafe class NativeListProxy<T>
     {
         if (sizeBytes != sizeof(ZeroMemoryArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for ZeroMemory: expected {Args}, got {SizeBytes}", sizeof(ZeroMemoryArgs), sizeBytes);
             return 1;
         }
 

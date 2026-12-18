@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
-using ReadyM.Native.Logging;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Container;
 
@@ -22,7 +20,6 @@ public static unsafe class NativeStringProxy<TString>
     {
         if (sizeBytes != sizeof(GetLengthArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetLength: expected {Args}, got {SizeBytes}", sizeof(GetLengthArgs), sizeBytes);
             return 1;
         }
 
@@ -45,7 +42,6 @@ public static unsafe class NativeStringProxy<TString>
     {
         if (sizeBytes != sizeof(ToBytesArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for ToBytes: expected {Args}, got {SizeBytes}", sizeof(ToBytesArgs), sizeBytes);
             return 1;
         }
 
@@ -80,7 +76,6 @@ public static unsafe class NativeStringProxy<TString>
     {
         if (sizeBytes != sizeof(EqualsArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Equals: expected {Args}, got {SizeBytes}", sizeof(EqualsArgs), sizeBytes);
             return 1;
         }
 
@@ -102,7 +97,6 @@ public static unsafe class NativeStringProxy<TString>
     {
         if (sizeBytes != sizeof(GetHashCodeArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetHashCode: expected {Args}, got {SizeBytes}", sizeof(GetHashCodeArgs), sizeBytes);
             return 1;
         }
 

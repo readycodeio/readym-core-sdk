@@ -1,8 +1,6 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
-using ReadyM.Native.Logging;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Container;
 
@@ -23,7 +21,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(GetCountArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCount: expected {Args}, got {SizeBytes}", sizeof(GetCountArgs), sizeBytes);
             return 1;
         }
 
@@ -45,7 +42,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(GetCapacityArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetCapacity: expected {Args}, got {SizeBytes}", sizeof(GetCapacityArgs), sizeBytes);
             return 1;
         }
 
@@ -66,7 +62,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(ClearArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Clear: expected {Args}, got {SizeBytes}", sizeof(ClearArgs), sizeBytes);
             return 1;
         }
 
@@ -89,7 +84,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(PushArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Push: expected {Args}, got {SizeBytes}", sizeof(PushArgs), sizeBytes);
             return 1;
         }
 
@@ -110,7 +104,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(PopArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for Pop: expected {Args}, got {SizeBytes}", sizeof(PopArgs), sizeBytes);
             return 1;
         }
 
@@ -133,7 +126,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(GetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetItem: expected {Args}, got {SizeBytes}", sizeof(GetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -156,7 +148,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(SetItemArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for SetItem: expected {Args}, got {SizeBytes}", sizeof(SetItemArgs), sizeBytes);
             return 1;
         }
 
@@ -178,7 +169,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(GetNewestArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetNewest: expected {Args}, got {SizeBytes}", sizeof(GetNewestArgs), sizeBytes);
             return 1;
         }
 
@@ -200,7 +190,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(SetNewestArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for SetNewest: expected {Args}, got {SizeBytes}", sizeof(SetNewestArgs), sizeBytes);
             return 1;
         }
 
@@ -222,7 +211,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(GetOldestArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for GetOldest: expected {Args}, got {SizeBytes}", sizeof(GetOldestArgs), sizeBytes);
             return 1;
         }
 
@@ -244,7 +232,6 @@ public static unsafe class NativeRingBufferProxy<T, TStorage>
     {
         if (sizeBytes != sizeof(SetOldestArgs))
         {
-            NativeLogging.Logger.LogError("Invalid argument size for SetOldest: expected {Args}, got {SizeBytes}", sizeof(SetOldestArgs), sizeBytes);
             return 1;
         }
 
