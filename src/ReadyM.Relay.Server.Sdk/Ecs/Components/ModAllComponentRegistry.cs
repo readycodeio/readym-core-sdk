@@ -71,8 +71,7 @@ internal sealed class ModAllComponentRegistry(
     public void RegisterComponent(Type componentType)
         => RegisterComponentImpl(componentType);
 
-    // FixMe(2026-10-18-twins-friflo-indexing): records T only, so the managed mod side has no index table for it. The
-    // table is built at bind from this registration.
+    // Records T; the managed mod side's lookup table for it is built on first use, as a checked cache.
     public void RegisterIndexedComponent<T, TKey>()
         where T : struct, IIndexedComponent<TKey>
         where TKey : unmanaged
