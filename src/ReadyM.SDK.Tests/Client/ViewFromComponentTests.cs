@@ -1,11 +1,11 @@
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Mapping;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Chunks;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -243,7 +243,7 @@ public class ViewWritePolicyTests : IDisposable
     // The IArchetypeNames every entity api here asks, over the same entities
     private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public ViewWritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
+    public ViewWritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, new FailOnErrorLogger(), [], []);
 
     public void Dispose() => _archetypes.Dispose();
 
@@ -252,7 +252,7 @@ public class ViewWritePolicyTests : IDisposable
         var policy = new Policy { GameCopiesIn = gameCopiesIn };
         var api = new ClientEntityApi(
             _store,
-            NullLogger<ClientEntityApi>.Instance,
+            new FailOnErrorLogger<ClientEntityApi>(),
             _archetypes,
             _archetypes,
             new Directory(policy));

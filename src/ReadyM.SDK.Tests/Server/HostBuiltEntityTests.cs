@@ -1,11 +1,11 @@
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using IComponent = Friflo.Engine.ECS.IComponent;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server;
 
@@ -20,7 +20,7 @@ public class HostBuiltEntityTests : IDisposable
     // The IArchetypeNames every entity api here asks, over the same entities
     private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public HostBuiltEntityTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
+    public HostBuiltEntityTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, new FailOnErrorLogger(), [], []);
 
     public void Dispose() => _archetypes.Dispose();
 
@@ -47,7 +47,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void A_host_built_entity_runs_what_its_shapes_asked_for()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
         PostCreate(api).Run(entity.RawEntity, local: true);
@@ -61,7 +61,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_that_arrived_from_elsewhere_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
         PostCreate(api).Run(entity.RawEntity, local: false);
@@ -73,7 +73,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_carrying_nothing_a_mod_declared_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new ChestComponent());
 
         PostCreate(api).Run(entity.RawEntity, local: true);

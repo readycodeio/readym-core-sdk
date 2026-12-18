@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Idents;
@@ -38,7 +37,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     private readonly List<string> _ran = [];
 
     /// <summary>The ECS thread's scheduler. With no thread set, as in most tests, what it is handed runs at once.</summary>
-    private readonly PendingActionUpdater<CommandBufferSynced> _ecs = new(null!, NullLogger.Instance);
+    private readonly PendingActionUpdater<CommandBufferSynced> _ecs = new(null!, new FailOnErrorLogger());
 
     /// <summary>What a mod's generated handler set is, as the coordinator sees it.</summary>
     private sealed class Handlers(string name, List<string> ran, params string[] after)

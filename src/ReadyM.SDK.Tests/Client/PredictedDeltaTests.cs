@@ -2,7 +2,6 @@ using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
@@ -41,8 +40,8 @@ public class PredictedDeltaTests : IDisposable
         _container = new TestContainer();
         _container.Init();
 
-        _container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        _container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        _container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
 
         var store = new EntityStore();
 
@@ -75,7 +74,7 @@ public class PredictedDeltaTests : IDisposable
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();
         PredictedRaises = _container.Resolve<PredictedRaiseRegistry>();
         Job = new ApplyDeltaJob<LockdownComponent>(
-            _container.Resolve<INetworkedEntityManager>(), _player, Hooks, NullLogger.Instance);
+            _container.Resolve<INetworkedEntityManager>(), _player, Hooks, new FailOnErrorLogger());
     }
 
     private IEntities Entities { get; }

@@ -2,7 +2,6 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
@@ -38,7 +37,7 @@ public class RpcEntityCodecTests : IDisposable
         _container = new TestContainer();
         _container.Init();
 
-        _container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         _container.RegisterSingleton<ILogger>(_warnings);
 
         var store = new EntityStore();

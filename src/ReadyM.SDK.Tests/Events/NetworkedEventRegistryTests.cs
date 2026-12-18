@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
@@ -30,7 +29,7 @@ public class NetworkedEventRegistryTests
 {
     private readonly List<string> _ran = [];
 
-    private readonly NetworkedEventRegistry _registry = new(NullLogger.Instance);
+    private readonly NetworkedEventRegistry _registry = new(new FailOnErrorLogger());
 
     private struct Knock : INetworkedEvent
     {
@@ -120,8 +119,8 @@ public class NetworkedEventRegistryTests
         var container = new Container();
 
         container.Init();
-        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton(new Ran(_ran));
 
         // The container owns the relay, so disposing the container disposes it
@@ -138,7 +137,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<INetworkedEventEntityReader>(
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(
-            new PendingActionUpdater<CommandBufferSynced>(null!, NullLogger.Instance));
+            new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
         container.RegisterSingleton(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())));
         container.RegisterSingleton<ServerNetworkedEventScopes>();
         container.RegisterSingleton<ServerNetworkedEventPolicy>();

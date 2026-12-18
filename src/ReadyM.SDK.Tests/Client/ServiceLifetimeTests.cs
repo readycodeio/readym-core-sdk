@@ -1,6 +1,5 @@
 ﻿using ReadyM.SDK.Archetypes;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Services;
 using ReadyM.SDK.TestHarness;
@@ -114,8 +113,8 @@ public class ServiceLifetimeTests
         var container = new Container();
 
         container.Init();
-        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
 
         // The services these tests are about, as their generated registrations put them in the scan's container
         Bookends.ServiceRegistration.Register(container);

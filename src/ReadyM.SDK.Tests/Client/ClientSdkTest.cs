@@ -3,7 +3,6 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using ReadyM.SDK.Archetypes.Core;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS;
@@ -40,8 +39,8 @@ public abstract class ClientSdkTest : IDisposable
 
         // Init wires ILogger<> to Logger<>, which needs a factory to come from. A game supplies a
         // real one; nothing here reads the output, so a null one keeps the graph resolvable.
-        _container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        _container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        _container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
 
         // The test assembly's entity handlers, native inits and services, and what runs them, as the client's scan and
         // RegisterSdk register them; this harness builds the graph by hand

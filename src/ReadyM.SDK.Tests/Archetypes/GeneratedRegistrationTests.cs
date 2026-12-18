@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using LiteNetLib;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
@@ -6,6 +5,7 @@ using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Archetypes;
 
@@ -28,8 +28,8 @@ public sealed class GeneratedRegistrationTests : IDisposable
         Assert.True(GeneratedShapes.Register(_services, typeof(Station).Assembly));
 
         // Built from the registrations, so registering one component twice would throw here
-        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>(), NullLogger<ModAllComponentRegistry>.Instance);
-        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>(), NullLogger<ModNetworkedComponentRegistry>.Instance);
+        _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>(), new FailOnErrorLogger<ModAllComponentRegistry>());
+        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>());
     }
 
     public void Dispose()

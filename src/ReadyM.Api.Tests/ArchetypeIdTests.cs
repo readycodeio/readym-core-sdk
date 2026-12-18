@@ -1,11 +1,11 @@
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Native.Container;
 using Xunit;
+using ReadyM.Api.Tests.Async;
 
 namespace ReadyM.Api.Tests;
 
@@ -63,7 +63,7 @@ public sealed class ArchetypeIdTests
 
     private static ArchetypeRegistry Build(IArchetypeShapeBindings[] bindings, params Action<IArchetypeRegistry>[] registrations)
     {
-        var archetypes = new ArchetypeRegistry(new EntityStore(), NullLogger.Instance,
+        var archetypes = new ArchetypeRegistry(new EntityStore(), new FailOnErrorLogger(),
             registrations.Select(configure => new Registration(configure)).ToArray(), bindings);
         archetypes.SetThread(Thread.CurrentThread);
         return archetypes;

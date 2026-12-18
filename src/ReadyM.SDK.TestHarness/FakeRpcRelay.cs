@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.Interop;
@@ -50,7 +49,7 @@ internal sealed unsafe class FakeRpcRelay
         },
         new FixedNetworkTime(),
         new NoChangeTracking(),
-        NullLogger.Instance);
+        new FailOnErrorLogger());
 
     public void Deliver(RelayMessageCode code, PlayerId sender, NetDataWriter body, DimensionId dimension)
     {
