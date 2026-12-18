@@ -20,9 +20,8 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// one's delivery method. Bound in step 1, it carries each component, with its delivery method and its five networked
 /// pointers, to the AOT side's ModNetworkedComponentRegistration, and owns the serializers those pointers call.
 /// </summary>
-internal sealed class ModNetworkedComponentRegistry(
-    IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger)
-    : ComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, DeliveryMethod>(registrations),
+internal sealed class ModNetworkedComponentRegistry
+    : ComponentRegistryBase<INetworkedComponentRegistry, INetworkedComponent, DeliveryMethod>,
         INetworkedComponentRegistry, IDisposable
 {
     /// <summary>What it calls on the AOT side: ModNetworkedComponentRegistration's methods.</summary>
@@ -49,7 +48,15 @@ internal sealed class ModNetworkedComponentRegistry(
     }
 
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
-    private readonly PinnedDelegateStore _delegateStore = new(logger);
+    private readonly PinnedDelegateStore _delegateStore;
+
+    public ModNetworkedComponentRegistry(
+        IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger)
+        : base(registrations)
+    {
+        // After the registrations, so a constructor that throws leaves nothing to dispose
+        _delegateStore = new PinnedDelegateStore(logger);
+    }
 
     // FixMe(2026-10-18-twins-invariant): both set in Bind step 5 after this exists. They become declared dependencies.
     internal IChangeTrackingStore? ChangeTracking { get; set; }
