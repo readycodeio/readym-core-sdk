@@ -5,6 +5,7 @@ using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Archetypes;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Events;
@@ -75,5 +76,12 @@ internal static class DependencyInjectionExtensions
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();
 #endif
+
+        // The core shapes, which no mod carries
+        {
+            // FixMe(2026-10-19-twins-scan-sdk): Apply fills the SDK's statics for the core shapes. They are registered
+            // in the container instead.
+            GeneratedShapes.Apply(typeof(World).Assembly);
+        }
     }
 }

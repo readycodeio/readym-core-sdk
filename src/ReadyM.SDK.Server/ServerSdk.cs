@@ -3,6 +3,7 @@ using ReadyM.Api.DI;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Entities;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Server.Systems;
@@ -26,6 +27,14 @@ internal static class ServerSdk
 
         // Starts the services, as the scan's first hosted service
         services.RegisterSingleton<IHostedService, ServiceStarter>();
+
+        // The core shapes (World, Area, Cell, Dimension, Player), which no mod carries
+        {
+            // FixMe(2026-10-19-twins-scan-sdk): Apply fills the SDK's statics for the core shapes. They are registered
+            // in the container instead.
+            GeneratedShapes.Apply(typeof(World).Assembly);
+        }
+        GeneratedShapes.Register(services, typeof(World).Assembly);
     }
 
     /// <summary>The services and registries a mod resolves out of, done once for the container they share.</summary>

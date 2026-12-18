@@ -7,4 +7,9 @@ namespace ReadyM.Relay.Server.Sdk.Interop;
 public struct ModLoadSettings
 {
     public required NativeString256 ModDirectory;
+
+    // The relay's mod folders and its stated order, as data; the AOT side owns both lists
+    public required NativeList<NativeString256> ModFolders;
+
+    public required NativeList<NativeString256> LoadOrder;
 }
