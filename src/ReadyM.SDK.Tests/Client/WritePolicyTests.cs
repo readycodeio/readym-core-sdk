@@ -6,6 +6,7 @@ using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -31,7 +32,7 @@ public class WritePolicyTests : IDisposable
     private Rig Spawn(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new Directory(policy));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent());
 
         return Shaped<Rig>(new EntityHandle(entity.RawEntity, api));
@@ -44,11 +45,11 @@ public class WritePolicyTests : IDisposable
     private Rig SpawnWithRoster(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes, new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new Directory(policy));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent(), new RosterComponent());
         var handle = new EntityHandle(entity.RawEntity, api);
 
-        NativeInitRegistry.InitAll(handle, RosterAccessors.Components);
+        new NativeInitRegistration<RosterComponent>().Init(handle);
 
         return Shaped<Rig>(handle);
     }

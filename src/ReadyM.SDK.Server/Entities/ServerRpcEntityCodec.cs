@@ -17,10 +17,10 @@ public static class ServerRpcEntityCodec
     /// <inheritdoc cref="RpcEntityCodec.TryRead{T}(ReadyM.Api.Multiplayer.RPC.RpcBase, NetDataReader, out T, string, string)"/>
     public static bool TryRead<T>(ServerRpcHandlersBase handlers, NetDataReader reader, out T shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
-        => RpcEntityCodec.TryRead(RpcEntityCodec.World(handlers.RpcEntities), reader, out shape, handler, parameter);
+        => RpcEntityCodec.TryRead(handlers.Entities, handlers.Logger, reader, out shape, handler, parameter);
 
     /// <inheritdoc cref="RpcEntityCodec.TryReadOptional{T}(ReadyM.Api.Multiplayer.RPC.RpcBase, NetDataReader, out T?, string, string)"/>
     public static bool TryReadOptional<T>(ServerRpcHandlersBase handlers, NetDataReader reader, out T? shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
-        => RpcEntityCodec.TryReadOptional(RpcEntityCodec.World(handlers.RpcEntities), reader, out shape, handler, parameter);
+        => RpcEntityCodec.TryReadOptional(handlers.Entities, handlers.Logger, reader, out shape, handler, parameter);
 }

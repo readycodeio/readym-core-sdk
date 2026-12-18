@@ -1,6 +1,8 @@
 ﻿using Friflo.Engine.ECS;
+using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Mapping;
+using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Mapping.Policies.Data.Common;
 using ReadyM.Api.Mapping.Tags;
 
@@ -20,13 +22,12 @@ public class PropagationDataPolicyTests
 
     private struct ServerOwned : IServerAuthoritative;
 
-    private readonly DataSideChannel _channel = new();
+    private readonly DataSideChannel _channel = new(new NativeComponentRegistry([]));
     private readonly MappingPolicyDirectory _directory;
 
     public PropagationDataPolicyTests()
     {
-        _directory = new MappingPolicyDirectory(_channel);
-        _directory.RegisterDefaultData(new PropagationDataPolicyFactory(_channel));
+        _directory = new MappingPolicyDirectory(_channel, [new PropagationDataPolicyFactory(_channel)], []);
     }
 
     [Fact]
@@ -94,5 +95,21 @@ public class PropagationDataPolicyTests
     public void A_component_that_says_nothing_is_refused()
     {
         Assert.Throws<ArgumentException>(() => _directory.ForData(typeof(Entity)));
+    }
+
+    /// <summary>The first factory it is built with that supports a component gives that component's policy.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_first_supporting_factory_in_construction_order_wins(bool allowingFirst)
+    {
+        var allowing = new FuncDataPolicyFactory<Entity>(_ => true, _ => true, _ => true, _ => true);
+        var refusing = new FuncDataPolicyFactory<Entity>(_ => false, _ => false, _ => false, _ => false);
+        IMappingDataPolicyFactory[] factories = allowingFirst ? [allowing, refusing] : [refusing, allowing];
+
+        var policy = new MappingPolicyDirectory(_channel, factories, []).ForData(typeof(BothWays));
+
+        Assert.Equal(allowingFirst, policy.CanSetFromApi(default));
+        Assert.Equal(allowingFirst, policy.ShouldEcsCopyToGame(default));
     }
 }

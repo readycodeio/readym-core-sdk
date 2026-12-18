@@ -91,40 +91,8 @@ internal class ServiceGenerator : IIncrementalGenerator
             if (read.Disposable)
                 Lifetime(writer, $"void {ArchetypeNames.Disposable}.Dispose()", read.Stop);
 
-            writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-
-            using (writer.Braces("internal static class Registration"))
-            {
-                // A module initializer runs this where the target has one, and the mod loader runs
-                // it for every assembly it loads. Watching a shape appends, so saying it twice
-                // would run the handler twice.
-                writer.Line("private static bool _registered;");
-                writer.Line();
-
-                if (ExtendsEmitter.HasModuleInitializer(compilation))
-                    writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-                using (writer.Braces("public static void Register()"))
-                {
-                    using (writer.Braces("if (_registered)"))
-                        writer.Line("return;");
-
-                    writer.Line();
-                    writer.Line("_registered = true;");
-                    writer.Line();
-
-                    if (read.Update is not null)
-                        writer.Line($"{ArchetypeNames.ServiceRegistry}.Register<{name}>({Order(read.Order)});");
-                    else
-                        writer.Line($"{ArchetypeNames.ServiceRegistry}.Hold<{name}>();");
-
-                    foreach (var (method, shape) in read.Watching)
-                        Watch(writer, name, method, shape, "ObserveCreated");
-
-                    foreach (var (method, shape) in read.Leaving)
-                        Watch(writer, name, method, shape, "ObserveDeleted");
-                }
-            }
+            foreach (var watch in Watches(read))
+                Watch(writer, compilation, name, watch);
 
             // What the scan registers for it, through the SDK's helper
             writer.Line();
@@ -277,32 +245,60 @@ internal class ServiceGenerator : IIncrementalGenerator
         writer.Line();
     }
 
-    /// <summary>
-    /// The shape is what the handler is handed in to, since the component behind it never leaves the
-    /// assembly that declared it. The service is resolved as the handler runs, not now: the
-    /// container is still being filled, and the switch is read then for the same reason.
-    /// </summary>
-    private static void Watch(
-        SourceWriter writer,
-        string service,
-        IMethodSymbol method,
-        INamedTypeSymbol shape,
-        string watchPoint)
+    /// <summary>One handler of a service watching a shape, and the registration class it gets.</summary>
+    internal readonly struct WatchOf(string className, IMethodSymbol method, INamedTypeSymbol shape, bool leaving)
     {
-        var name = shape.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        public string ClassName { get; } = className;
 
-        writer.Line();
-        writer.Line($"{name}.{watchPoint}(static (in {ArchetypeNames.EntityHandle} handle) =>");
-        writer.Line("{");
-        writer.Line($"    var service = {ArchetypeNames.CreateHandlers}.Services.Resolve<{service}>();");
-        writer.Line();
+        public IMethodSymbol Method { get; } = method;
 
-        // The watch itself stays, since a service can be switched back on and taking it off and
-        // putting it back would move the handler to the end of the list every time.
-        writer.Line("    if (!service.Enabled)");
-        writer.Line("        return;");
-        writer.Line();
-        writer.Line($"    service.{method.Name}(new {name}(handle));");
-        writer.Line("});");
+        public INamedTypeSymbol Shape { get; } = shape;
+
+        public bool Leaving { get; } = leaving;
+    }
+
+    /// <summary>
+    /// The service's watches, create then delete, one per watched shape: <c>{Method}Watch</c> and
+    /// <c>{Method}DeleteWatch</c>, numbered from 2 on a repeated method name.
+    /// </summary>
+    internal static IReadOnlyList<WatchOf> Watches(ServiceShape.Service read)
+    {
+        var found = new List<WatchOf>();
+        var used = new Dictionary<string, int>();
+
+        foreach (var (method, shape) in read.Watching)
+            found.Add(new WatchOf(Numbered(used, method.Name + "Watch"), method, shape, leaving: false));
+
+        foreach (var (method, shape) in read.Leaving)
+            found.Add(new WatchOf(Numbered(used, method.Name + "DeleteWatch"), method, shape, leaving: true));
+
+        return found;
+    }
+
+    private static string Numbered(Dictionary<string, int> used, string name)
+    {
+        used.TryGetValue(name, out var count);
+        used[name] = ++count;
+
+        return count == 1 ? name : name + count;
+    }
+
+    /// <summary>
+    /// The shape hands over the components it is made of, since they never leave the assembly that declared it. The
+    /// switch is read as the handler runs, so a switched-off service keeps its place among the watchers.
+    /// </summary>
+    private static void Watch(SourceWriter writer, Compilation compilation, string service, WatchOf watch)
+    {
+        var shape = watch.Shape.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        EntityHandlerRegistrationEmitter.Emit(
+            writer,
+            compilation,
+            watch.ClassName,
+            watch.Leaving ? ArchetypeNames.DeleteHandlerRegistration : ArchetypeNames.CreateHandlerRegistration,
+            $"{shape}.WatchedComponents",
+            declaredByShape: false,
+            [(service, "service")],
+            ["if (!_service.Enabled)", "    return;", "", $"_service.{watch.Method.Name}(new {shape}(handle));"]);
     }
 }

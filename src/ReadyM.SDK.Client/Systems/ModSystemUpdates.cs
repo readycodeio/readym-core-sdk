@@ -1,38 +1,58 @@
 ﻿using Friflo.Engine.ECS.Systems;
-using ReadyM.Api.DI;
+using Microsoft.Extensions.Logging;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Services;
 using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Client.Systems;
 
-/// <summary>Wraps the [Service]s that declared an update into a Friflo system.</summary>
+/// <summary>The [Service]s' updates as a Friflo system: the switch phase, then the updates, as on the server.</summary>
 internal sealed class ModSystemUpdates : BaseSystem
 {
-    private readonly IDependencyContainer _services;
+    private readonly Dictionary<Type, IService> _byType;
+    private readonly ServiceSwitchboard _switchboard;
+    private readonly ILogger _logger;
 
-    private IReadOnlyList<IUpdatingService>? _updating;
+    /// <summary>The updating services in the order their updates run.</summary>
+    private readonly IReadOnlyList<IUpdatingService> _updating;
+
+    private readonly IReadOnlyList<PredictedRaiseRegistry> _predictedRaises;
+
+    private readonly IReadOnlyList<ClientNetworkedEvents> _events;
 
     private ulong _count;
-
-    private List<ClientNetworkedEvents>? _events;
-
-    private List<PredictedRaiseRegistry>? _predictedRaises;
 
     /// <summary>What each service's update cost, while the client's metrics want it.</summary>
     internal ServiceTimings Timings { get; } = new();
 
-    public ModSystemUpdates(IDependencyContainer services)
+    /// <exception cref="ServiceOrderException">The update constraints contain a cycle.</exception>
+    /// <exception cref="InvalidOperationException">An updating service has no declaration of its update order.</exception>
+    public ModSystemUpdates(
+        IEnumerable<IService> services,
+        IEnumerable<ServiceDeclaration> orders,
+        ServiceSwitchboard switchboard,
+        IEnumerable<PredictedRaiseRegistry> predictedRaises,
+        IEnumerable<INetworkedEvents> networkedEvents,
+        ILogger logger)
     {
-        if (!ServiceRegistry.RegisteredFor(services))
-        {
-            throw new InvalidOperationException(
-                "The services the mods declared are not registered on this container. Call "
-                + nameof(DependencyInjectionExtensions.RegisterModDeclarations)
-                + " once the mod assemblies are loaded and before their entry points run.");
-        }
+        var all = services.ToList();
+        var orderOf = orders.ToDictionary(declaration => declaration.Service, declaration => declaration.Order);
 
-        _services = services;
+        _byType = all.ToDictionary(service => service.GetType());
+        _switchboard = switchboard;
+        _logger = logger;
+        _predictedRaises = [.. predictedRaises];
+        _events = [.. networkedEvents.OfType<ClientNetworkedEvents>()];
+
+        _updating = ServiceOrdering.Sort(
+            all.OfType<IUpdatingService>().ToList(),
+            service => service.GetType(),
+            service => orderOf.TryGetValue(service.GetType(), out var order)
+                ? order
+                : throw new InvalidOperationException(
+                    $"{service.GetType().FullName} updates but declares no update order; register it through "
+                    + "ServiceRegistrationHelper.RegisterUpdating."),
+            ServiceOrdering.WarnUnknown(logger));
     }
 
     public override string Name => "Mod systems";
@@ -42,15 +62,11 @@ internal sealed class ModSystemUpdates : BaseSystem
         if (!ModSystems.Running)
             return;
 
-        _updating ??= ServiceRegistry.Resolve(_services);
+        SwitchServices();
 
         var moment = new UpdateTime(Tick.deltaTime, Tick.time, _count++);
 
-        // Before the mods, so a prediction that timed out is rolled back before any of them reads anything.
-        // Asked for as a set, because a host that wired no event raising has none.
-        _predictedRaises ??= _services.ResolveAll<PredictedRaiseRegistry>().ToList();
-        _events ??= _services.ResolveAll<INetworkedEvents>().OfType<ClientNetworkedEvents>().ToList();
-
+        // Before the mods, so a prediction that timed out is rolled back before any of them reads anything
         foreach (var events in _events)
             events.Now = Tick.time;
 
@@ -65,5 +81,28 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         foreach (var service in _updating)
             service.Update(in moment);
+    }
+
+    // Applies the requested enables and then the requested disables, each pass draining what its own switches request.
+    private void SwitchServices()
+    {
+        while (_switchboard.TryTakeEnable(out var type))
+            Switch(type, true);
+
+        // Requests made from here on wait for the next frame, so the enables an OnDisabled asks for are not taken now
+        while (_switchboard.TryTakeDisable(out var type))
+            Switch(type, false);
+    }
+
+    private void Switch(Type type, bool enabled)
+    {
+        if (!_byType.TryGetValue(type, out var service))
+        {
+            _logger.LogWarning("{Service} is not a [Service] of these mods, so switching it was dropped.", type.Name);
+            return;
+        }
+
+        service.Switch.Set(enabled);
+        service.Switched(enabled);
     }
 }

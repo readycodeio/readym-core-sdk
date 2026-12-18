@@ -58,7 +58,7 @@ public class NetworkedEventThreadTests : IDisposable
             new PingContract(),
             [new Handlers(_ran)],
             _rpc,
-            new NetworkedEventEntityReader(new RpcEntities(api, NullLogger.Instance)),
+            new NetworkedEventEntityReader(api, new FailOnErrorLogger()),
             new ServerNetworkedEventPolicy(scopes),
             scopes,
             new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers())));

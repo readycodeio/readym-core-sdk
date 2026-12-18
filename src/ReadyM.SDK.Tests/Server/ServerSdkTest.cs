@@ -54,15 +54,18 @@ public abstract class ServerSdkTest : IDisposable
         Relay.RegisterShapes(typeof(Npc).Assembly);
         Api = Relay.CreateEntityApi();
 
-        // What ServerSdk.Use does for create handlers: the post-create callback wraps an entity in this api, and the
-        // handlers resolve the services they are declared in out of this container
-        ExtensionNativeInit.Use(Api);
+        // What the managed mod side's scan and post-create callback do: the test assembly's entity handlers, built with
+        // the services they take, run on every entity the relay creates
         var container = new TestContainer();
         container.Init();
         container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         container.RegisterSingleton<ILogger>(NullLogger.Instance);
-        CreateHandlerRegistry.Use(container);
-        ServiceRegistry.RegisterAll(container);
+        GeneratedShapes.RegisterEntityHandlersFixMe(container, typeof(ServerSdkTest).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(container, typeof(ServerSdkTest).Assembly);
+        container.RegisterSingleton<ServiceSwitchboard>();
+        container.RegisterMapping<IServices, ServiceSwitchboard>();
+        container.RegisterSingleton<EntityHandlerRegistry>();
+        Relay.UsePostCreateInit(new ExtensionNativeInit(Api, container.Resolve<EntityHandlerRegistry>(), Relay.ComponentsById).Run);
         Container = container;
         Entities = new ServerEntities(Api);
     }

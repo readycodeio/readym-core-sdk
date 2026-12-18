@@ -25,6 +25,10 @@ public class MappedEventManagerTests
         }
     }
 
+    // The id the C++ side sets as T::Id: the event's index in the registry's component types
+    private static int NativeEventId()
+        => new NativeComponentRegistry([new TestEventsRegistration()]).GetComponentTypes().IndexOf(typeof(NativeEvent));
+
     /// <param name="ecsThread">The thread the ECS runs on; with none yet, an ECS handler runs at once.</param>
     private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager(Thread? ecsThread)
     {
@@ -38,20 +42,6 @@ public class MappedEventManagerTests
         container.Register<IMappingEventPolicyFactory, AlwaysPropagatesEventPolicyFactory>();
 
         container.RegisterMany<NativeMappingPolicyDirectory>(serviceTypeCondition: type => type.IsInterface, nonPublicServiceTypes: true);
-        container.RegisterInitializer<IMappingPolicyDirectory>((iface, s) =>
-        {
-            var mapping = (MappingPolicyDirectory)iface;
-
-            foreach (var factory in s.ResolveMany<IMappingDataPolicyFactory>())
-            {
-                mapping.RegisterDefaultData(factory);
-            }
-
-            foreach (var factory in s.ResolveMany<IMappingEventPolicyFactory>())
-            {
-                mapping.RegisterDefaultEvent(factory);
-            }
-        });
 
 
         var loggerFactory = LoggerFactory.Create(builder => { builder.AddConsole(); });
@@ -209,7 +199,7 @@ public class MappedEventManagerTests
         try
         {
             Marshal.StructureToPtr(ev, evPtr, false);
-            manager.NotifyEcsIfApplicable(NativeEvent.Id, evPtr);
+            manager.NotifyEcsIfApplicable(NativeEventId(), evPtr);
         }
         finally
         {
@@ -318,7 +308,7 @@ public class MappedEventManagerTests
             try
             {
                 Marshal.StructureToPtr(new NativeEvent { Actor = IntPtr.Zero, IntValue = 7 }, evPtr, false);
-                manager.NotifyEcsIfApplicable(NativeEvent.Id, evPtr);
+                manager.NotifyEcsIfApplicable(NativeEventId(), evPtr);
             }
             finally
             {

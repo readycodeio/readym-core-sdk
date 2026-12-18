@@ -1,4 +1,5 @@
-﻿using Friflo.Engine.ECS;
+﻿using ReadyM.SDK.Client;
+using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
@@ -10,9 +11,9 @@ using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -41,7 +42,7 @@ public class NetworkedEntityTests : IDisposable
         var store = new EntityStore();
 
         // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
-        Archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        Archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
 
         _container.RegisterSingleton(store);
         _container.RegisterSingleton(Archetypes);
@@ -49,12 +50,19 @@ public class NetworkedEntityTests : IDisposable
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
-        CreateHandlerRegistry.Use(_container);
+        // The test assembly's entity handlers, native inits and services, as the client's scan registers them
+        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(NetworkedEntityTests).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(_container, typeof(NetworkedEntityTests).Assembly);
+        _container.RegisterSingleton<EntityHandlerRegistry>();
+        _container.RegisterSingleton<ClientEntityLifecycle>();
 
-        _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
+        _container.RegisterSingleton<ClientEntityApi>();
+        _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
 
         Archetypes.SetThread(Thread.CurrentThread);
+
+        _container.StartEntityLifecycle();
 
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();

@@ -67,16 +67,26 @@ public class RegistrationAggregatorTests(ITestOutputHelper output)
 
     [Fact]
     public void It_names_every_service()
-        => Assert.Contains("global::Mod.Bookkeeping.Registration.Register();", Generated(Source));
+        => Assert.Contains("global::Mod.Bookkeeping.ServiceRegistration.Register(services);", Generated(Source));
 
     /// <summary>A shape's own handler registers from inside the shape, which is just as easy to miss.</summary>
     [Fact]
     public void It_names_what_a_shape_handles_for_itself()
-        => Assert.Contains("global::Mod.Stamped.OnCreatedRegistration.Register();", Generated(Source));
+        => Assert.Contains("global::Mod.Stamped.OnCreatedRegistration.Register(services);", Generated(Source));
 
-    /// <summary>Its loader finds and creates the entry point, so RegisterAll has nothing of it to run.</summary>
+    /// <summary>A service's watch registers beside the shapes' own handlers, in the entity handlers' helper.</summary>
     [Fact]
-    public void An_entry_adds_nothing_to_RegisterAll()
+    public void It_names_what_a_service_watches()
+    {
+        var generated = Generated(Source);
+
+        Assert.Contains("internal static class GeneratedEntityHandlerRegistrationHelper", generated);
+        Assert.Contains("global::Mod.Bookkeeping.TrackWatch.Register(services);", generated);
+    }
+
+    /// <summary>Its loader finds and creates the entry point, so no helper has anything of it to run.</summary>
+    [Fact]
+    public void An_entry_adds_nothing_to_the_helpers()
         => Assert.DoesNotContain("global::Mod.Entry", Generated(Source));
 
     /// <summary>
@@ -84,7 +94,7 @@ public class RegistrationAggregatorTests(ITestOutputHelper output)
     /// </summary>
     [Fact]
     public void It_names_a_mods_config()
-        => Assert.Contains("global::Mod.Settings.Registration.Register();", Generated(Source));
+        => Assert.Contains("global::Mod.Settings.Registration.Register(services, modDirectory, logger);", Generated(Source));
 
     /// <summary>Nothing is written for a config the analyzer refuses, so naming it would not compile.</summary>
     [Fact]

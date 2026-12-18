@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using ReadyM.Api.Compat;
 
 namespace ReadyM.Api.ECS.Registry;
@@ -13,13 +12,8 @@ namespace ReadyM.Api.ECS.Registry;
 internal class NativeComponentRegistry(IEnumerable<INativeComponentRegistration> registrations)
     : IdComponentRegistryBase<INativeComponentRegistry, ValueType>(registrations, MaxComponents), INativeComponentRegistry
 {
-    // Each id crosses to the native side as an int (the types' static Id fields, the C++ side's IdSetter)
+    // Each id crosses to the native side as an int (the C++ side's IdSetter)
     private const int MaxComponents = int.MaxValue;
-
-    // FixMe(2026-10-19-twins-scan-sdk): sets each type's static Id field to its id, a stateful static. It goes with the
-    // SDK's other statics.
-    protected override void OnIdAssigned(int id, RegisteredComponent component)
-        => component.Type!.GetField("Id", BindingFlags.Static | BindingFlags.Public)?.SetValue(null, id);
 
     public List<Type> GetComponentTypes()
         => RegisteredComponents.Select(component => component.Type!).ToList();

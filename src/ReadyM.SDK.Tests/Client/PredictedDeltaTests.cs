@@ -1,3 +1,4 @@
+using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
@@ -13,10 +14,10 @@ using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -46,7 +47,7 @@ public class PredictedDeltaTests : IDisposable
         var store = new EntityStore();
 
         // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
-        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
         _archetypes.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(store);
@@ -55,13 +56,20 @@ public class PredictedDeltaTests : IDisposable
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
-        CreateHandlerRegistry.Use(_container);
+        // The test assembly's entity handlers, native inits and services, as the client's scan registers them
+        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(PredictedDeltaTests).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(_container, typeof(PredictedDeltaTests).Assembly);
+        _container.RegisterSingleton<EntityHandlerRegistry>();
+        _container.RegisterSingleton<ClientEntityLifecycle>();
 
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
-        _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
+        _container.RegisterSingleton<ClientEntityApi>();
+        _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
+
+        _container.StartEntityLifecycle();
 
         Entities = _container.Resolve<IEntities>();
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();

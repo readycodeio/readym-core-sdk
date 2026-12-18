@@ -512,7 +512,7 @@ public class ReplicationTests(ITestOutputHelper output)
     [Fact]
     public void A_handler_hangs_on_everything_the_shape_is_made_of()
         => Assert.Contains(
-            "CreateHandlerRegistry.Register(global::Mod.SubjectAccessors.Components,",
+            "    : base(global::Mod.SubjectAccessors.Components, declaredByShape: true)",
             Generated("""
                 [Archetype(Networked = false)]
                 public readonly partial struct Subject
@@ -522,11 +522,30 @@ public class ReplicationTests(ITestOutputHelper output)
                 }
                 """));
 
-    /// <summary>What it asks for comes from the game's services, resolved as it runs rather than before.</summary>
+    /// <summary>What it asks for is its registration's constructor's, built with the registration.</summary>
     [Fact]
     public void A_create_handler_is_handed_what_it_asked_for()
         => Assert.Contains(
-            "Services.Resolve<global::Core.LocalComponent>()",
+            """
+                internal sealed class OnCreatedRegistration : global::ReadyM.SDK.Archetypes.CreateHandlerRegistration
+                {
+                    private readonly global::Core.LocalComponent _needed;
+
+                    public OnCreatedRegistration(global::Core.LocalComponent needed)
+                        : base(global::Mod.SubjectAccessors.Components, declaredByShape: true)
+                    {
+                        _needed = needed;
+                    }
+
+                    public static void Register(global::ReadyM.Api.DI.IDependencyContainer services)
+                        => services.RegisterSingleton<global::ReadyM.SDK.Archetypes.CreateHandlerRegistration, OnCreatedRegistration>();
+
+                    protected internal override void Run(in global::ReadyM.SDK.Entities.EntityHandle handle)
+                    {
+                        new global::Mod.Subject(handle).OnCreated(_needed);
+                    }
+                }
+            """.ReplaceLineEndings("\n"),
             Generated("""
                 [ArchetypeMixin(Replication.None)]
                 public readonly partial struct Subject
@@ -536,7 +555,7 @@ public class ReplicationTests(ITestOutputHelper output)
                     [CreateHandler]
                     private void OnCreated(global::Core.LocalComponent needed) { }
                 }
-                """));
+                """).ReplaceLineEndings("\n"));
 
     /// <summary>There is nobody to hand a result to, and nothing for a static one to run on.</summary>
     [Fact]
@@ -572,16 +591,20 @@ public class ReplicationTests(ITestOutputHelper output)
     /// <summary>The mirror of a create handler, and its registration sits inside the shape the same way.</summary>
     [Fact]
     public void A_shape_registers_what_it_asked_to_run_as_one_of_its_entities_goes()
-        => Assert.Contains(
-            "DeleteHandlerRegistry.Register(global::Mod.SubjectAccessors.Components,",
-            Generated("""
-                [Archetype(Networked = false)]
-                public readonly partial struct Subject
-                {
-                    [DeleteHandler]
-                    private void OnDeleted() { }
-                }
-                """));
+    {
+        var generated = Generated("""
+            [Archetype(Networked = false)]
+            public readonly partial struct Subject
+            {
+                [DeleteHandler]
+                private void OnDeleted() { }
+            }
+            """);
+
+        Assert.Contains(
+            "class OnDeletedDeleteRegistration : global::ReadyM.SDK.Archetypes.DeleteHandlerRegistration", generated);
+        Assert.Contains("    : base(global::Mod.SubjectAccessors.Components, declaredByShape: true)", generated);
+    }
 
     /// <summary>A shape may declare both, and they register separately.</summary>
     [Fact]
@@ -884,6 +907,28 @@ public class ReplicationTests(ITestOutputHelper output)
             """);
 
         Assert.DoesNotContain(reported, d => d.Id == "READYM011");
+    }
+
+    /// <summary>
+    /// A collection's memory is given before anything reads it, by a native init the scan registers into the container
+    /// rather than one a module initializer puts in a static registry.
+    /// </summary>
+    [Fact]
+    public void A_shape_holding_a_collection_registers_its_native_init_into_the_container()
+    {
+        var generated = Generated("""
+            [ArchetypeMixin(Replication.OwnershipBased)]
+            public readonly partial struct Subject
+            {
+                private partial global::ReadyM.Native.Container.NativeList<int> Items { get; set; }
+            }
+            """);
+
+        Assert.Contains("internal static class SubjectNativeInit", generated);
+        Assert.Contains("public static void Register(global::ReadyM.Api.DI.IDependencyContainer services)", generated);
+        Assert.Contains("global::ReadyM.SDK.Archetypes.EntityHandlerRegistrationHelper.RegisterNativeInit<", generated);
+        Assert.DoesNotContain("NativeInitRegistry", generated);
+        Assert.DoesNotContain("ModuleInitializer", generated);
     }
 
     /// <summary>

@@ -29,14 +29,6 @@ internal interface IMappingPolicyDirectoryRegistration
         Func<Entity, bool> shouldDeletePropagate)
         where TGameObject : class;
 
-    void RegisterDefaultData(IMappingDataPolicyFactory factory);
-
-    void RegisterDefaultData<TContext>(
-        Func<TContext, bool> shouldEcsCopyToGame,
-        Func<TContext, bool> canSetFromApi,
-        Func<TContext, bool> shouldGameCopyToEcs,
-        Func<TContext, bool> shouldSetLocally);
-    
     void RegisterData<TComponent, TContext>(IMappingDataPolicy<TContext> policy)
         where TComponent : IMappingContext<TContext>
         where TContext : struct;
@@ -47,13 +39,6 @@ internal interface IMappingPolicyDirectoryRegistration
         Func<Entity, bool> shouldGameCopyToEcs,
         Func<Entity, bool> shouldRunLocally)
         where TComponent : IMappingContext<Entity>;
-
-    void RegisterDefaultEvent(IMappingEventPolicyFactory factory);
-
-    void RegisterDefaultEvent<TContext>(
-        Func<TContext, bool> shouldGameEventPropagate,
-        Func<TContext, bool> shouldEcsEventPropagate,
-        ShouldRunLocallyDelegate<TContext> shouldRunLocally);
 
     void RegisterEvent<TEvent, TContext>(IMappingEventPolicy<TContext> policy)
         where TEvent : struct, IEquatable<TEvent>

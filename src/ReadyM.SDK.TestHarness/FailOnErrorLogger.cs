@@ -25,3 +25,14 @@ internal class FailOnErrorLogger : ILogger
         public void Dispose() { }
     }
 }
+
+/// <summary>The same logger for a type that takes a category logger.</summary>
+internal sealed class FailOnErrorLogger<T> : FailOnErrorLogger, ILogger<T>;
+
+/// <summary>Hands out a <see cref="FailOnErrorLogger"/> for every category, for a test that needs a logger factory.</summary>
+internal sealed class FailOnErrorLoggerProvider : ILoggerProvider
+{
+    public ILogger CreateLogger(string categoryName) => new FailOnErrorLogger();
+
+    public void Dispose() { }
+}

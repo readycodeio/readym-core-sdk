@@ -1,4 +1,5 @@
 using System;
+using DryIoc;
 
 namespace ReadyM.Api.DI;
 
@@ -27,4 +28,7 @@ public interface IDependencyRegistrar
 
     /// <summary>A singleton DI builds by running the factory when it first builds the type, never at registration.</summary>
     void RegisterSingleton<TService>(Func<IDependencyResolver, TService> factory, bool replace = false);
+
+    /// <summary>A singleton DI builds by constructor injection and hands to lateBind before anyone receives it.</summary>
+    void RegisterLateBound<TService>(Action<TService, IResolverContext> lateBind) where TService : class;
 }

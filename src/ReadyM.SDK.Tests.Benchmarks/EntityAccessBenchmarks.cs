@@ -1,10 +1,9 @@
 using BenchmarkDotNet.Attributes;
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.ECS.Worlds;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using FrifloEntity = Friflo.Engine.ECS.Entity;
 
 namespace ReadyM.SDK.Tests.Benchmarks;
@@ -37,9 +36,9 @@ public class EntityAccessBenchmarks
     public void Setup()
     {
         var store = new EntityStore();
-        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), ClientWorld.Archetypes(), []);
         _archetypes.SetThread(Thread.CurrentThread);
-        var sdk = new ClientEntities(store, new ClientEntityApi(store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes));
+        var sdk = new ClientEntities(store, ClientWorld.Api(store, _archetypes));
 
         _v1 = sdk.Create<Creep>();
         _v1.Hp = 1f;

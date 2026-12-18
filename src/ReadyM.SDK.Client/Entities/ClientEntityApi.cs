@@ -9,7 +9,6 @@ using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Exceptions;
@@ -24,9 +23,8 @@ internal sealed class ClientEntityApi : IClientEntityApi
     // A shape's archetype is the one under its name in the client's ArchetypeRegistry
     private readonly IArchetypeNames _names;
 
-    // FixMe(2026-10-19-twins-scan-sdk): the policy directory is deferred behind a Lazy. ClientEntityApi takes
-    // IMappingPolicyDirectory, built in its own constructor from the registered factories.
-    private readonly Lazy<IMappingPolicyDirectory>? _policies;
+    // Null in a game with no mapping to the game's objects
+    private readonly IMappingPolicyDirectory? _policies;
 
     /// <summary>The registry an archetype is registered with.</summary>
     private readonly ArchetypeRegistry _archetypes;
@@ -45,7 +43,7 @@ internal sealed class ClientEntityApi : IClientEntityApi
         ILogger<ClientEntityApi> logger,
         IArchetypeNames names,
         ArchetypeRegistry archetypes,
-        Lazy<IMappingPolicyDirectory>? policies = null,
+        IMappingPolicyDirectory? policies = null,
         INetworkedEntityManager? networked = null,
         GuessedValueRegistry? guessedValues = null)
     {
@@ -56,17 +54,10 @@ internal sealed class ClientEntityApi : IClientEntityApi
         _policies = policies;
         _networked = networked;
         _guessedValues = guessedValues;
-
-        store.OnEntityDelete += OnEntityDelete;
     }
 
-    private void OnEntityDelete(EntityDelete going)
-    {
-        if (!DeleteHandlerRegistry.Any)
-            return;
-
-        DeleteHandlerRegistry.RunAll(new EntityHandle(going.Entity.RawEntity, this));
-    }
+    /// <summary>Each entity this api creates, whole; ClientEntityLifecycle runs its native inits and create handlers.</summary>
+    internal event Action<EntityHandle, ComponentSet>? EntityCreated;
 
     public void Predict<TComponent, TValue>(
         RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
@@ -143,7 +134,7 @@ internal sealed class ClientEntityApi : IClientEntityApi
 
         try
         {
-            found = _policies.Value.ForData(component);
+            found = _policies.ForData(component);
         }
         catch (ArgumentException)
         {
@@ -222,20 +213,15 @@ internal sealed class ClientEntityApi : IClientEntityApi
         return _archetypes.CreateEntity(archetype).RawEntity;
     }
 
-    /// <summary>
-    /// A component holding a native collection has no memory until this runs, and what a shape asked
-    /// to run follows it, once the entity is whole.
-    /// </summary>
+    /// <summary>Raises <see cref="EntityCreated"/> for the whole entity.</summary>
+    /// <exception cref="InvalidOperationException">Nothing listens: the game did not call StartEntityLifecycle.</exception>
     private RawEntity Created(RawEntity rawEntity, ComponentSet components)
     {
-        var handle = new EntityHandle(rawEntity, this);
+        if (EntityCreated is not { } created)
+            throw new InvalidOperationException(
+                "Nothing runs this client's entity handlers: call StartEntityLifecycle on the container before creating an entity.");
 
-        if (NativeInitRegistry.Any)
-            NativeInitRegistry.InitAll(handle, components);
-
-        if (CreateHandlerRegistry.Any)
-            CreateHandlerRegistry.RunAll(handle);
-
+        created(new EntityHandle(rawEntity, this), components);
         return rawEntity;
     }
 

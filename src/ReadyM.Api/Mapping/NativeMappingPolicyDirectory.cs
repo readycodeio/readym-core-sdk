@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
@@ -12,11 +13,13 @@ namespace ReadyM.Api.Mapping;
 
 internal class NativeMappingPolicyDirectory(
     DataSideChannel sideChannel,
+    IEnumerable<IMappingDataPolicyFactory> dataFactories,
+    IEnumerable<IMappingEventPolicyFactory> eventFactories,
     INativeComponentRegistry registry,
     IMappedEntityManager<IntPtr> entityMapper,
     EntityStore world,
     ILogger logger
-) : MappingPolicyDirectory(sideChannel), INativeMappingPolicyDirectory
+) : MappingPolicyDirectory(sideChannel, dataFactories, eventFactories), INativeMappingPolicyDirectory
 {
     [StructLayout(LayoutKind.Sequential)]
     public struct ManagedBinding

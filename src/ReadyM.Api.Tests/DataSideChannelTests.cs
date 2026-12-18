@@ -1,4 +1,5 @@
-﻿using ReadyM.Api.Helpers;
+﻿using ReadyM.Api.ECS.Registry;
+using ReadyM.Api.Helpers;
 using ReadyM.Api.Mapping;
 using ReadyM.Api.Tests.TestEvents;
 
@@ -6,10 +7,58 @@ namespace ReadyM.Api.Tests;
 
 public class DataSideChannelTests
 {
+    private sealed class Events : INativeComponentRegistration
+    {
+        public void Register(INativeComponentRegistry registry)
+        {
+            registry.RegisterComponent<OtherNativeEvent>();
+            registry.RegisterComponent<NativeEvent>();
+        }
+    }
+
+    private static NativeComponentRegistry Registry() => new([new Events()]);
+
+    // The ids the C++ side sets as T::Id: each event's place in full name order, whatever order it was registered in
+    private const int NativeEventId = 0;
+    private const int OtherNativeEventId = 1;
+
+    [Fact]
+    public void An_interop_scope_uses_the_index_the_native_side_is_handed()
+    {
+        var registry = Registry();
+        var channel = new DataSideChannel(registry);
+
+        // The entries GetNativeComponentEntry hands the C++ side, by id
+        Assert.Equal(typeof(NativeEvent), registry.GetComponentTypes()[NativeEventId]);
+        Assert.Equal(typeof(OtherNativeEvent), registry.GetComponentTypes()[OtherNativeEventId]);
+
+        using (channel.PushScope<PropagatingToEcsScope<NativeEvent>>())
+        {
+            Assert.True(channel.HasData(PropagationDirection.ToEcs, NativeEventId));
+            Assert.False(channel.HasData(PropagationDirection.ToEcs, OtherNativeEventId));
+        }
+
+        using (channel.PushScope<PropagatingToEcsScope<OtherNativeEvent>>())
+            Assert.True(channel.HasData(PropagationDirection.ToEcs, OtherNativeEventId));
+    }
+
+    [Fact]
+    public void A_scope_of_an_interop_event_the_registry_does_not_hold_throws_naming_it()
+    {
+        var channel = new DataSideChannel(new NativeComponentRegistry([]));
+
+        var thrown = Assert.Throws<InvalidOperationException>(() =>
+        {
+            using var scope = channel.PushScope<PropagatingToEcsScope<NativeEvent>>();
+        });
+
+        Assert.Contains(typeof(NativeEvent).FullName!, thrown.Message);
+    }
+
     [Fact]
     public void HandlesPushingManagedEcsEventScope()
     {
-        var channel = new DataSideChannel();
+        var channel = new DataSideChannel(Registry());
         using (channel.PushScope<PropagatingToEcsScope<ManagedEvent>>())
         {
             Assert.True(channel.HasData<PropagatingToEcsScope<ManagedEvent>>());
@@ -23,7 +72,7 @@ public class DataSideChannelTests
     [Fact]
     public void HandlesPushingManagedGameEventScope()
     {
-        var channel = new DataSideChannel();
+        var channel = new DataSideChannel(Registry());
         using (channel.PushScope<PropagatingToGameScope<ManagedEvent>>())
         {
             Assert.True(channel.HasData<PropagatingToGameScope<ManagedEvent>>());
@@ -37,7 +86,7 @@ public class DataSideChannelTests
     [Fact]
     public void HandlesPushingNestedManagedEventScopes()
     {
-        var channel = new DataSideChannel();
+        var channel = new DataSideChannel(Registry());
 
         Assert.False(channel.HasData<PropagatingToEcsScope<ManagedEvent>>());
         Assert.False(channel.HasData<PropagatingToGameScope<ManagedEvent>>());
@@ -74,30 +123,30 @@ public class DataSideChannelTests
     [Fact]
     public void HandlesPushingNativeScopes()
     {
-        var channel = new DataSideChannel();
+        var channel = new DataSideChannel(Registry());
 
-        using (channel.PushScope(PropagationDirection.ToEcs, NativeEvent.Id))
+        using (channel.PushScope(PropagationDirection.ToEcs, NativeEventId))
         {
-            Assert.True(channel.HasData(PropagationDirection.ToEcs, NativeEvent.Id));
+            Assert.True(channel.HasData(PropagationDirection.ToEcs, NativeEventId));
             Assert.True(channel.HasData<PropagatingToEcsScope<NativeEvent>>());
         }
 
-        Assert.False(channel.HasData(PropagationDirection.ToEcs, NativeEvent.Id));
+        Assert.False(channel.HasData(PropagationDirection.ToEcs, NativeEventId));
         Assert.False(channel.HasData<PropagatingToEcsScope<NativeEvent>>());
     }
 
     [Fact]
     public void HandlesPushingNativeScopesAsManaged()
     {
-        var channel = new DataSideChannel();
+        var channel = new DataSideChannel(Registry());
 
         using (channel.PushScope<PropagatingToGameScope<NativeEvent>>())
         {
-            Assert.True(channel.HasData(PropagationDirection.ToGame, NativeEvent.Id));
+            Assert.True(channel.HasData(PropagationDirection.ToGame, NativeEventId));
             Assert.True(channel.HasData<PropagatingToGameScope<NativeEvent>>());
         }
 
-        Assert.False(channel.HasData(PropagationDirection.ToGame, NativeEvent.Id));
+        Assert.False(channel.HasData(PropagationDirection.ToGame, NativeEventId));
         Assert.False(channel.HasData<PropagatingToGameScope<NativeEvent>>());
     }
 }
