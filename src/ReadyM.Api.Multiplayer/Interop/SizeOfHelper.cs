@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
 
 namespace ReadyM.Api.Multiplayer.Interop;
 
@@ -17,7 +18,7 @@ public struct SizeOfHelper
     [ThreadStatic]
     private static Dictionary<Type, int?>? _cache;
     
-    public static int? SizeOfType(Type type)
+    public static int? SizeOfType(Type type, ILogger logger)
     {
         _cache ??= new();
         
@@ -32,7 +33,7 @@ public struct SizeOfHelper
             }
             catch (Exception e)
             {
-                Console.WriteLine(e);
+                logger.LogError(e, "The size of {Type} cannot be taken", type);
                 size = null;
             }
             
