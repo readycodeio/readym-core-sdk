@@ -55,8 +55,8 @@ internal static class DependencyInjectionExtensions
         => container.Resolve<ClientEntityLifecycle>().Start();
 
     /// <summary>Registers the networked events the assemblies declare, with their coordinators.</summary>
-    // FixMe(2026-10-18-twins-invariant): the scan builds a NetworkedEventRegistry to collect the generated declarations.
-    // They register in the scan themselves, as the server's do in that milestone.
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(this IDependencyContainer container, IEnumerable<Assembly> assemblies, ILogger logger)
     {
         var networkedEvents = new NetworkedEventRegistry(logger);

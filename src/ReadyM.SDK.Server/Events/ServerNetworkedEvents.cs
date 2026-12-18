@@ -1,4 +1,3 @@
-using ReadyM.Api.DI;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
@@ -6,9 +5,15 @@ using ReadyM.SDK.Server.Entities;
 
 namespace ReadyM.SDK.Server.Events;
 
-/// <summary>Raises events from server code, running their stages here and now.</summary>
-internal sealed class ServerNetworkedEvents(IDependencyContainer container, IEntityApi entityApi) : IServerNetworkedEvents
+/// <summary>
+/// Raises events from server code, running their stages here and now, through each event's coordinator, all handed in,
+/// so it holds no container to look one up in (every coordinator is a hosted service, already built by then).
+/// </summary>
+internal sealed class ServerNetworkedEvents(IEnumerable<IServerNetworkedEventCoordinator> coordinators, IEntityApi entityApi) : IServerNetworkedEvents
 {
+    // Each event's coordinator by its event type, built once at construction, as EntityHandlerRegistry builds its tables
+    private readonly Dictionary<Type, IServerNetworkedEventCoordinator> _coordinators = coordinators.ToDictionary(coordinator => coordinator.EventType);
+
     public void Raise<T>(T networkEvent) where T : struct, INetworkedEvent
         => RaiseAs(PlayerId.Server, networkEvent);
 
@@ -17,7 +22,7 @@ internal sealed class ServerNetworkedEvents(IDependencyContainer container, IEnt
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        container.Resolve<ServerNetworkedEventCoordinator<T>>().Raise(networkEvent, origin);
+        Coordinator<T>().Raise(networkEvent, origin);
     }
 
     public void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, INetworkedEvent
@@ -25,8 +30,14 @@ internal sealed class ServerNetworkedEvents(IDependencyContainer container, IEnt
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        container.Resolve<ServerNetworkedEventCoordinator<T>>().RaiseIn(networkEvent, PlayerId.Server, dimension);
+        Coordinator<T>().RaiseIn(networkEvent, PlayerId.Server, dimension);
     }
+
+    // The event's coordinator; an event no walked assembly declares throws, naming it
+    private ServerNetworkedEventCoordinator<T> Coordinator<T>() where T : struct, INetworkedEvent
+        => _coordinators.TryGetValue(typeof(T), out var coordinator)
+            ? (ServerNetworkedEventCoordinator<T>)coordinator
+            : throw new InvalidOperationException($"{typeof(T).Name} is not a networked event any walked assembly declares.");
 
     private bool IsOnWorldThread()
         => entityApi is ServerEntityApi server
