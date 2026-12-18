@@ -88,7 +88,7 @@ public class NetworkedEventsSplitTests
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         container.RegisterSingleton(archetypes);
 
-        container.RegisterReadyMSdk();
+        container.RegisterSdk();
 
         Assert.Same(container.Resolve<IClientNetworkedEvents>(), container.Resolve<INetworkedEvents>());
     }
