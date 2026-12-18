@@ -136,7 +136,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton(rpc);
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         container.RegisterSingleton<INetworkedEventEntityReader>(
-            new NetworkedEventEntityReader(new RpcEntities(api, NullLogger.Instance)));
+            new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(
             new PendingActionUpdater<CommandBufferSynced>(null!, NullLogger.Instance));
         container.RegisterSingleton(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())));

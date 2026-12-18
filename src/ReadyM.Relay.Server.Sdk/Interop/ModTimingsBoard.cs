@@ -20,9 +20,6 @@ namespace ReadyM.Relay.Server.Sdk.Interop;
 /// </remarks>
 internal sealed class ModTimingsBoard
 {
-    /// <summary>The one the mods' runtime posts to and the server's callback reads from.</summary>
-    public static ModTimingsBoard Shared { get; } = new();
-
     /// <summary>Three samples of the server's: one late read does not stop the timing, a watcher gone does.</summary>
     public static readonly long Lease = 3 * Stopwatch.Frequency;
 

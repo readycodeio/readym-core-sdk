@@ -12,7 +12,12 @@ using ReadyM.Api.Mapping.Tags;
 
 namespace ReadyM.Api.Mapping;
 
-internal class MappingPolicyDirectory(DataSideChannel sideChannel) : IMappingPolicyDirectory, IMappingPolicyDirectoryRegistration
+/// <summary>Its default policies are the factories it is built with, applied in registration order.</summary>
+internal class MappingPolicyDirectory(
+    DataSideChannel sideChannel,
+    IEnumerable<IMappingDataPolicyFactory> dataFactories,
+    IEnumerable<IMappingEventPolicyFactory> eventFactories)
+    : IMappingPolicyDirectory, IMappingPolicyDirectoryRegistration
 {
     private readonly object _createDeleteLock = new();
     private readonly Dictionary<(ArchetypeId, Type), IMappingCreateDeletePolicyBase> _createDeletePolicies = new();
@@ -21,11 +26,11 @@ internal class MappingPolicyDirectory(DataSideChannel sideChannel) : IMappingPol
 
     private readonly object _dataLock = new();
     private readonly Dictionary<(Type, Type), IMappingDataPolicyBase> _dataPolicies = new();
-    private readonly List<IMappingDataPolicyFactory> _dataPolicyFactories = [];
+    private readonly List<IMappingDataPolicyFactory> _dataPolicyFactories = [.. dataFactories];
 
     protected readonly object eventLock = new();
     protected readonly Dictionary<(Type, Type), IMappingEventPolicyBase> eventPolicies = new();
-    protected readonly List<IMappingEventPolicyFactory> eventPolicyFactories = [];
+    protected readonly List<IMappingEventPolicyFactory> eventPolicyFactories = [.. eventFactories];
 
     public IMappingCreateDeletePolicy<TGameObject> ForCreateDelete<TGameObject>(ArchetypeId archetypeId)
         where TGameObject : class
@@ -193,21 +198,6 @@ internal class MappingPolicyDirectory(DataSideChannel sideChannel) : IMappingPol
 
     // ---
 
-    public void RegisterDefaultData(IMappingDataPolicyFactory factory)
-    {
-        _dataPolicyFactories.Add(factory);
-    }
-
-    public void RegisterDefaultData<TContext>(
-        Func<TContext, bool> shouldEcsCopyToGame,
-        Func<TContext, bool> canSetFromApi,
-        Func<TContext, bool> shouldGameCopyToEcs,
-        Func<TContext, bool> shouldSetLocally)
-    {
-        var factory = new FuncDataPolicyFactory<TContext>(shouldEcsCopyToGame, canSetFromApi, shouldGameCopyToEcs, shouldSetLocally);
-        RegisterDefaultData(factory);
-    }
-
     public void RegisterData<TComponent, TContext>(IMappingDataPolicy<TContext> policy)
         where TComponent : IMappingContext<TContext>
         where TContext : struct
@@ -231,23 +221,6 @@ internal class MappingPolicyDirectory(DataSideChannel sideChannel) : IMappingPol
     }
 
     // ---
-
-    public void RegisterDefaultEvent(IMappingEventPolicyFactory factory)
-    {
-        eventPolicyFactories.Add(factory);
-    }
-
-    public void RegisterDefaultEvent<TContext>(
-        Func<TContext, bool> shouldGameEventPropagate,
-        Func<TContext, bool> shouldEcsEventPropagate,
-        ShouldRunLocallyDelegate<TContext> shouldRunLocally)
-    {
-        var policyFactory = new FuncEntityEventPolicyFactory<TContext>(
-            shouldGameEventPropagate,
-            shouldEcsEventPropagate,
-            shouldRunLocally);
-        RegisterDefaultEvent(policyFactory);
-    }
 
     public void RegisterEvent<TEvent, TContext>(IMappingEventPolicy<TContext> policy)
         where TEvent : struct, IEquatable<TEvent>

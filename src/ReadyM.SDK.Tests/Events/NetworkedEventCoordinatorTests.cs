@@ -146,7 +146,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     }
 
     private INetworkedEventEntityReader Reader()
-        => new NetworkedEventEntityReader(new RpcEntities(_world.CreateEntityApi(), NullLogger.Instance));
+        => new NetworkedEventEntityReader(_world.CreateEntityApi(), new FailOnErrorLogger());
 
     /// <summary>A server-scoped event, so nothing is sent but refusals.</summary>
     private ServerNetworkedEventCoordinator<Blow> OnServer(Policy policy, params Handlers[] mods)

@@ -1,3 +1,4 @@
+﻿using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
@@ -6,13 +7,16 @@ using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Systems;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -40,7 +44,7 @@ public class RpcEntityCodecTests : IDisposable
         var store = new EntityStore();
 
         // What a game's ArchetypeRegistry holds: every declared shape's archetype, under its full name
-        _archetypes = new ArchetypeRegistry(store, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
         _archetypes.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(store);
@@ -49,14 +53,27 @@ public class RpcEntityCodecTests : IDisposable
         _container.RegisterSingleton<IPlayerIdProvider>(_player);
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
-        CreateHandlerRegistry.Use(_container);
+        // The test assembly's entity handlers, native inits and services, as the client's scan registers them
+        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(RpcEntityCodecTests).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(_container, typeof(RpcEntityCodecTests).Assembly);
+        _container.RegisterSingleton<EntityHandlerRegistry>();
+        _container.RegisterSingleton<ClientEntityLifecycle>();
 
-        _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
+        _container.RegisterSingleton<ClientEntityApi>();
+        _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
-        _container.RegisterSingleton<RpcEntities>();
+
+        // The handlers as DI late-binds them: what they look entity parameters up in, and where a skip is reported
+        _container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
+        _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
+        _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
+        _container.RegisterSingleton<ReceiveSystem>();
+        RpcBase.Register<Handlers>(_container);
+
+        _container.StartEntityLifecycle();
 
         Entities = _container.Resolve<IEntities>();
-        Rpc = new Handlers { RpcEntities = _container.Resolve<RpcEntities>() };
+        Rpc = _container.Resolve<Handlers>();
     }
 
     private IEntities Entities { get; }
@@ -197,17 +214,6 @@ public class RpcEntityCodecTests : IDisposable
 
         Assert.False(RpcEntityCodec.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
         Assert.Single(_warnings.Messages);
-    }
-
-    /// <summary>A host that forgot to set the world is told so, rather than getting a null reference.</summary>
-    [Fact]
-    public void Handlers_without_a_world_say_so()
-    {
-        var message = Sent(w => RpcEntityCodec.WriteOptional(w, (Rig?)null, "rig"));
-
-        var thrown = Assert.Throws<InvalidOperationException>(() => RpcEntityCodec.TryRead(new Handlers(), message, out Rig _, "OnRig", "rig"));
-
-        Assert.Contains("world", thrown.Message);
     }
 
     // -- what cannot be sent -------------------------------------------------------------------------

@@ -26,19 +26,4 @@ public class ServiceCreateHandlerTests : ClientSdkTest
 
         Assert.Equal([7], Container.Resolve<Bookkeeping>().Seen);
     }
-
-    /// <summary>
-    /// A module initializer already ran this assembly's registrations, and a loader calls them again
-    /// for every assembly it loads. Watching a shape appends, so the second call has to do nothing.
-    /// </summary>
-    [Fact]
-    public void A_loader_saying_it_again_does_not_run_the_handler_twice()
-    {
-        GeneratedShapes.Apply(typeof(Bookkeeping).Assembly);
-        GeneratedShapes.Apply(typeof(Bookkeeping).Assembly);
-
-        Entities.Create<Parcel>();
-
-        Assert.Single(Container.Resolve<Bookkeeping>().Seen);
-    }
 }

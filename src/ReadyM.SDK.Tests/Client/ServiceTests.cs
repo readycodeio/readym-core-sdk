@@ -17,8 +17,6 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void A_service_is_one_instance_anything_can_ask_for()
     {
-        ServiceRegistry.RegisterAll(Container);
-
         Assert.Same(Container.Resolve<Counting>(), Container.Resolve<Counting>());
     }
 
@@ -26,8 +24,6 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void A_service_is_handed_the_services_it_asked_for()
     {
-        ServiceRegistry.RegisterAll(Container);
-
         var counting = Container.Resolve<Counting>();
         var auditing = Container.Resolve<Auditing>();
 
@@ -44,8 +40,6 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void A_service_with_nothing_to_run_is_still_one_instance()
     {
-        ServiceRegistry.RegisterAll(Container);
-
         Container.Resolve<Settings>().Difficulty = 5;
 
         Assert.Equal(5, Container.Resolve<Settings>().Difficulty);
@@ -55,9 +49,7 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void A_game_updates_what_it_was_handed()
     {
-        ServiceRegistry.RegisterAll(Container);
-
-        foreach (var service in ServiceRegistry.Resolve(Container))
+        foreach (var service in Container.ResolveAll<IUpdatingService>())
             service.Update(new UpdateTime(0.5f, 10f));
 
         Assert.Equal(1, Container.Resolve<Counting>().Ticks);
@@ -71,24 +63,22 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void A_disabled_service_sits_out_the_games_loop()
     {
-        ServiceRegistry.RegisterAll(Container);
+        Entities.Create<World>();
+        ModSystems.Refresh(Entities);
+        var root = new SystemRoot(Store);
+        root.Add(Container.Resolve<ModSystemUpdates>());
 
         Container.Resolve<IServices>().Disable<Counting>();
-
-        foreach (var service in ServiceRegistry.Resolve(Container))
-            service.Update(new UpdateTime(0.5f, 10f));
+        root.Update(new UpdateTick(0.5f, 10f));
 
         Assert.Equal(0, Container.Resolve<Counting>().Ticks);
         Assert.Equal(0.5f, Container.Resolve<Regeneration>().Healed);
     }
 
-    /// <summary>And what it is handed is only the services that declared an update.</summary>
     [Fact]
     public void A_game_is_not_handed_a_service_with_nothing_to_update()
     {
-        ServiceRegistry.RegisterAll(Container);
-
-        Assert.DoesNotContain(ServiceRegistry.Resolve(Container), service => service is Settings);
+        Assert.DoesNotContain(Container.ResolveAll<IUpdatingService>(), service => service is Settings);
     }
 
     /// <summary>
@@ -103,7 +93,7 @@ public class ServiceTests : ClientSdkTest
 
         var root = new SystemRoot(Store);
 
-        root.Add(new ModSystemUpdates(Container));
+        root.Add(Container.Resolve<ModSystemUpdates>());
 
         root.Update(new UpdateTick(0.5f, 10f));
         root.Update(new UpdateTick(0.25f, 10.25f));
@@ -129,76 +119,20 @@ public class ServiceTests : ClientSdkTest
 
         var root = new SystemRoot(Store);
 
-        root.Add(new ModSystemUpdates(Container));
+        root.Add(Container.Resolve<ModSystemUpdates>());
         root.Update(new UpdateTick(0.5f, 10f));
-
-        ServiceRegistry.RegisterAll(Container);
 
         Assert.Equal(0, Container.Resolve<Counting>().Ticks);
     }
 
-    /// <summary>
-    /// A container stops taking registrations once the game is running, so updating must only ever
-    /// resolve. Registering is the loading window's business, and saying it again on every tick
-    /// brought the server's polling thread down.
-    /// </summary>
-    [Fact]
-    public void Updating_never_registers_anything()
-    {
-        ServiceRegistry.RegisterAll(Container);
-
-        var closed = new Closed(Container);
-
-        foreach (var service in ServiceRegistry.Resolve(closed))
-            service.Update(new UpdateTime(0.5f, 10f));
-
-        Assert.Equal(1, Container.Resolve<Counting>().Ticks);
-    }
-
-    /// <summary>An update reads the clock off the service rather than being handed it.</summary>
     [Fact]
     public void The_clock_a_service_reads_is_the_one_it_was_updated_with()
     {
-        ServiceRegistry.RegisterAll(Container);
-
         var regeneration = Container.Resolve<Regeneration>();
 
         ((IUpdatingService)regeneration).Update(new UpdateTime(0.25f, 1f));
         ((IUpdatingService)regeneration).Update(new UpdateTime(0.25f, 2f));
 
         Assert.Equal(0.5f, regeneration.Healed);
-    }
-
-    /// <summary>
-    /// Answers what it is asked for and refuses to be added to, the way a container does once the
-    /// game is running.
-    /// </summary>
-    private sealed class Closed(IDependencyContainer inner) : IDependencyContainer
-    {
-        public T Resolve<T>() => inner.Resolve<T>();
-
-        public IEnumerable<T> ResolveAll<T>() => inner.ResolveAll<T>();
-
-        public void RegisterSingleton<TService>(bool replace = false) => throw Refused();
-
-        public void RegisterSingleton<TService>(TService instance, bool replace = false) => throw Refused();
-
-        public void RegisterSingleton<TService>(Type implementationType, bool replace = false) => throw Refused();
-
-        public void RegisterSingleton<TService, TImplementation>(bool replace = false)
-            where TImplementation : TService
-            => throw Refused();
-
-        public void RegisterSingleton<TService, TImplementation>(TImplementation instance, bool replace = false)
-            where TImplementation : TService
-            => throw Refused();
-
-        public void RegisterMapping<TRole, TService>() where TService : TRole => throw Refused();
-
-        public void RegisterSingleton<TService>(Func<IDependencyResolver, TService> factory, bool replace = false)
-            => throw Refused();
-
-        private static InvalidOperationException Refused()
-            => new("Container does not allow further registrations.");
     }
 }

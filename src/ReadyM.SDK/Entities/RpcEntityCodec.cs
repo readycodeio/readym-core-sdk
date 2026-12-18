@@ -43,30 +43,30 @@ public static class RpcEntityCodec
     /// <returns>False, with a warning logged, when this end has no such entity or it is not a <typeparamref name="T"/>.</returns>
     public static bool TryRead<T>(RpcBase handlers, NetDataReader reader, out T shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
-        => TryRead(World(handlers.RpcEntities), reader, out shape, handler, parameter);
+        => TryRead(handlers.Entities, handlers.Logger, reader, out shape, handler, parameter);
 
     /// <summary>Reads an optional parameter and finds the entity it names, as <typeparamref name="T"/>, or null when it was sent as null.</summary>
     /// <returns>False, with a warning logged, when it names an entity this end does not have or that is not a <typeparamref name="T"/>.</returns>
     public static bool TryReadOptional<T>(RpcBase handlers, NetDataReader reader, out T? shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
-        => TryReadOptional(World(handlers.RpcEntities), reader, out shape, handler, parameter);
+        => TryReadOptional(handlers.Entities, handlers.Logger, reader, out shape, handler, parameter);
 
-    /// <summary>What both ends' reads come down to, once the world the handlers were given is in hand.</summary>
-    internal static bool TryRead<T>(RpcEntities world, NetDataReader reader, out T shape, string handler, string parameter)
+    /// <summary>What both ends' reads come down to, given the entity api and logger the handlers were bound to.</summary>
+    internal static bool TryRead<T>(IEntityApi api, ILogger logger, NetDataReader reader, out T shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
     {
         var id = ReadId(reader);
 
-        if (id is { } named && TryFind(world, named, out shape))
+        if (id is { } named && TryFind(api, named, out shape))
             return true;
 
-        Skipped<T>(world, id, handler, parameter);
+        Skipped<T>(logger, id, handler, parameter);
         shape = default;
         return false;
     }
 
-    /// <inheritdoc cref="TryRead{T}(RpcEntities, NetDataReader, out T, string, string)"/>
-    internal static bool TryReadOptional<T>(RpcEntities world, NetDataReader reader, out T? shape, string handler, string parameter)
+    /// <inheritdoc cref="TryRead{T}(IEntityApi, ILogger, NetDataReader, out T, string, string)"/>
+    internal static bool TryReadOptional<T>(IEntityApi api, ILogger logger, NetDataReader reader, out T? shape, string handler, string parameter)
         where T : struct, IArchetypeQueryable
     {
         if (ReadId(reader) is not { } id)
@@ -75,21 +75,16 @@ public static class RpcEntityCodec
             return true;
         }
 
-        if (TryFind(world, id, out T found))
+        if (TryFind(api, id, out T found))
         {
             shape = found;
             return true;
         }
 
-        Skipped<T>(world, id, handler, parameter);
+        Skipped<T>(logger, id, handler, parameter);
         shape = null;
         return false;
     }
-
-    /// <summary>The world a set of handlers was given, which the host does when it creates them.</summary>
-    internal static RpcEntities World(object? rpcEntities)
-        => rpcEntities as RpcEntities
-           ?? throw new InvalidOperationException("These RPC handlers were not given a world to look entity parameters up in.");
 
     /// <summary>The network id a parameter was sent as, or null when it was sent as null.</summary>
     private static NetworkId? ReadId(NetDataReader reader)
@@ -113,10 +108,8 @@ public static class RpcEntityCodec
         return meta.NetId;
     }
 
-    private static bool TryFind<T>(RpcEntities world, NetworkId id, out T shape) where T : struct, IArchetypeQueryable
+    private static bool TryFind<T>(IEntityApi api, NetworkId id, out T shape) where T : struct, IArchetypeQueryable
     {
-        var api = world.Api;
-
         if (api.TryFindByIndex<MetadataComponent, NetworkId>(id, out var raw))
             return new EntityHandle(raw, api).TryAs(out shape);
 
@@ -124,8 +117,8 @@ public static class RpcEntityCodec
         return false;
     }
 
-    private static void Skipped<T>(RpcEntities world, NetworkId? id, string handler, string parameter)
-        => world.Logger.LogWarning(
+    private static void Skipped<T>(ILogger logger, NetworkId? id, string handler, string parameter)
+        => logger.LogWarning(
             "Skipped {Handler}: its {Parameter} names {Entity}, which this end does not have as a {Shape}.",
             handler, parameter, id is { } named ? $"entity {named}" : "no entity", typeof(T).Name);
 }

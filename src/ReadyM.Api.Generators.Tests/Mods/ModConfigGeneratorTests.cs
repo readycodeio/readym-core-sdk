@@ -48,13 +48,13 @@ public class ModConfigGeneratorTests(ITestOutputHelper output)
     [Fact]
     public void A_config_reads_the_default_file()
         => Assert.Contains(
-            """ModConfigRegistry.Declare<global::Mod.Settings>("config.json")""",
+            """ModConfigRegistry.Register<global::Mod.Settings>(services, modDirectory, "config.json", logger)""",
             Generated("[ModConfig] public sealed partial class Settings { public int Rounds { get; set; } }"));
 
     [Fact]
     public void A_config_can_name_its_own_file()
         => Assert.Contains(
-            """ModConfigRegistry.Declare<global::Mod.Settings>("rooms.json")""",
+            """ModConfigRegistry.Register<global::Mod.Settings>(services, modDirectory, "rooms.json", logger)""",
             Generated("""[ModConfig("rooms.json")] public sealed partial class Settings { public int Rounds { get; set; } }"""));
 
     // -- what it refuses ---------------------------------------------------------------------------

@@ -54,12 +54,12 @@ public class UpdateOrderTests(ITestOutputHelper output)
     /// </summary>
     [Fact]
     public void Saying_nothing_registers_without_an_order()
-        => Assert.Contains("ServiceRegistry.Register<global::Mod.Hud>();", Generated(Plain));
+        => Assert.Contains("ServiceRegistrationHelper.RegisterUpdating<global::Mod.Hud>(services);", Generated(Plain));
 
     [Fact]
     public void A_priority_reaches_the_registration()
         => Assert.Contains(
-            "ServiceRegistry.Register<global::Mod.Physics>(0, null, null);",
+            "ServiceRegistrationHelper.RegisterUpdating<global::Mod.Physics>(services, 0, null, null);",
             Generated(Plain + """
 
                 [Service]

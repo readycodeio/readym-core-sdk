@@ -29,7 +29,7 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
     {
         var eventClasses = context.SyntaxProvider
             .CreateSyntaxProvider(Predicate, Transform)
-            .Where(x => x.Symbol is not null)
+            .Where(x => x is not null)
             .Collect();
 
         context.RegisterSourceOutput(eventClasses, static (ctx, classes) => GenerateSources(ctx, classes));
@@ -39,14 +39,11 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
         node is ClassDeclarationSyntax cls &&
         cls.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword));
 
-    /// <summary>
-    /// The class, plus what its target lets the registration carry. A pair rather than a symbol,
-    /// so the pipeline is never handed a whole compilation to compare.
-    /// </summary>
-    private static (INamedTypeSymbol? Symbol, bool ModuleInitializer) Transform(
+    /// <summary>The class a generator will complete, or null.</summary>
+    private static INamedTypeSymbol? Transform(
         GeneratorSyntaxContext context, CancellationToken _)
     {
-        (INamedTypeSymbol? Symbol, bool ModuleInitializer) none = (null, false);
+        INamedTypeSymbol? none = null;
 
         if (context.Node is not ClassDeclarationSyntax)
             return none;
@@ -55,9 +52,7 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
         if (classSymbol is null || classSymbol.IsAbstract)
             return none;
 
-        var found = (
-            Symbol: (INamedTypeSymbol?)classSymbol,
-            ModuleInitializer: Archetypes.ExtendsEmitter.HasModuleInitializer(context.SemanticModel.Compilation));
+        INamedTypeSymbol? found = classSymbol;
 
         // A class that writes the client's base is this side's wherever it is compiled, which is how a
         // project that can also reach the server SDK, such as the relay's tests, declares a client.
@@ -98,10 +93,10 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
 
     private static void GenerateSources(
         SourceProductionContext context,
-        ImmutableArray<(INamedTypeSymbol? Symbol, bool ModuleInitializer)> rawClasses)
+        ImmutableArray<INamedTypeSymbol?> rawClasses)
     {
         // Each class names its own contract set, so a mod can host clients for several of them.
-        foreach (var (symbol, moduleInitializer) in rawClasses.Where(c => c.Symbol is not null))
+        foreach (var symbol in rawClasses.Where(c => c is not null))
         {
             var classSymbol = symbol!;
 
@@ -123,7 +118,7 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
                 })
                 .ToList();
 
-            GenerateEventClass(context, classSymbol, rpcs, manifestFqn, moduleInitializer);
+            GenerateEventClass(context, classSymbol, rpcs, manifestFqn);
         }
     }
 
@@ -131,8 +126,7 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
         SourceProductionContext context,
         INamedTypeSymbol classSymbol,
         List<Rpc> rpcs,
-        string manifestFqn,
-        bool moduleInitializer)
+        string manifestFqn)
     {
         var ns = classSymbol.ContainingNamespace.ToDisplayString();
         var className = classSymbol.Name;
@@ -242,7 +236,7 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
                             }
                         """);
 
-        RpcRegistrationEmitter.Emit(sb, classSymbol, moduleInitializer, "Client");
+        RpcRegistrationEmitter.Emit(sb, classSymbol, RpcBaseFqn);
 
         sb.AppendLine("}");
 

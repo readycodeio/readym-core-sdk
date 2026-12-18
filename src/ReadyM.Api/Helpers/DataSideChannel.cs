@@ -1,22 +1,22 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
+using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Interop.Registry;
 using ReadyM.Api.Mapping;
 
 namespace ReadyM.Api.Helpers;
 
-internal sealed class DataSideChannel
+/// <summary>An interop event's id is its index in the native registry's GetComponentTypes(), the number the C++ side set as T::Id.</summary>
+internal sealed class DataSideChannel(INativeComponentRegistry native)
 {
-    // Per-scope-type cache: resolves TEvent's interop class id (if any) once,
-    // and exposes a delegate that pushes/pops/checks against the right dict
-    // without further reflection at the call site.
+    // Per-scope-type cache of what the closed scope type alone says about its event
     private static class ScopeInfo<TScope> where TScope : struct, IPropagationScope
     {
         // ReSharper disable StaticMemberInGenericType
         public static readonly PropagationDirection Direction;
         public static readonly bool IsInterop;
-        public static readonly int InteropEventId; // valid only if IsInterop
         public static readonly Type EventType;
         // ReSharper restore StaticMemberInGenericType
 
@@ -25,20 +25,14 @@ internal sealed class DataSideChannel
             var scope = default(TScope);
             Direction = scope.Direction;
             EventType = scope.EventType;
-
-            if (typeof(IInteropType).IsAssignableFrom(EventType))
-            {
-                IsInterop = true;
-                // Boxing here is fine, it's done once per TScope.
-                InteropEventId = ((IInteropType)Activator.CreateInstance(EventType)!).GetClassId();
-            }
-            else
-            {
-                IsInterop = false;
-                InteropEventId = 0;
-            }
+            IsInterop = typeof(IInteropType).IsAssignableFrom(EventType);
         }
     }
+
+    // Each native component's index in GetComponentTypes(), which is its id
+    private readonly Dictionary<Type, int> _interopIds = native.GetComponentTypes()
+        .Select((type, index) => (type, index))
+        .ToDictionary(entry => entry.type, entry => entry.index);
 
     private sealed class Entry
     {
@@ -113,12 +107,14 @@ internal sealed class DataSideChannel
         where TScope : struct, IPropagationScope
     {
         private readonly ThreadEntry _threadEntry;
+        private readonly int _interopId;
 
-        internal Scope(ThreadEntry threadEntry)
+        internal Scope(ThreadEntry threadEntry, int interopId)
         {
             _threadEntry = threadEntry;
+            _interopId = interopId;
             if (ScopeInfo<TScope>.IsInterop)
-                _threadEntry.PushInterop(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.InteropEventId);
+                _threadEntry.PushInterop(ScopeInfo<TScope>.Direction, interopId);
             else
                 _threadEntry.PushManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
         }
@@ -126,7 +122,7 @@ internal sealed class DataSideChannel
         public void Dispose()
         {
             if (ScopeInfo<TScope>.IsInterop)
-                _threadEntry.PopInterop(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.InteropEventId);
+                _threadEntry.PopInterop(ScopeInfo<TScope>.Direction, _interopId);
             else
                 _threadEntry.PopManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
         }
@@ -136,14 +132,27 @@ internal sealed class DataSideChannel
 
     // ----- Managed API -----
 
-    internal Scope<TScope> PushScope<TScope>() where TScope : struct, IPropagationScope => new(_threadEntries.Value!);
+    internal Scope<TScope> PushScope<TScope>() where TScope : struct, IPropagationScope
+        => new(_threadEntries.Value!, InteropIdOf<TScope>());
 
     internal bool HasData<TScope>() where TScope : struct, IPropagationScope
     {
         var entry = _threadEntries.Value!;
         return ScopeInfo<TScope>.IsInterop
-            ? entry.HasInterop(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.InteropEventId)
+            ? entry.HasInterop(ScopeInfo<TScope>.Direction, InteropIdOf<TScope>())
             : entry.HasManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
+    }
+
+    /// <exception cref="InvalidOperationException">The scope's event is an [InteropType] the native registry does not hold.</exception>
+    private int InteropIdOf<TScope>() where TScope : struct, IPropagationScope
+    {
+        if (!ScopeInfo<TScope>.IsInterop)
+            return 0;
+
+        return _interopIds.TryGetValue(ScopeInfo<TScope>.EventType, out var id)
+            ? id
+            : throw new InvalidOperationException(
+                $"{ScopeInfo<TScope>.EventType.FullName} is an [InteropType] the native component registry does not hold, so it has no id.");
     }
 
     // ----- Unmanaged API (C++-facing) -----

@@ -54,7 +54,8 @@ internal static class ArchetypeNames
     public const string ComponentRegistrationHelper = "global::ReadyM.SDK.Archetypes.ComponentRegistrationHelper";
     public const string ReplicationRegistrationHelper = "global::ReadyM.SDK.Archetypes.ReplicationRegistrationHelper";
     public const string DependencyContainer = "global::ReadyM.Api.DI.IDependencyContainer";
-    public const string NativeInitRegistry = "global::ReadyM.SDK.Archetypes.NativeInitRegistry";
+    public const string Logger = "global::Microsoft.Extensions.Logging.ILogger";
+    public const string EntityHandlerRegistrationHelper = "global::ReadyM.SDK.Archetypes.EntityHandlerRegistrationHelper";
 
     public const string WriteKind = "global::ReadyM.SDK.Entities.WriteKind";
 
@@ -78,10 +79,6 @@ internal static class ArchetypeNames
 
     public const string RpcHandlersForAttribute = Namespace + ".RpcHandlersForAttribute";
 
-    public const string RpcHandlerRegistry = "global::ReadyM.Api.Multiplayer.RPC.RpcHandlerRegistry";
-
-    public const string RpcSide = "global::ReadyM.Api.Multiplayer.RPC.RpcSide";
-
     public const string Service = "global::ReadyM.SDK.Services.IService";
 
     public const string ServiceSwitch = "global::ReadyM.SDK.Services.ServiceSwitch";
@@ -89,8 +86,6 @@ internal static class ArchetypeNames
     public const string UpdatingService = "global::ReadyM.SDK.Services.IUpdatingService";
 
     public const string StartedService = "global::ReadyM.SDK.Services.IStartedService";
-
-    public const string ServiceRegistry = "global::ReadyM.SDK.Services.ServiceRegistry";
 
     public const string ServiceRegistrationHelper = "global::ReadyM.SDK.Services.ServiceRegistrationHelper";
 
@@ -116,11 +111,11 @@ internal static class ArchetypeNames
 
     public const string ModConfigRegistry = "global::ReadyM.SDK.Mods.ModConfigRegistry";
 
-    public const string CreateHandlers = "global::ReadyM.SDK.Archetypes.CreateHandlerRegistry";
+    public const string CreateHandlerRegistration = "global::ReadyM.SDK.Archetypes.CreateHandlerRegistration";
 
-    public const string DeleteHandlers = "global::ReadyM.SDK.Archetypes.DeleteHandlerRegistry";
+    public const string DeleteHandlerRegistration = "global::ReadyM.SDK.Archetypes.DeleteHandlerRegistration";
 
-    public const string EntityHandler = "global::ReadyM.SDK.Archetypes.EntityHandler";
+    public const string EntityHandlerRegistrationMetadata = "ReadyM.SDK.Archetypes.EntityHandlerRegistration";
 
     public const string ShapeToken = "global::ReadyM.SDK.Archetypes.Access.Shape";
     public const string Delivery = "global::" + Namespace + ".Delivery";

@@ -206,7 +206,7 @@ public class ServiceSwitchTests(ITestOutputHelper output)
     {
         var generated = Generated(Watching);
 
-        Assert.Equal(2, Occurrences(generated, "if (!service.Enabled)"));
+        Assert.Equal(2, Occurrences(generated, "if (!_service.Enabled)"));
     }
 
     /// <summary>
@@ -218,8 +218,8 @@ public class ServiceSwitchTests(ITestOutputHelper output)
     {
         var generated = Generated(Watching);
 
-        Assert.Contains("ObserveCreated", generated);
-        Assert.Contains("ObserveDeleted", generated);
+        Assert.Contains("class ArrivedWatch : global::ReadyM.SDK.Archetypes.CreateHandlerRegistration", generated);
+        Assert.Contains("class LeftDeleteWatch : global::ReadyM.SDK.Archetypes.DeleteHandlerRegistration", generated);
     }
 
     private const string Watching = """

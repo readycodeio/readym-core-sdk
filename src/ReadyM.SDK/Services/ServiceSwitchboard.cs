@@ -1,11 +1,11 @@
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 
 namespace ReadyM.SDK.Services;
 
 /// <summary>
-/// The IServices a mod resolves on the managed mod side: what mods asked to switch since the last switch phase, and
-/// what is switched off now. It depends on nothing but the logger and calls nothing; ModSystemUpdates' switch phase
-/// applies the requests.
+/// The IServices a mod resolves, on the managed mod side and on a client: what mods asked to switch since the last
+/// switch phase, and what is switched off now. It depends on nothing but the logger and calls nothing; ModSystemUpdates'
+/// switch phase applies the requests.
 /// </summary>
 /// <remarks>Game thread: mods request from their services and handlers, and the switch phase runs on the same thread.</remarks>
 internal sealed class ServiceSwitchboard(ILogger logger) : IServices

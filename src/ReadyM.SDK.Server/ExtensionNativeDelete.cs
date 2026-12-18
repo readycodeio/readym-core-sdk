@@ -4,18 +4,8 @@ using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Server;
 
-internal static class ExtensionNativeDelete
+/// <summary>Runs the delete handlers for every entity the host is about to delete, whoever asked for it.</summary>
+internal sealed class ExtensionNativeDelete(IEntityApi api, EntityHandlerRegistry handlers)
 {
-    private static IEntityApi? _api;
-
-    public static void Use(IEntityApi api) => _api = api;
-
-    /// <summary>Called for every entity the host is about to delete, whoever asked for it.</summary>
-    public static void Run(RawEntity entity)
-    {
-        if (!DeleteHandlerRegistry.Any || _api is null)
-            return;
-
-        DeleteHandlerRegistry.RunAll(new EntityHandle(entity, _api));
-    }
+    public void Run(RawEntity entity) => handlers.Deleting(new EntityHandle(entity, api));
 }

@@ -44,11 +44,6 @@ namespace {ns};
 
 partial struct {name} : IInteropType
 {{
-    /// <exclude />
-    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public static int Id;
-
-    int IInteropType.GetClassId() => Id;
 }}
 ";
         return (name, code);

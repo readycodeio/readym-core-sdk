@@ -49,6 +49,18 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
     // DryIoc runs the factory when it builds the singleton, handing it this container's resolving half
     public void RegisterSingleton<TService>(Func<IDependencyResolver, TService> factory, bool replace = false)
         => Container.RegisterDelegate<TService>(_ => factory(this), Reuse.Singleton, ifAlreadyRegistered: RegistrationMode(replace));
+    // The types registered late-bound, so a second registration of one adds no second initializer
+    private readonly HashSet<Type> _lateBound = [];
+
+    // DryIoc builds the service by constructor injection and runs lateBind on it before returning it to anyone; a second registration of the type keeps the first lateBind
+    public void RegisterLateBound<TService>(Action<TService, IResolverContext> lateBind) where TService : class
+    {
+        if (!_lateBound.Add(typeof(TService)))
+            return;
+
+        Container.Register<TService>(Reuse.Singleton);
+        Container.RegisterInitializer(lateBind);
+    }
 
     // null defers to the container rules, which append rather than replace
     private static IfAlreadyRegistered? RegistrationMode(bool replace)

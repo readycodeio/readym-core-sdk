@@ -134,3 +134,21 @@ public sealed partial class Curfew(IServices services)
 
     private void OnDisabled() => Disables++;
 }
+
+/// <summary>Creates one Parcel in the update after it is armed, so a test can see where its create handler lands.</summary>
+[Service]
+public sealed partial class Spawner(IEntities entities)
+{
+    public bool Armed { get; set; }
+
+    public Parcel? Created { get; private set; }
+
+    private void Update()
+    {
+        if (!Armed)
+            return;
+
+        Armed = false;
+        Created = entities.Create<Parcel>();
+    }
+}

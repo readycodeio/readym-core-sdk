@@ -255,7 +255,7 @@ public class ViewWritePolicyTests : IDisposable
             NullLogger<ClientEntityApi>.Instance,
             _archetypes,
             _archetypes,
-            new Lazy<IMappingPolicyDirectory>(() => new Directory(policy)));
+            new Directory(policy));
 
         var entity = _store.CreateEntity(new TelemetryComponent());
 

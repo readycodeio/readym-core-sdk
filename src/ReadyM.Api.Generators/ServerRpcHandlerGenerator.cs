@@ -29,7 +29,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
     {
         var handlerClasses = context.SyntaxProvider
             .CreateSyntaxProvider(Predicate, Transform)
-            .Where(x => x.Symbol is not null)
+            .Where(x => x is not null)
             .Collect();
 
         context.RegisterSourceOutput(handlerClasses, static (ctx, classes) => GenerateSources(ctx, classes));
@@ -39,14 +39,11 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
         node is ClassDeclarationSyntax cls &&
         cls.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword));
 
-    /// <summary>
-    /// The class, plus what its target lets the registration carry. A pair rather than a symbol,
-    /// so the pipeline is never handed a whole compilation to compare.
-    /// </summary>
-    private static (INamedTypeSymbol? Symbol, bool ModuleInitializer) Transform(
+    /// <summary>The class a generator will complete, or null.</summary>
+    private static INamedTypeSymbol? Transform(
         GeneratorSyntaxContext context, CancellationToken _)
     {
-        (INamedTypeSymbol? Symbol, bool ModuleInitializer) none = (null, false);
+        INamedTypeSymbol? none = null;
 
         if (context.Node is not ClassDeclarationSyntax)
             return none;
@@ -55,9 +52,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
         if (classSymbol is null || classSymbol.IsAbstract)
             return none;
 
-        var found = (
-            Symbol: (INamedTypeSymbol?)classSymbol,
-            ModuleInitializer: Archetypes.ExtendsEmitter.HasModuleInitializer(context.SemanticModel.Compilation));
+        INamedTypeSymbol? found = classSymbol;
 
         if (DerivesFrom(classSymbol, BaseClassName))
             return found;
@@ -99,10 +94,10 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
 
     private static void GenerateSources(
         SourceProductionContext context,
-        ImmutableArray<(INamedTypeSymbol? Symbol, bool ModuleInitializer)> rawClasses)
+        ImmutableArray<INamedTypeSymbol?> rawClasses)
     {
         // Each class names its own contract set, so a mod can host handlers for several of them.
-        foreach (var (symbol, moduleInitializer) in rawClasses.Where(c => c.Symbol is not null))
+        foreach (var symbol in rawClasses.Where(c => c is not null))
         {
             var classSymbol = symbol!;
 
@@ -124,7 +119,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
                 })
                 .ToList();
 
-            GenerateHandlerClass(context, classSymbol, rpcs, manifestFqn, moduleInitializer);
+            GenerateHandlerClass(context, classSymbol, rpcs, manifestFqn);
         }
     }
 
@@ -132,8 +127,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
         SourceProductionContext context,
         INamedTypeSymbol classSymbol,
         List<(string Name, IMethodSymbol? Request, IMethodSymbol? Response)> rpcs,
-        string manifestFqn,
-        bool moduleInitializer)
+        string manifestFqn)
     {
         var ns = classSymbol.ContainingNamespace.ToDisplayString();
         var className = classSymbol.Name;
@@ -208,7 +202,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
                             }
                         """);
 
-        RpcRegistrationEmitter.Emit(sb, classSymbol, moduleInitializer, "Server");
+        RpcRegistrationEmitter.Emit(sb, classSymbol, BaseFqn);
 
         sb.AppendLine("}");
 

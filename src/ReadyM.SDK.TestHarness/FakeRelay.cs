@@ -2,6 +2,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS.Registry;
@@ -12,7 +13,6 @@ using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.Api.Idents;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Client;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Dimensions;
 using ReadyM.SDK.Server.Entities;
@@ -221,9 +221,10 @@ internal sealed class FakeRelay : IDisposable
         if (_shapes is not null)
             throw new InvalidOperationException("The fake relay registers its shapes once.");
 
-        var collected = new ReplicatedShapeRegistration.CollectedFixMe<IArchetypeRegistration>();
-        collected.Registrations.Add(new ArchetypeChangeComponentRegistration(ServerSideSettings.ServerSide()));
-        GeneratedShapes.RegisterArchetypesFixMe(collected, assembly);
+        using var scanned = new ScanContainer();
+        scanned.Init();
+        scanned.RegisterSingleton<IArchetypeRegistration>(new ArchetypeChangeComponentRegistration(ServerSideSettings.ServerSide()));
+        GeneratedShapes.RegisterArchetypes(scanned, assembly);
 
         var binding = new ModArchetypeRegistry.NativeBinding
         {
@@ -234,7 +235,7 @@ internal sealed class FakeRelay : IDisposable
             TryGetName = Marshal.GetFunctionPointerForDelegate(_tryGetName),
         };
 
-        _shapes = new ModArchetypeRegistry(collected.Registrations);
+        _shapes = new ModArchetypeRegistry(scanned.ResolveAll<IArchetypeRegistration>().ToList());
         _shapes.Bind(binding);
         _shapes.BindIds(binding);
     }
@@ -521,15 +522,29 @@ internal sealed class FakeRelay : IDisposable
             _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
             _components, new DimensionApi(Dimensions));
 
-        _componentsById ??= new ComponentsById(this, api);
+        _componentsById ??= new RelayComponentsById(this, api);
         return api;
     }
 
     // What the post-create callback reads an entity's components through, over the first entity api built
-    private ComponentsById? _componentsById;
+    private RelayComponentsById? _componentsById;
+
+    /// <summary>An entity's components by its id, over the first entity api this relay built.</summary>
+    internal IComponentsById ComponentsById
+        => _componentsById ?? throw new InvalidOperationException("Build the entity api before reading components by id.");
+
+    private Action<RawEntity, bool>? _postCreate;
+
+    /// <summary>What runs on every entity this relay creates, as the real relay's post-create callback does.</summary>
+    // FixMe(2026-10-20-twins-bindings-callbacks): the relay's ArchetypeRegistry takes its post-create callback after it is
+    // built, and this models it the same way. Both become a binding target taken in the constructor.
+    internal void UsePostCreateInit(Action<RawEntity, bool> postCreate) => _postCreate = postCreate;
+
+    /// <summary>The container the assembly's archetype registrations are scanned into.</summary>
+    private sealed class ScanContainer : DependencyContainerBase;
 
     /// <summary>An entity's components by its id, through an entity api of this relay, as the real callback reads them.</summary>
-    private sealed class ComponentsById(FakeRelay relay, ServerEntityApi api) : IComponentsById
+    private sealed class RelayComponentsById(FakeRelay relay, ServerEntityApi api) : IComponentsById
     {
         public bool Has<T>(int entityId) where T : struct, IComponent
             => relay._idsByName.TryGetValue(typeof(T).FullName!, out var id)
@@ -635,8 +650,7 @@ internal sealed class FakeRelay : IDisposable
         CreateCalls++;
         var entity = Create(_archetypeShapes[archetype]);
 
-        ExtensionNativeInit.Run(entity, _componentsById ?? throw new InvalidOperationException(
-            "The relay creates an entity only through an entity api it built."), local: true);
+        _postCreate?.Invoke(entity, true);
 
         return entity;
     }

@@ -1,4 +1,5 @@
 ﻿using ReadyM.Api.DI;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Mods;
 using ReadyM.SDK.TestHarness;
@@ -35,7 +36,8 @@ public class ModConfigTests : IDisposable
     private void Write(string fileName, string json)
         => File.WriteAllText(Path.Combine(_directory, fileName), json);
 
-    private int Register() => ModConfigRegistry.RegisterAll(typeof(Settings).Assembly, _container, _directory, new FailOnErrorLogger());
+    private bool Register()
+        => GeneratedShapes.RegisterModConfigsFixMe(_container, typeof(Settings).Assembly, _directory, new FailOnErrorLogger());
 
     [Fact]
     public void A_config_is_read_from_the_mods_own_folder()
@@ -67,12 +69,17 @@ public class ModConfigTests : IDisposable
 
     [Fact]
     public void Every_config_the_assembly_declares_is_read()
-        => Assert.Equal(2, Register());
+    {
+        Assert.True(Register());
+
+        Assert.NotNull(_container.Resolve<Settings>());
+        Assert.NotNull(_container.Resolve<Rooms>());
+    }
 
     /// <summary>An assembly declaring none is not an error: most mods have no config at all.</summary>
     [Fact]
     public void An_assembly_that_declares_none_reads_nothing()
-        => Assert.Equal(0, ModConfigRegistry.RegisterAll(typeof(IModEntry).Assembly, _container, _directory, new FailOnErrorLogger()));
+        => Assert.False(GeneratedShapes.RegisterModConfigsFixMe(_container, typeof(IModEntry).Assembly, _directory, new FailOnErrorLogger()));
 
     /// <summary>One instance, so a service and the entry point see the same values.</summary>
     [Fact]

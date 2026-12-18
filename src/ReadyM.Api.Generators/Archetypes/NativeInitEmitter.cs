@@ -9,7 +9,7 @@ internal static class NativeInitEmitter
     public static bool Applies(DeclarationModel model)
         => model.EmitsComponent && model.Accessors.Any(accessor => accessor.IsNativeContainer);
 
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
+    public static void Emit(SourceWriter writer, DeclarationModel model)
     {
         if (!Applies(model))
             return;
@@ -19,11 +19,8 @@ internal static class NativeInitEmitter
 
         using (writer.Braces($"internal static class {model.Name}NativeInit"))
         {
-            if (ExtendsEmitter.HasModuleInitializer(compilation))
-                writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-            writer.Line("public static void Register()");
-            writer.Line($"    => {ArchetypeNames.NativeInitRegistry}.Register<{model.QualifiedComponent}>();");
+            writer.Line($"public static void Register({ArchetypeNames.DependencyContainer} services)");
+            writer.Line($"    => {ArchetypeNames.EntityHandlerRegistrationHelper}.RegisterNativeInit<{model.QualifiedComponent}>(services);");
         }
     }
 }

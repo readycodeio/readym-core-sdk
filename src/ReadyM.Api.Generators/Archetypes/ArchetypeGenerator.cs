@@ -139,7 +139,7 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         DeclarationEmitter.Emit(writer, model);
         ComponentRegistrationEmitter.Emit(writer, model);
         ReplicationEmitter.Emit(writer, model);
-        NativeInitEmitter.Emit(writer, model, compilation);
+        NativeInitEmitter.Emit(writer, model);
 
         return (ArchetypeNames.HintOf(symbol, "Archetype"), writer.ToString(), problems, replicated);
     }

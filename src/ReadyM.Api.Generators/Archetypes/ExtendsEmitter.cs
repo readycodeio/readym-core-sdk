@@ -26,20 +26,4 @@ internal static class ExtendsEmitter
             }
         }
     }
-
-    /// A target without one leaves Register for the host to call when it loads the mod.
-    /// <summary>
-    /// Present is not enough: a netstandard2.0 target has no such attribute of its own, and a
-    /// polyfill one of its references declares is internal to that assembly, so naming it here
-    /// would not compile.
-    /// </summary>
-    private static bool Accessible(Compilation compilation, string metadataName)
-    {
-        var type = compilation.GetTypeByMetadataName(metadataName);
-
-        return type is not null && compilation.IsSymbolAccessibleWithin(type, compilation.Assembly);
-    }
-
-    internal static bool HasModuleInitializer(Compilation compilation)
-        => Accessible(compilation, "System.Runtime.CompilerServices.ModuleInitializerAttribute");
 }

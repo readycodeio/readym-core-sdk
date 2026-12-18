@@ -1,37 +1,44 @@
-﻿using System.Collections.Concurrent;
-using ReadyM.SDK.Entities;
+﻿using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Archetypes;
 
-/// <summary>Collection of callbacks applied to entities, either on creation or deletion.</summary>
+/// <summary>One event's entity handlers, grouped by the shape they react to.</summary>
 internal sealed class HandlerTable
 {
-    private readonly ConcurrentDictionary<ComponentSet, Declaration> _declarations = new();
+    private readonly List<Declaration> _declarations = [];
 
-    public bool Any => !_declarations.IsEmpty;
+    /// <exception cref="InvalidOperationException">Two handlers declared by one shape for the event.</exception>
+    public HandlerTable(IEnumerable<EntityHandlerRegistration> handlers)
+    {
+        var byShape = new Dictionary<ComponentSet, Declaration>();
 
-    /// <summary>What the shape asked to run for itself. A shape has at most one.</summary>
-    public void Register(ComponentSet shape, EntityHandler handler)
-        => Declared(shape).Own = handler;
+        foreach (var handler in handlers)
+        {
+            if (!byShape.TryGetValue(handler.Shape, out var declaration))
+            {
+                declaration = new Declaration(handler.Shape);
+                byShape.Add(handler.Shape, declaration);
+                _declarations.Add(declaration);
+            }
 
-    /// <summary>What something else asked to run when it sees the shape.</summary>
-    public void Observe(ComponentSet shape, EntityHandler handler) 
-        => Declared(shape).Watch(handler);
+            declaration.Add(handler);
+        }
+    }
 
-    /// <param name="ownFirst">
+    /// <param name="shapeFirst">
     /// The shape's own handler runs first on creation (true), last on deletion (false).
     /// </param>
-    public void Run(in EntityHandle handle, bool ownFirst)
+    public void Run(in EntityHandle handle, bool shapeFirst)
     {
         // Both passes are over the whole entity rather than over one shape, so the order holds
         // between shapes as well as within one.
-        Pass(handle, ownFirst);
-        Pass(handle, !ownFirst);
+        Pass(handle, shapeFirst);
+        Pass(handle, !shapeFirst);
     }
 
     private void Pass(in EntityHandle handle, bool own)
     {
-        foreach (var declaration in _declarations.Values)
+        foreach (var declaration in _declarations)
         {
             if (!declaration.Matches(handle))
                 continue;
@@ -43,39 +50,37 @@ internal sealed class HandlerTable
         }
     }
 
-    private Declaration Declared(ComponentSet shape)
-        => _declarations.GetOrAdd(shape, static set => new Declaration(set));
-
     private sealed class Declaration(ComponentSet shape)
     {
-#if NET
-        private readonly Lock _gate = new();
-#else
-        private readonly object _gate = new();
-#endif
+        private readonly List<EntityHandlerRegistration> _watching = [];
 
-        private EntityHandler[] _watching = [];
+        private EntityHandlerRegistration? _own;
 
-        public ComponentSet Shape { get; } = shape;
-        
         public bool Matches(in EntityHandle handle)
-            => handle.Has(Shape.Head) && (Shape.Rest is null || handle.Has(Shape.Rest));
+            => handle.Has(shape.Head) && (shape.Rest is null || handle.Has(shape.Rest));
 
-        public EntityHandler? Own { get; set; }
-
-        /// <summary>Module initializers of different assemblies can land here at once.</summary>
-        public void Watch(EntityHandler handler)
+        public void Add(EntityHandlerRegistration handler)
         {
-            lock (_gate)
-                _watching = [.. _watching, handler];
+            if (!handler.DeclaredByShape)
+            {
+                _watching.Add(handler);
+                return;
+            }
+
+            if (_own is not null)
+                throw new InvalidOperationException(
+                    $"The shape of {shape} declares two handlers for one event: {_own.GetType().FullName} and "
+                    + $"{handler.GetType().FullName}.");
+
+            _own = handler;
         }
 
-        public void RunOwn(in EntityHandle handle) => Own?.Invoke(handle);
+        public void RunOwn(in EntityHandle handle) => _own?.Run(handle);
 
         public void RunWatching(in EntityHandle handle)
         {
             foreach (var handler in _watching)
-                handler(handle);
+                handler.Run(handle);
         }
     }
 }

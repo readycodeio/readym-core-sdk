@@ -132,7 +132,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
 
         Assert.Contains("partial class Regeneration : global::ReadyM.SDK.Services.IUpdatingService", generated);
         Assert.Contains("Update();", generated);
-        Assert.Contains("ServiceRegistry.Register<global::Mod.Regeneration>()", generated);
+        Assert.Contains("ServiceRegistrationHelper.RegisterUpdating<global::Mod.Regeneration>(services)", generated);
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             }
             """);
 
-        Assert.Contains("ServiceRegistry.Hold<global::Mod.Settings>()", generated);
+        Assert.Contains("ServiceRegistrationHelper.Register<global::Mod.Settings>(services)", generated);
         Assert.DoesNotContain("IUpdatingService", generated);
         Assert.DoesNotContain("IHostedService", generated);
     }
@@ -315,7 +315,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             "partial class Both : global::ReadyM.SDK.Services.IUpdatingService, "
             + "global::ReadyM.SDK.Services.IStartedService",
             generated);
-        Assert.Contains("ServiceRegistry.Register<global::Mod.Both>()", generated);
+        Assert.Contains("ServiceRegistrationHelper.RegisterUpdating<global::Mod.Both>(services)", generated);
     }
 
     [Fact]
@@ -363,8 +363,8 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             }
             """);
 
-        Assert.Contains("ServiceRegistry.Hold<global::Mod.Bookkeeping>()", generated);
-        Assert.Contains("global::Mod.Subject.ObserveCreated(", generated);
+        Assert.Contains("ServiceRegistrationHelper.Register<global::Mod.Bookkeeping>(services)", generated);
+        Assert.Contains("class TrackWatch : global::ReadyM.SDK.Archetypes.CreateHandlerRegistration", generated);
         Assert.DoesNotContain("IUpdatingService", generated);
     }
 
@@ -386,7 +386,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             }
             """);
 
-        Assert.Contains("ServiceRegistry.Register<global::Mod.Both>()", generated);
+        Assert.Contains("ServiceRegistrationHelper.RegisterUpdating<global::Mod.Both>(services)", generated);
         Assert.Contains(".First(new global::Mod.Subject(handle))", generated);
         Assert.Contains(".Second(new global::Mod.Subject(handle))", generated);
     }
@@ -407,9 +407,10 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             }
             """);
 
-        Assert.Contains("global::Mod.Subject.ObserveCreated(", generated);
-        Assert.Contains("global::Mod.Subject.ObserveDeleted(", generated);
-        Assert.Contains("ServiceRegistry.Hold<global::Mod.Bookkeeping>()", generated);
+        Assert.Contains("class ArrivedWatch : global::ReadyM.SDK.Archetypes.CreateHandlerRegistration", generated);
+        Assert.Contains("class GoingDeleteWatch : global::ReadyM.SDK.Archetypes.DeleteHandlerRegistration", generated);
+        Assert.Contains("    : base(global::Mod.Subject.WatchedComponents, declaredByShape: false)", generated);
+        Assert.Contains("ServiceRegistrationHelper.Register<global::Mod.Bookkeeping>(services)", generated);
     }
 
     /// <summary>The rules are the same whichever end it watches.</summary>

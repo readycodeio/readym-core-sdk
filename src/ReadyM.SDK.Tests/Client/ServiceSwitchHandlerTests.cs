@@ -13,6 +13,7 @@ public class ServiceSwitchHandlerTests : ClientSdkTest
     public void A_disabled_service_is_not_told_a_shape_it_watches_appeared()
     {
         Services.Disable<Turnstile>();
+        Frame();
 
         Entities.Create<Ticketed>();
 
@@ -25,6 +26,8 @@ public class ServiceSwitchHandlerTests : ClientSdkTest
         var ticketed = Entities.Create<Ticketed>();
 
         Services.Disable<Turnstile>();
+
+        Frame();
         Entities.Delete(ticketed);
 
         Assert.Equal(1, Container.Resolve<Turnstile>().Inside);
@@ -36,8 +39,11 @@ public class ServiceSwitchHandlerTests : ClientSdkTest
         var services = Services;
 
         services.Disable<Turnstile>();
+
+        Frame();
         Entities.Create<Ticketed>();
         services.Enable<Turnstile>();
+        Frame();
         Entities.Create<Ticketed>();
 
         Assert.Equal(1, Container.Resolve<Turnstile>().Inside);
@@ -48,6 +54,7 @@ public class ServiceSwitchHandlerTests : ClientSdkTest
     public void Everything_else_still_hears_about_it()
     {
         Services.Disable<Undertaking>();
+        Frame();
 
         Entities.Delete(Entities.Create<Crateload>());
 

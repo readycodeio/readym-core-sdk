@@ -1,7 +1,9 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using ReadyM.SDK.Archetypes;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -42,7 +44,7 @@ public class ServiceLifetimeTests
     {
         using var container = Started();
 
-        ServiceRegistry.StartAll(container);
+        new ServiceStarter(container.ResolveAll<IService>(), new FailOnErrorLogger()).OnScopeStart();
 
         Assert.Equal(1, container.Resolve<Bookends>().Started);
     }
@@ -65,15 +67,6 @@ public class ServiceLifetimeTests
         container.Dispose();
 
         Assert.Equal(1, bookends.Stopped);
-    }
-
-    /// <summary>A service with neither end is not hosted, so starting the game does not build it.</summary>
-    [Fact]
-    public void A_service_with_neither_end_is_left_alone_until_something_asks_for_it()
-    {
-        using var container = Started();
-
-        Assert.Equal(3, container.Resolve<Settings>().Difficulty);
     }
 
     /// <summary>
@@ -111,7 +104,7 @@ public class ServiceLifetimeTests
         var container = Filled();
 
         container.StartHostedServices();
-        ServiceRegistry.StartAll(container);
+        new ServiceStarter(container.ResolveAll<IService>(), new FailOnErrorLogger()).OnScopeStart();
 
         return container;
     }
@@ -124,7 +117,9 @@ public class ServiceLifetimeTests
         container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         container.RegisterSingleton<ILogger>(NullLogger.Instance);
 
-        ServiceRegistry.RegisterAll(container);
+        // The services these tests are about, as their generated registrations put them in the scan's container
+        Bookends.ServiceRegistration.Register(container);
+        StartOnly.ServiceRegistration.Register(container);
 
         return container;
     }

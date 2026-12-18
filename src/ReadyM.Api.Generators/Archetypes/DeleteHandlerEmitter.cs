@@ -54,45 +54,19 @@ internal static class DeleteHandlerEmitter
 
     public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
     {
-        EmitWatchPoint(writer, model);
-
         if (Check(model).Length > 0 || model.DeleteHandlers.Count == 0)
             return;
 
         var handler = model.DeleteHandlers[0];
-        var arguments = string.Join(", ", handler.Parameters.Select(Resolved));
 
-        writer.Line();
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-
-        using (writer.Braces($"internal static class {handler.Name}DeleteRegistration"))
-        {
-            if (ExtendsEmitter.HasModuleInitializer(compilation))
-                writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-            writer.Line("public static void Register()");
-            writer.Line($"    => {ArchetypeNames.DeleteHandlers}.Register({model.QualifiedAccessors}.Components,");
-            writer.Line($"        static (in {ArchetypeNames.EntityHandle} handle)");
-            writer.Line($"            => new {model.QualifiedName}(handle).{handler.Name}({arguments}));");
-        }
+        EntityHandlerRegistrationEmitter.Emit(
+            writer,
+            compilation,
+            $"{handler.Name}DeleteRegistration",
+            ArchetypeNames.DeleteHandlerRegistration,
+            $"{model.QualifiedAccessors}.Components",
+            declaredByShape: true,
+            CreateHandlerEmitter.Dependencies(handler),
+            [$"new {model.QualifiedName}(handle).{handler.Name}({CreateHandlerEmitter.Arguments(handler)});"]);
     }
-
-    /// <summary>
-    /// Where a service watching this shape hands its handler in. The components a shape is made of
-    /// never leave the assembly that declared it, and a service watching one may sit anywhere, so
-    /// the shape hands them over from the inside.
-    /// </summary>
-    private static void EmitWatchPoint(SourceWriter writer, DeclarationModel model)
-    {
-        writer.Line();
-        writer.Line("/// <exclude />");
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        writer.Line($"public static void ObserveDeleted({ArchetypeNames.EntityHandler} handler)");
-        writer.Line($"    => {ArchetypeNames.DeleteHandlers}.Observe({model.QualifiedAccessors}.Components, handler);");
-    }
-
-    /// <summary>A handler asks for what it needs by naming it, and the game's services answer.</summary>
-    private static string Resolved(IParameterSymbol parameter)
-        => $"{ArchetypeNames.DeleteHandlers}.Services.Resolve<"
-           + $"{parameter.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>()";
 }

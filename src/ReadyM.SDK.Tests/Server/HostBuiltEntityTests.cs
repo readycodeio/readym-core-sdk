@@ -37,6 +37,10 @@ public class HostBuiltEntityTests : IDisposable
             => ref store.GetEntityById(entityId).GetComponent<T>();
     }
 
+    // What the host's post-create callback runs, over Stamped's create handler
+    private ExtensionNativeInit PostCreate(IEntityApi api)
+        => new(api, new EntityHandlerRegistry([new Stamped.OnCreatedRegistration()], [], []), new Components(_store));
+
     private static T Shaped<T>(Entity entity, IEntityApi api) where T : struct, IArchetypeQueryable
         => new() { Handle = new EntityHandle(entity.RawEntity, api) };
 
@@ -46,8 +50,7 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
-        ExtensionNativeInit.Use(api);
-        ExtensionNativeInit.Run(entity.RawEntity, new Components(_store), local: true);
+        PostCreate(api).Run(entity.RawEntity, local: true);
 
         Assert.Equal(7, Shaped<Stamped>(entity, api).Mark);
     }
@@ -61,8 +64,7 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
-        ExtensionNativeInit.Use(api);
-        ExtensionNativeInit.Run(entity.RawEntity, new Components(_store), local: false);
+        PostCreate(api).Run(entity.RawEntity, local: false);
 
         Assert.Equal(0, Shaped<Stamped>(entity, api).Mark);
     }
@@ -74,8 +76,7 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, NullLogger<ClientEntityApi>.Instance, _archetypes, _archetypes);
         var entity = _store.CreateEntity(new ChestComponent());
 
-        ExtensionNativeInit.Use(api);
-        ExtensionNativeInit.Run(entity.RawEntity, new Components(_store), local: true);
+        PostCreate(api).Run(entity.RawEntity, local: true);
 
         Assert.Equal(0, Shaped<Chest>(entity, api).Gold);
     }

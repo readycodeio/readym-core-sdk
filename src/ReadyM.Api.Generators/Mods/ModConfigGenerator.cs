@@ -62,25 +62,14 @@ internal class ModConfigGenerator : IIncrementalGenerator
         {
             writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
 
+            // The config read from the mod's folder, in the scan
             using (writer.Braces("internal static class Registration"))
             {
-                writer.Line("private static bool _registered;");
-                writer.Line();
-
-                if (ExtendsEmitter.HasModuleInitializer(compilation))
-                    writer.Line("[global::System.Runtime.CompilerServices.ModuleInitializer]");
-
-                using (writer.Braces("public static void Register()"))
-                {
-                    using (writer.Braces("if (_registered)"))
-                        writer.Line("return;");
-
-                    writer.Line();
-                    writer.Line("_registered = true;");
-                    writer.Line();
-                    writer.Line(
-                        $"{ArchetypeNames.ModConfigRegistry}.Declare<{name}>({Literal(read.FileName)});");
-                }
+                writer.Line(
+                    $"public static void Register({ArchetypeNames.DependencyContainer} services, string modDirectory, "
+                    + $"{ArchetypeNames.Logger} logger)");
+                writer.Line(
+                    $"    => {ArchetypeNames.ModConfigRegistry}.Register<{name}>(services, modDirectory, {Literal(read.FileName)}, logger);");
             }
         }
 

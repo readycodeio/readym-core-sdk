@@ -1,15 +1,19 @@
-﻿using Friflo.Engine.ECS;
+﻿using ReadyM.SDK.Client;
+using Friflo.Engine.ECS;
+using Friflo.Engine.ECS.Systems;
+using ReadyM.SDK.Archetypes.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Client.Archetypes;
 using ReadyM.SDK.Client.Entities;
+using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -39,15 +43,19 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         _container.RegisterSingleton<ILogger>(NullLogger.Instance);
 
-        // What a create handler's parameters are resolved from, and the services a handler declared
-        // in one is resolved out of. RegisterReadyMSdk does both for a game; this harness builds the
-        // graph by hand, so it says the same thing itself.
-        CreateHandlerRegistry.Use(_container);
-        ServiceRegistry.RegisterAll(_container);
+        // The test assembly's entity handlers, native inits and services, and what runs them, as the client's scan and
+        // RegisterSdk register them; this harness builds the graph by hand
+        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(ClientSdkTest).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(_container, typeof(ClientSdkTest).Assembly);
+        _container.RegisterSingleton<EntityHandlerRegistry>();
+        _container.RegisterSingleton<ClientEntityLifecycle>();
+        _container.RegisterSingleton<ServiceSwitchboard>();
+        _container.RegisterMapping<IServices, ServiceSwitchboard>();
+        _container.RegisterSingleton<ModSystemUpdates>();
 
         // The shapes' archetypes, as a game's ArchetypeRegistry holds them
         var world = new EntityStore();
-        _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(world, NullLogger.Instance, [new ShapeArchetypeRegistrationFixMe()], []);
+        _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(world, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
         _archetypes.SetThread(Thread.CurrentThread);
 
         _container.RegisterSingleton(world);
@@ -56,8 +64,11 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
-        _container.RegisterSingleton<IEntityApi, ClientEntityApi>();
+        _container.RegisterSingleton<ClientEntityApi>();
+        _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
+
+        _container.StartEntityLifecycle();
 
         Store = _container.Resolve<EntityStore>();
         Api = (IClientEntityApi)_container.Resolve<IEntityApi>();
@@ -67,6 +78,22 @@ public abstract class ClientSdkTest : IDisposable
     }
 
     protected IDependencyContainer Container => _container;
+
+    private SystemRoot? _frames;
+
+    /// <summary>One frame of the services' updates: the switch phase applies what was asked, then the updates run.</summary>
+    protected void Frame(float elapsed = 0f)
+    {
+        if (_frames is null)
+        {
+            Entities.Create<World>();
+            ModSystems.Refresh(Entities);
+            _frames = new SystemRoot(Store);
+            _frames.Add(Container.Resolve<ModSystemUpdates>());
+        }
+
+        _frames.Update(new UpdateTick(0.5f, elapsed));
+    }
 
     protected EntityStore Store { get; }
 

@@ -47,47 +47,30 @@ public class RpcRegistrationTests(ITestOutputHelper output)
         """;
 
     /// <summary>
-    /// The side is the generator's, not the host's: one process may run both, and a client class in
-    /// a server container would be started with no relay client to register its handlers with.
+    /// Each side registers through its own handler base, which late-binds what the class left out of its constructor.
     /// </summary>
     [Fact]
-    public void A_client_class_declares_itself_for_the_client()
+    public void A_client_class_registers_through_the_client_base()
         => Assert.Contains(
-            Declaration("Client"), Run(new ServerRpcEventGenerator(), Handlers, AsAClientMod));
+            Registration("global::ReadyM.Api.Multiplayer.RPC.RpcBase"), Run(new ServerRpcEventGenerator(), Handlers, AsAClientMod));
 
     [Fact]
-    public void A_server_class_declares_itself_for_the_server()
+    public void A_server_class_registers_through_the_server_base()
         => Assert.Contains(
-            Declaration("Server"), Run(new ServerRpcHandlerGenerator(), Handlers, []));
+            Registration("global::ReadyM.Relay.Server.Sdk.Rpc.ServerRpcHandlersBase"), Run(new ServerRpcHandlerGenerator(), Handlers, []));
 
-    /// <summary>
-    /// Saying it twice registers nothing twice: a module initializer runs it where the target has
-    /// one, and the mod loader runs it for every assembly it loads.
-    /// </summary>
-    [Fact]
-    public void Declaring_it_is_safe_to_say_twice()
-    {
-        var generated = Run(new ServerRpcEventGenerator(), Handlers, AsAClientMod);
-
-        Assert.Contains("private static bool _registered;", generated);
-        Assert.Contains("if (_registered)", generated);
-    }
-
-    /// <summary>
-    /// Without this the registration only fires once something in the assembly is touched, and a
-    /// netstandard2.0 mod has no module initializers at all, so nothing would ever run it.
-    /// </summary>
+    /// <summary>The scan finds every RPC class of an assembly through its one helper.</summary>
     [Fact]
     public void The_aggregator_names_it()
         => Assert.Contains(
-            "global::Mod.Rpc.Registration.Register();",
+            "global::Mod.Rpc.Registration.Register(services);",
             Run(new RegistrationAggregatorGenerator(), Handlers, AsAClientMod));
 
     /// <summary>Nothing is written for a class no generator completes, so naming it would not compile.</summary>
     [Fact]
     public void The_aggregator_leaves_out_a_class_that_is_not_partial()
         => Assert.DoesNotContain(
-            "global::Mod.Rpc.Registration.Register();",
+            "global::Mod.Rpc.Registration.Register(services);",
             Run(new RegistrationAggregatorGenerator(), """
                 using ReadyM.SDK.Attributes;
                 using Mod.Common;
@@ -103,7 +86,7 @@ public class RpcRegistrationTests(ITestOutputHelper output)
     [Fact]
     public void The_aggregator_leaves_out_a_class_naming_something_that_is_not_a_contract_set()
         => Assert.DoesNotContain(
-            "global::Mod.Rpc.Registration.Register();",
+            "global::Mod.Rpc.Registration.Register(services);",
             Run(new RegistrationAggregatorGenerator(), """
                 using ReadyM.SDK.Attributes;
 
@@ -117,9 +100,8 @@ public class RpcRegistrationTests(ITestOutputHelper output)
                 }
                 """, AsAClientMod));
 
-    private static string Declaration(string side) =>
-        "global::ReadyM.Api.Multiplayer.RPC.RpcHandlerRegistry.Declare<global::Mod.Rpc>("
-        + $"global::ReadyM.Api.Multiplayer.RPC.RpcSide.{side});";
+    private static string Registration(string handlersBase) =>
+        $"=> {handlersBase}.Register<global::Mod.Rpc>(services);";
 
     private string Run(IIncrementalGenerator generator, string source, string[] without)
     {

@@ -1,5 +1,4 @@
 using Xunit;
 
-// The SDK keeps its registries in statics, and a create handler resolves out of the one container
-// CreateHandlerRegistry was last told about. Two classes running at once overwrite each other's.
+// The client keeps its mod systems' gate in a static, which tests open and close.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]

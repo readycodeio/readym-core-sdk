@@ -7,20 +7,11 @@ namespace ReadyM.Api.Tests;
 // ran in
 public class IdComponentRegistryTests
 {
-    private struct Alpha
-    {
-        public static int Id = -1;
-    }
+    private struct Alpha;
 
-    private struct Beta
-    {
-        public static int Id = -1;
-    }
+    private struct Beta;
 
-    private struct Gamma
-    {
-        public static int Id = -1;
-    }
+    private struct Gamma;
 
     private sealed class Registration(Action<INativeComponentRegistry> register) : INativeComponentRegistration
     {
@@ -96,16 +87,6 @@ public class IdComponentRegistryTests
 
         Assert.Equal([typeof(Alpha), typeof(Beta), typeof(Gamma)], registry.GetComponentTypes());
         Assert.Equal(typeof(Beta), registry.GetComponentType(1));
-    }
-
-    [Fact]
-    public void The_native_registry_sets_each_type_id_field_to_its_id()
-    {
-        _ = new NativeComponentRegistry([new Registration(r => r.RegisterComponent<Gamma>().RegisterComponent<Alpha>().RegisterComponent<Beta>())]);
-
-        Assert.Equal(0, Alpha.Id);
-        Assert.Equal(1, Beta.Id);
-        Assert.Equal(2, Gamma.Id);
     }
 
     [Fact]

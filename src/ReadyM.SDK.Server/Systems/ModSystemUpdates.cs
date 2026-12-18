@@ -23,8 +23,8 @@ internal sealed class ModSystemUpdates : ModSystemBase
 
     private ulong _count;
 
-    /// <summary>The mods' runtime has one board, which the server reads.</summary>
-    private readonly WatchedServiceUpdates _updates = new(ModTimingsBoard.Shared);
+    /// <summary>Posts to this managed mod side's board, which the server reads.</summary>
+    private readonly WatchedServiceUpdates _updates;
 
     /// <exception cref="ServiceOrderException">The update constraints contain a cycle, which fails Bind.</exception>
     /// <exception cref="InvalidOperationException">An updating service has no declaration of its update order.</exception>
@@ -32,8 +32,11 @@ internal sealed class ModSystemUpdates : ModSystemBase
         IEnumerable<IService> services,
         IEnumerable<ServiceDeclaration> orders,
         ServiceSwitchboard switchboard,
+        ModTimingsBoard timings,
         ILogger logger)
     {
+        _updates = new WatchedServiceUpdates(timings);
+
         var all = services.ToList();
         var orderOf = orders.ToDictionary(declaration => declaration.Service, declaration => declaration.Order);
 

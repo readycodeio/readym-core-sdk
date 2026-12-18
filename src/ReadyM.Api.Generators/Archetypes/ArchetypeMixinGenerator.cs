@@ -122,7 +122,7 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         ExtendedMemberEmitter.Emit(writer, model, views, client);
         ComponentRegistrationEmitter.Emit(writer, model);
         ReplicationEmitter.Emit(writer, model);
-        NativeInitEmitter.Emit(writer, model, compilation);
+        NativeInitEmitter.Emit(writer, model);
 
         return (ArchetypeNames.HintOf(symbol, "Mixin"), writer.ToString(), problems, replicated);
     }
