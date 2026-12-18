@@ -31,6 +31,11 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         "'{0}' is a {1}: an exported interface holds methods only in this version",
         "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor LuaContract = new(
+        "RMABI004", "A Lua export that cannot be a contract",
+        "{0}",
+        "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var exports = context.SyntaxProvider.ForAttributeWithMetadataName(
@@ -38,12 +43,17 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             static (node, _) => node is InterfaceDeclarationSyntax,
             static (ctx, ct) => Build((INamedTypeSymbol)ctx.TargetSymbol, ct));
 
-        var all = exports.Collect().Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Generated"));
+        // Contracts a Lua file declares, from the .lua files the project lists as AdditionalFiles
+        var declared = context.AdditionalTextsProvider
+            .Where(static file => file.Path.EndsWith(".lua", System.StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, ct) => LuaContracts.Build(file, ct));
 
-        context.RegisterSourceOutput(all, static (spc, input) => Emit(spc, input.Left, input.Right));
+        var all = exports.Collect().Combine(declared.Collect()).Combine(context.CompilationProvider.Select(static (c, _) => c.AssemblyName ?? "Generated"));
+
+        context.RegisterSourceOutput(all, static (spc, input) => Emit(spc, input.Left.Left.AddRange(input.Left.Right.SelectMany(r => r)), input.Right));
     }
 
-    private sealed record BuildResult(ExportModel? Model, ImmutableArray<Diagnostic> Diagnostics);
+    internal sealed record BuildResult(ExportModel? Model, ImmutableArray<Diagnostic> Diagnostics);
 
     private static BuildResult Build(INamedTypeSymbol type, CancellationToken ct)
     {
@@ -182,10 +192,20 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         if (models.Count == 0)
             return;
 
+        // C# calls every contract through a proxy; only C# ones are implemented here, so only they get dispatch and a schema
+        var implemented = models.Where(m => m.Declared is null).ToList();
+        var declared = models.Where(m => m.Declared is not null).ToList();
+
         var ns = string.Join(".", assemblyName.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
         spc.AddSource("SdkFn.g.cs", SchemaEmitter.Ids(ns, models));
         spc.AddSource("SdkProxies.g.cs", ProxyEmitter.Emit(ns, models));
-        spc.AddSource("SdkExports.g.cs", DispatchEmitter.Emit(ns, models));
-        spc.AddSource("SdkSchema.g.cs", SchemaEmitter.Emit(ns, models));
+        if (implemented.Count > 0)
+        {
+            spc.AddSource("SdkExports.g.cs", DispatchEmitter.Emit(ns, implemented));
+            spc.AddSource("SdkSchema.g.cs", SchemaEmitter.Emit(ns, implemented));
+        }
+
+        if (declared.Count > 0)
+            spc.AddSource("SdkLuaContracts.g.cs", InterfaceEmitter.Emit(declared));
     }
 }

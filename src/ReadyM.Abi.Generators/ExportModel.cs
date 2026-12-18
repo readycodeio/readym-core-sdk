@@ -20,11 +20,14 @@ internal enum Kind
     Fn,
 }
 
-/// <summary>One exported interface: where it lives, its Lua module name, and its methods.</summary>
-internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods);
+/// <summary>
+/// One exported interface: where it lives, its Lua module name, and its methods. Declared is where a Lua file declared
+/// it (as "TestMod2.Counter in main.lua"), so the generator writes the interface too; null for a C# [SdkExport] one.
+/// </summary>
+internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null);
 
-/// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters and return.</summary>
-internal sealed record ExportMethod(string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, Kind Ret);
+/// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters, return and doc lines.</summary>
+internal sealed record ExportMethod(string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, Kind Ret, EquatableArray<string> Doc = default);
 
 /// <summary>A parameter; FnParams lists an Fn parameter's own argument kinds.</summary>
 internal sealed record ExportParam(string Name, Kind Kind, EquatableArray<Kind> FnParams);

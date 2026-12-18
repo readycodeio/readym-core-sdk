@@ -8,3 +8,4 @@ Rule ID | Category | Severity | Notes
 RMABI001 | ReadyM.Abi | Error | SdkExportGenerator
 RMABI002 | ReadyM.Abi | Error | SdkExportGenerator
 RMABI003 | ReadyM.Abi | Error | SdkExportGenerator
+RMABI004 | ReadyM.Abi | Error | SdkExportGenerator

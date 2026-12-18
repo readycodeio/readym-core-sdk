@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using ReadyM.Abi;
 
 namespace ReadyM.Abi.Generators.Tests;
@@ -8,7 +9,13 @@ namespace ReadyM.Abi.Generators.Tests;
 // The generator over source of each test's own: what it refuses, with which id and message, and how names project to Lua.
 public sealed class GeneratorDriverTests
 {
-    private static (ImmutableArray<Diagnostic> Diagnostics, ImmutableArray<GeneratedSourceResult> Sources, ImmutableArray<Diagnostic> CompileErrors) Run(string source)
+    private sealed class LuaFile(string path, string text) : AdditionalText
+    {
+        public override string Path => path;
+        public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(text);
+    }
+
+    private static (ImmutableArray<Diagnostic> Diagnostics, ImmutableArray<GeneratedSourceResult> Sources, ImmutableArray<Diagnostic> CompileErrors) Run(string source, params LuaFile[] lua)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
             .Select(path => MetadataReference.CreateFromFile(path))
@@ -19,7 +26,8 @@ public sealed class GeneratorDriverTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
 
-        var driver = CSharpGeneratorDriver.Create(new SdkExportGenerator()).RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        var driver = CSharpGeneratorDriver.Create([new SdkExportGenerator().AsSourceGenerator()], additionalTexts: lua)
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         var result = driver.GetRunResult().Results.Single();
         var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
         return (result.Diagnostics, result.GeneratedSources, errors);
@@ -115,5 +123,59 @@ public sealed class GeneratorDriverTests
         Assert.Contains("    and_ = { fn = 0x", schema);
         Assert.Contains("    value2_max = { fn = 0x", schema);
         Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void A_lua_file_s_export_becomes_an_interface_with_its_docs_and_a_proxy_that_compiles_and_no_dispatch_or_schema()
+    {
+        var (diagnostics, sources, errors) = Run(
+            "namespace Mods; public sealed class Uses(TestMod2.ICounter counter) { public int Twice(int n) => counter.Add(n) * 2; }",
+            new LuaFile("/mods/TestMod2/server/main.lua", """
+                ---@export
+                ---@class TestMod2.Counter
+                local counter = {}
+
+                ---Adds to the count & returns <the> total.
+                ---@param amount i32
+                ---@return i32
+                function counter.add(amount) return amount end
+
+                ---@param who string
+                ---@return string
+                function counter.greeted_by(who) return who end
+
+                return {}
+                """),
+            new LuaFile("/mods/TestMod2/notes.txt", "---@export not Lua"));
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(errors);
+        Assert.Equal(["SdkFn.g.cs", "SdkLuaContracts.g.cs", "SdkProxies.g.cs"], sources.Select(s => s.HintName).Order());
+
+        var contracts = sources.Single(s => s.HintName == "SdkLuaContracts.g.cs").SourceText.ToString();
+        Assert.Contains("namespace TestMod2", contracts);
+        Assert.Contains("    /// <summary>TestMod2.Counter in main.lua, declared in Lua; calls reach the Lua mod that provides it.</summary>\n    public interface ICounter", contracts.ReplaceLineEndings("\n"));
+        Assert.Contains("        /// Adds to the count &amp; returns &lt;the&gt; total.", contracts);
+        Assert.Contains("        int Add(int @amount);", contracts);
+        Assert.Contains("        string GreetedBy(string @who);", contracts);
+        Assert.Contains("public sealed unsafe class ICounterProxy : global::TestMod2.ICounter", sources.Single(s => s.HintName == "SdkProxies.g.cs").SourceText.ToString());
+    }
+
+    [Fact]
+    public void A_lua_declaration_that_cannot_be_a_contract_is_RMABI004_at_its_file_and_line()
+    {
+        var (diagnostics, sources, _) = Run("namespace Mods;", new LuaFile("/mods/Bad/server/main.lua", """
+            ---@export
+            ---@class Bad.Thing
+            local thing = {}
+
+            ---@param x table
+            function thing.take(x) end
+            """));
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("RMABI004: main.lua:5: Bad.Thing.take: parameter x is table, which the host ABI cannot carry: use boolean, integer, number or string, or i32, u32, i64 or f64", $"{diagnostic.Id}: {diagnostic.GetMessage()}");
+        Assert.Equal(("/mods/Bad/server/main.lua", 4), (diagnostic.Location.GetLineSpan().Path, diagnostic.Location.GetLineSpan().StartLinePosition.Line));
+        Assert.Empty(sources);
     }
 }
