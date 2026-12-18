@@ -118,6 +118,20 @@ namespace
         open_sandboxed_libs(L);
         rm_install_schema(L, instance, info->schema, static_cast<size_t>(info->schema_len));
 
+        // print writes to the relay's log through log.info, when the host exports one
+        static const char print_chunk[] =
+            "local log = readym and readym.log\n"
+            "if log and log.info then\n"
+            "  print = function(...)\n"
+            "    local parts = {}\n"
+            "    for i = 1, select('#', ...) do parts[i] = tostring((select(i, ...))) end\n"
+            "    log.info(table.concat(parts, '\\t'))\n"
+            "  end\n"
+            "end\n";
+        if (luaL_loadbufferx(L, print_chunk, sizeof print_chunk - 1, "=print", "t") != LUA_OK)
+            return lua_error(L);
+        lua_call(L, 0, 0);
+
         std::ifstream file(info->entry, std::ios::binary);
         if (!file)
             return luaL_error(L, "Cannot open %s", info->entry);

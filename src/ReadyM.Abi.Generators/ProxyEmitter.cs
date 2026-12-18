@@ -89,7 +89,7 @@ internal static class ProxyEmitter
             sb.AppendLine($"{indent}var __call = new {Abi}.RmCall {{ Fn = SdkFn.{method.FnConst}, Caller = _caller, Argc = {method.Params.Length}, Retc = {retc}, Args = __args, Rets = __rets }};");
             sb.AppendLine($"{indent}{Abi}.SdkCallSupport.Invoke(_host, &__call);");
             if (method.Ret != Kind.Void)
-                sb.AppendLine($"{indent}return __rets[0].Read{KindText.Value(method.Ret)}();");
+                sb.AppendLine(method.Ret == Kind.Str ? $"{indent}return __rets[0].ReadString();" : $"{indent}return __rets[0].Read{KindText.Value(method.Ret)}();");
 
             if (strings.Count > 0)
             {

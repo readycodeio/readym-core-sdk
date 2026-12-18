@@ -19,6 +19,7 @@ internal sealed unsafe class FakeHost : IDisposable
 
     public RecordingLog Log { get; } = new();
     public FakeClock Clock { get; } = new();
+    public FakePlayers Players { get; } = new();
     public RmHostApi* Api => _api;
 
     /// <summary>Every caller id an invoke arrived with, in order.</summary>
@@ -29,7 +30,7 @@ internal sealed unsafe class FakeHost : IDisposable
     /// <summary>A host exporting the server contracts, or another table and schema.</summary>
     public FakeHost(Func<FakeHost, Dictionary<ulong, RmDispatch>>? table = null, string? schema = null)
     {
-        s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock);
+        s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock, Players);
         _schema = schema ?? global::ReadyM.Abi.Server.SdkSchema.Lua;
         Callers.Clear();
         _api = (RmHostApi*)NativeMemory.AllocZeroed((nuint)sizeof(RmHostApi));
@@ -89,6 +90,16 @@ internal sealed unsafe class FakeHost : IDisposable
     {
         public List<string> Lines { get; } = [];
         public void Info(string message) => Lines.Add(message);
+        public void Warn(string message) => Lines.Add("WARN " + message);
+        public void Error(string message) => Lines.Add("ERROR " + message);
+    }
+
+    public sealed class FakePlayers : IPlayers
+    {
+        public List<uint> Kicked { get; } = [];
+        public int Count() => 3;
+        public void Kick(uint player) => Kicked.Add(player);
+        public string GetReadyMId(uint player) => player == 7 ? "4f2c-readym-id" : "";
     }
 
     public sealed class FakeClock : INetworkTime

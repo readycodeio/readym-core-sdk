@@ -19,4 +19,5 @@ public interface ITextSink
 {
     void Note(string text, int count);
     void Pair(string first, string second);
+    string Describe(string name, int count);
 }

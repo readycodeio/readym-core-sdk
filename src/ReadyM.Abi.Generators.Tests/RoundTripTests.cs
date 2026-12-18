@@ -66,6 +66,16 @@ public sealed unsafe class RoundTripTests : IDisposable
     }
 
     [Fact]
+    public void A_returned_string_crosses_back_whole_and_each_return_is_its_own()
+    {
+        var first = Text.Describe("zażółć", 2);
+        var second = Text.Describe(new string('x', 5000), 1);
+
+        Assert.Equal("zażółć × 2 ✓", first);
+        Assert.Equal(new string('x', 5000) + " × 1 ✓", second);
+    }
+
+    [Fact]
     public void A_string_longer_than_any_stack_buffer_crosses_whole()
     {
         var text = string.Concat(Enumerable.Repeat("ą0123456789", 500));
@@ -166,6 +176,7 @@ public sealed unsafe class RoundTripTests : IDisposable
               text_sink = {
                 note = { fn = 0x{{SdkFn.ITextSink_Note:x16}}, params = { "str", "i32" }, ret = "void" },
                 pair = { fn = 0x{{SdkFn.ITextSink_Pair:x16}}, params = { "str", "str" }, ret = "void" },
+                describe = { fn = 0x{{SdkFn.ITextSink_Describe:x16}}, params = { "str", "i32" }, ret = "str" },
               },
             }
             """;
@@ -211,5 +222,6 @@ public sealed unsafe class RoundTripTests : IDisposable
         public List<string> Calls { get; } = [];
         public void Note(string text, int count) => Calls.Add($"Note({text}, {count})");
         public void Pair(string first, string second) => Calls.Add($"Pair({first}, {second})");
+        public string Describe(string name, int count) => $"{name} × {count} ✓";
     }
 }

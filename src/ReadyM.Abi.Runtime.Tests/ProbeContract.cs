@@ -12,4 +12,5 @@ public interface IProbe
     double EchoF(double value);
     bool EchoB(bool value);
     void Say(string text);
+    string Shout(string text);
 }

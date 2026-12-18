@@ -34,16 +34,16 @@ public sealed class GeneratorDriverTests
             [SdkExport] public interface IBad
             {
                 void TakesGuid(System.Guid id);
-                string ReturnsString();
+                System.Guid ReturnsGuid();
                 void TakesRef(ref int value);
             }
             """);
 
         Assert.Equal(
             [
-                "RMABI001: 'Mods.IBad.TakesGuid' uses System.Guid, which the host ABI cannot carry yet: use bool, int, uint, long, double or string, string only as a parameter",
-                "RMABI001: 'Mods.IBad.ReturnsString' uses string as a return type, which the host ABI cannot carry yet: use bool, int, uint, long, double or string, string only as a parameter",
-                "RMABI001: 'Mods.IBad.TakesRef' uses a ref parameter, which the host ABI cannot carry yet: use bool, int, uint, long, double or string, string only as a parameter",
+                "RMABI001: 'Mods.IBad.TakesGuid' uses System.Guid, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+                "RMABI001: 'Mods.IBad.ReturnsGuid' uses System.Guid as a return type, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+                "RMABI001: 'Mods.IBad.TakesRef' uses a ref parameter, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
             ],
             diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}"));
         Assert.Empty(sources);

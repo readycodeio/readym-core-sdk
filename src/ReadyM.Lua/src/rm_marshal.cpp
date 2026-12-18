@@ -114,6 +114,7 @@ namespace
             case RM_U32:
             case RM_I64: lua_pushinteger(L, static_cast<lua_Integer>(ret.i)); return 1;
             case RM_F64: lua_pushnumber(L, ret.f); return 1;
+            case RM_STR: lua_pushlstring(L, static_cast<const char*>(ret.p), ret.len); return 1;   // copied: valid until the next call only
             default: return luaL_error(L, "%s: the host returned a kind this runtime cannot push", desc->name);
         }
     }

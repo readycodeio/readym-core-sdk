@@ -54,7 +54,9 @@ internal static class DispatchEmitter
                 else
                 {
                     sb.AppendLine($"                var result = @{model.ImplName}.{method.Name}({args});");
-                    sb.AppendLine($"                call->Rets[0] = {Abi}.RmValue.{KindText.Value(method.Ret)}(result);");
+                    sb.AppendLine(method.Ret == Kind.Str
+                        ? $"                {Abi}.SdkCallSupport.ReturnString(call, result);"
+                        : $"                call->Rets[0] = {Abi}.RmValue.{KindText.Value(method.Ret)}(result);");
                 }
 
                 sb.AppendLine($"                return {Abi}.RmStatus.Ok;");

@@ -18,7 +18,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
     internal static readonly DiagnosticDescriptor UnsupportedType = new(
         "RMABI001", "Unsupported type in an exported interface",
-        "'{0}' uses {1}, which the host ABI cannot carry yet: use bool, int, uint, long, double or string, string only as a parameter",
+        "'{0}' uses {1}, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
         "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor Overload = new(
@@ -124,7 +124,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         }
 
         var ret = method.ReturnsVoid ? Kind.Void : KindOf(method.ReturnType);
-        if (ret is null || ret == Kind.Str)
+        if (ret is null)
         {
             diagnostics.Add(Diagnostic.Create(UnsupportedType, location, memberName, $"{method.ReturnType.ToDisplayString()} as a return type"));
             ok = false;

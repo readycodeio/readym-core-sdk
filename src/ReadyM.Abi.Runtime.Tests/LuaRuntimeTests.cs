@@ -132,6 +132,28 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void Print_writes_its_arguments_tab_separated_to_the_log_and_the_players_export_answers()
+    {
+        var runtime = Runtime();
+        var host = Host();
+        var entry = Entry("Print", """
+            print("a", 1, nil, true, 2.5)
+            readym.log.warn("careful")
+            readym.log.error("broken")
+            print(readym.players.count(), readym.players.get_ready_m_id(7), "[" .. readym.players.get_ready_m_id(8) .. "]")
+            readym.players.kick(9)
+            return {}
+            """);
+
+        var (instance, code, message) = host.Create(runtime, "Test.Print", Path.GetDirectoryName(entry)!, entry);
+        Assert.True(instance != 0, $"{code}: {message}");
+        runtime->Destroy(instance);
+
+        Assert.Equal(["a	1	nil	true	2.5", "WARN careful", "ERROR broken", "3	4f2c-readym-id	[]"], host.Log.Lines);
+        Assert.Equal([9u], host.Players.Kicked);
+    }
+
+    [Fact]
     public void A_syntax_error_fails_create_with_the_file_and_line()
     {
         var runtime = Runtime();
@@ -207,7 +229,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         var entry = Entry("Probe", """
             local p = readym.probe
             p.say(table.concat({ p.echo32(-2147483648), p.echo_u32(4294967295), p.echo64(math.mininteger),
-                                 p.echo_f(0.5), tostring(p.echo_b(true)), tostring(p.echo_b(false)) }, ","))
+                                 p.echo_f(0.5), tostring(p.echo_b(true)), tostring(p.echo_b(false)), p.shout("zażółć") }, ","))
             for _, case in ipairs({ { p.echo32, 2147483648 }, { p.echo_u32, -1 }, { p.echo_b, 1 }, { p.echo64, 1.5 } }) do
                 local ok, err = pcall(case[1], case[2])
                 p.say(tostring(ok) .. " " .. err)
@@ -219,7 +241,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         Assert.True(instance != 0, $"{code}: {message}");
         runtime->Destroy(instance);
 
-        Assert.Equal("-2147483648,4294967295,-9223372036854775808,0.5,true,false", probe.Said[0]);
+        Assert.Equal("-2147483648,4294967295,-9223372036854775808,0.5,true,false,ZAŻÓŁĆ!", probe.Said[0]);
         Assert.Equal(5, probe.Said.Count);
         Assert.Matches(@"^false bad argument #1 to '.*' \(out of range for a 32-bit integer\)$", probe.Said[1]);
         Assert.Matches(@"^false bad argument #1 to '.*' \(out of range for an unsigned 32-bit integer\)$", probe.Said[2]);
@@ -245,5 +267,6 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         public double EchoF(double value) => Echo(FormattableString.Invariant($"EchoF({value})"), value);
         public bool EchoB(bool value) => Echo($"EchoB({value})", value);
         public void Say(string text) => Said.Add(text);
+        public string Shout(string text) => text.ToUpperInvariant() + "!";
     }
 }
