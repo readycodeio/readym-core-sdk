@@ -5,6 +5,6 @@ public enum RmPhase : int
 {
     Start = 1,
 
-    // FixMe(2026-12-18-lua-poc-milestone-2): ticks arrive as phase Update. Mods register a tick ref through invoke and the host calls it.
+    // FixMe(2026-12-18-lua-poc-milestone-3): ticks arrive as phase Update. Mods register a tick ref through invoke and the host calls it.
     Update = 2,
 }
