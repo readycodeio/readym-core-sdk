@@ -24,9 +24,13 @@ internal sealed unsafe class FakeHost : IDisposable
     /// <summary>Every caller id an invoke arrived with, in order.</summary>
     public static List<nint> Callers { get; } = [];
 
-    public FakeHost()
+    private readonly string _schema;
+
+    /// <summary>A host exporting the server contracts, or another table and schema.</summary>
+    public FakeHost(Func<FakeHost, Dictionary<ulong, RmDispatch>>? table = null, string? schema = null)
     {
-        s_table = SdkExports.Build(Log, Clock);
+        s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock);
+        _schema = schema ?? global::ReadyM.Abi.Server.SdkSchema.Lua;
         Callers.Clear();
         _api = (RmHostApi*)NativeMemory.AllocZeroed((nuint)sizeof(RmHostApi));
         _api->AbiVersion = RmHostApi.CurrentVersion;
@@ -59,7 +63,7 @@ internal sealed unsafe class FakeHost : IDisposable
 
         try
         {
-            var schema = Encoding.UTF8.GetBytes(SdkSchema.Lua);
+            var schema = Encoding.UTF8.GetBytes(_schema);
             fixed (byte* schemaPtr = schema)
             {
                 var info = new RmModInfo { Id = Utf8(id), Root = Utf8(root), Entry = Utf8(entry), Schema = schemaPtr, SchemaLen = schema.Length };
