@@ -25,7 +25,7 @@
         <ProjectReference Include="..\ReadyM.Abi.Server\ReadyM.Abi.Server.csproj" />
         <ProjectReference Include="..\ReadyM.Abi.Runtime.CoreClr\ReadyM.Abi.Runtime.CoreClr.csproj" />
         <!-- For the probe contract, which reaches every value kind through the Lua runtime -->
-        <ProjectReference Include="..\ReadyM.Abi.Generators\ReadyM.Abi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+        <ProjectReference Include="..\ReadyM.Abi.Generators\ReadyM.Abi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     </ItemGroup>
 
     <!-- The native Lua runtime, when it has been built (see ReadyM.Lua/CMakeLists.txt); its tests skip without it -->

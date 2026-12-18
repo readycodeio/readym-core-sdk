@@ -26,6 +26,11 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
     public List<string> CallbackErrors { get; } = [];
 
     private readonly Dictionary<nint, nint> _runtimes = [];   // instance -> its RmRuntimeApi*
+
+    // What mods provided through Provide: function id -> providing instance, and each instance's schema chunks
+    public Dictionary<ulong, nint> Routes { get; } = [];
+    public Dictionary<nint, List<string>> ProvidedSchemas { get; } = [];
+    private static FakeHost? s_current;
     public RmHostApi* Api => _api;
 
     /// <summary>Every caller id an invoke arrived with, in order.</summary>
@@ -44,6 +49,8 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
         _api->AbiVersion = RmHostApi.CurrentVersion;
         _api->Size = (uint)sizeof(RmHostApi);
         _api->Invoke = &Invoke;
+        _api->Provide = &Provide;
+        s_current = this;
     }
 
     public void Dispose() => NativeMemory.Free(_api);
@@ -52,13 +59,33 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
     private static int Invoke(RmCall* call)
     {
         Callers.Add(call->Caller);
-        return s_table.TryGetValue(call->Fn, out var dispatch)
-            ? dispatch(call)
+        if (s_table.TryGetValue(call->Fn, out var dispatch))
+            return dispatch(call);
+
+        // Another mod's export: through its runtime's call, as the relay routes it
+        var host = s_current!;
+        return host.Routes.TryGetValue(call->Fn, out var provider) && host._runtimes.TryGetValue(provider, out var runtime)
+            ? ((RmRuntimeApi*)runtime)->Call(provider, 0, call)
             : SdkCallSupport.Fail(call, RmStatus.UnknownFunction, $"No function {call->Fn:x16}");
     }
 
+    [UnmanagedCallersOnly]
+    private static int Provide(nint caller, ulong* fns, int count, byte* schema, int schemaLength, RmError* error)
+    {
+        var host = s_current!;
+        for (var i = 0; i < count; i++)
+            host.Routes[fns[i]] = caller;
+        var chunks = host.ProvidedSchemas.TryGetValue(caller, out var list) ? list : host.ProvidedSchemas[caller] = [];
+        chunks.Add(Encoding.UTF8.GetString(schema, schemaLength));
+        return RmStatus.Ok;
+    }
+
+    /// <summary>The SDK's schema composed with what the given instances provided, as the relay builds a Lua part's.</summary>
+    public string SchemaWith(params nint[] providers) =>
+        SdkSchemaComposer.Compose([_schema, .. providers.SelectMany(p => ProvidedSchemas.GetValueOrDefault(p) ?? [])]);
+
     /// <summary>create, with the mod info as UTF-8 borrowed for the call, as the relay passes it.</summary>
-    public (nint Instance, int Code, string Message) Create(RmRuntimeApi* runtime, string id, string root, string? entry)
+    public (nint Instance, int Code, string Message) Create(RmRuntimeApi* runtime, string id, string root, string? entry, string? schemaOverride = null)
     {
         var strings = new List<nint>();
         byte* Utf8(string? s)
@@ -71,7 +98,7 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
 
         try
         {
-            var schema = Encoding.UTF8.GetBytes(_schema);
+            var schema = Encoding.UTF8.GetBytes(schemaOverride ?? _schema);
             fixed (byte* schemaPtr = schema)
             {
                 var info = new RmModInfo { Id = Utf8(id), Root = Utf8(root), Entry = Utf8(entry), Schema = schemaPtr, SchemaLen = schema.Length };

@@ -48,6 +48,8 @@ public static unsafe class CoreClrRuntime
             if (host->AbiVersion != RmHostApi.CurrentVersion)
                 return Fail(error, RmStatus.Error, $"Mod {id}: the host speaks ABI version {host->AbiVersion}, this runtime {RmHostApi.CurrentVersion}");
 
+            // A mod's contracts load once, into the shared context, so its provider and every consumer see one type
+            LoadContracts(root);
             instance = new CsModInstance(new ModLoadContext(id, root), id);
             handle = GCHandle.Alloc(instance);
             var caller = GCHandle.ToIntPtr(handle);
@@ -60,6 +62,12 @@ public static unsafe class CoreClrRuntime
             }
 
             instance.Mod = Construct(entry, host, caller);
+            if (Provide(instance, host, caller, error) is { } failed)
+            {
+                Release(handle, instance);
+                return failed;
+            }
+
             return caller;
         }
         catch (Exception e)
@@ -102,7 +110,12 @@ public static unsafe class CoreClrRuntime
         try
         {
             if (call->Fn != 0)
-                return SdkCallSupport.Fail(call, RmStatus.UnknownFunction, $"This mod exports no function {call->Fn:x16}");
+            {
+                var mod = (CsModInstance)GCHandle.FromIntPtr(instance).Target!;
+                return mod.Exports.TryGetValue(call->Fn, out var export)
+                    ? export(call)
+                    : SdkCallSupport.Fail(call, RmStatus.UnknownFunction, $"Mod {mod.Id} exports no function {call->Fn:x16}");
+            }
 
             return SdkCallbacks.TryInvoke(reference, call->Args, call->Argc)
                 ? RmStatus.Ok
@@ -152,7 +165,7 @@ public static unsafe class CoreClrRuntime
         foreach (var path in Directory.EnumerateFiles(root, "*.dll").Order(StringComparer.Ordinal))
         {
             // A copy of the shared contracts in the mod's folder would make its ILog a different type from the proxy's
-            if (Path.GetFileNameWithoutExtension(path) is "ReadyM.Abi" or "ReadyM.Abi.Server")
+            if (Path.GetFileNameWithoutExtension(path) is "ReadyM.Abi" or "ReadyM.Abi.Server" || IsContracts(path))
                 continue;
 
             var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(path));
@@ -173,10 +186,81 @@ public static unsafe class CoreClrRuntime
         var constructor = entry.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault()
                           ?? throw new InvalidOperationException($"{entry.FullName} has no public constructor");
         var args = constructor.GetParameters().Select(p =>
-            SdkProxies.TryCreate(p.ParameterType, host, caller, out var proxy)
+            SdkProxies.TryCreate(p.ParameterType, host, caller, out var proxy) || TryContractProxy(p.ParameterType, host, caller, out proxy)
                 ? proxy!
                 : throw new InvalidOperationException($"{entry.FullName} asks for {p.ParameterType.FullName}, which the host does not export")).ToArray();
         return (IAbiMod)constructor.Invoke(args);
+    }
+
+    // Contracts assemblies by simple name, loaded once into the shared context
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Assembly> Contracts = new();
+    private static readonly AssemblyLoadContext SharedContext = AssemblyLoadContext.GetLoadContext(typeof(CoreClrRuntime).Assembly) ?? AssemblyLoadContext.Default;
+
+    private static bool IsContracts(string path) => Path.GetFileNameWithoutExtension(path).EndsWith(".Contracts", StringComparison.Ordinal);
+
+    private static void LoadContracts(string root)
+    {
+        foreach (var path in Directory.EnumerateFiles(root, "*.Contracts.dll"))
+            Contracts.GetOrAdd(Path.GetFileNameWithoutExtension(path), _ => SharedContext.LoadFromAssemblyPath(Path.GetFullPath(path)));
+    }
+
+    // The namespace the generator writes into: the assembly's name, each part made an identifier
+    private static string GeneratedNamespace(Assembly assembly) =>
+        string.Join(".", assembly.GetName().Name!.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
+
+    /// <summary>A proxy from the generated SdkProxies of the contracts assembly that declares the type, if any does.</summary>
+    private static bool TryContractProxy(Type contract, RmHostApi* host, nint caller, out object? proxy)
+    {
+        proxy = null;
+        if (!Contracts.Values.Contains(contract.Assembly))
+            return false;
+
+        var tryCreate = contract.Assembly.GetType(GeneratedNamespace(contract.Assembly) + ".SdkProxies")?.GetMethod("TryCreate");
+        if (tryCreate is null)
+            return false;
+
+        var args = new object?[] { contract, Pointer.Box(host, typeof(RmHostApi*)), caller, null };
+        var found = (bool)tryCreate.Invoke(null, args)!;
+        proxy = args[3];
+        return found;
+    }
+
+    /// <summary>
+    /// Announces to the host every contract interface the entry implements, one Provide per contracts assembly with its
+    /// schema; null when all were taken, else the failure to return from create.
+    /// </summary>
+    private static nint? Provide(CsModInstance instance, RmHostApi* host, nint caller, RmError* error)
+    {
+        var byAssembly = instance.Mod!.GetType().GetInterfaces()
+            .Where(i => i.GetCustomAttribute<SdkExportAttribute>() is not null && Contracts.Values.Contains(i.Assembly))
+            .GroupBy(i => i.Assembly);
+
+        foreach (var group in byAssembly)
+        {
+            var ns = GeneratedNamespace(group.Key);
+            var exportsType = group.Key.GetType(ns + ".SdkExports")!;
+            var ids = new List<ulong>();
+            foreach (var contract in group)
+            {
+                var forMethod = exportsType.GetMethod("For", [contract])!;
+                foreach (var (fn, dispatch) in (Dictionary<ulong, RmDispatch>)forMethod.Invoke(null, [instance.Mod])!)
+                {
+                    instance.Exports[fn] = dispatch;
+                    ids.Add(fn);
+                }
+            }
+
+            var schema = System.Text.Encoding.UTF8.GetBytes((string)group.Key.GetType(ns + ".SdkSchema")!.GetField("Lua")!.GetRawConstantValue()!);
+            var idArray = ids.ToArray();
+            fixed (ulong* idPtr = idArray)
+            fixed (byte* schemaPtr = schema)
+            {
+                if (host->Provide(caller, idPtr, idArray.Length, schemaPtr, schema.Length, error) != RmStatus.Ok)
+                    return 0;
+            }
+        }
+
+        return null;
     }
 
     private static nint Fail(RmError* error, int code, string message)
@@ -199,6 +283,8 @@ public static unsafe class CoreClrRuntime
         {
             if (name.Name is "ReadyM.Abi" or "ReadyM.Abi.Server")
                 return Shared.LoadFromAssemblyName(name);
+            if (name.Name is not null && Contracts.TryGetValue(name.Name, out var contracts))
+                return contracts;
 
             var local = Path.Combine(root, name.Name + ".dll");
             return File.Exists(local) ? LoadFromAssemblyPath(Path.GetFullPath(local)) : null;

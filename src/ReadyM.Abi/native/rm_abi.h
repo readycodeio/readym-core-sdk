@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RM_ABI_VERSION 2
+#define RM_ABI_VERSION 3
 
 /* Status codes (RmStatus) */
 #define RM_OK 0
@@ -65,6 +65,8 @@ typedef struct rm_host_api
     uint32_t abi_version;
     uint32_t size;
     int32_t (*invoke)(rm_call* call);
+    /* the caller's mod exports these function ids, described by the schema chunk; calls to them reach its runtime's call */
+    int32_t (*provide)(void* caller, const uint64_t* fns, int32_t count, const char* schema, int32_t schema_len, rm_error* error);
 } rm_host_api;
 
 typedef struct rm_mod_info
@@ -103,7 +105,7 @@ RM_STATIC_ASSERT(sizeof(void*) == 8, "the host ABI is 64-bit only");
 RM_STATIC_ASSERT(sizeof(rm_value) == 32 && offsetof(rm_value, i) == 8 && offsetof(rm_value, f) == 16 && offsetof(rm_value, p) == 24, "rm_value layout");
 RM_STATIC_ASSERT(sizeof(rm_error) == 260 && offsetof(rm_error, message) == 4, "rm_error layout");
 RM_STATIC_ASSERT(sizeof(rm_call) == 48 && offsetof(rm_call, caller) == 8 && offsetof(rm_call, argc) == 16 && offsetof(rm_call, args) == 24 && offsetof(rm_call, error) == 40, "rm_call layout");
-RM_STATIC_ASSERT(sizeof(rm_host_api) == 16 && offsetof(rm_host_api, invoke) == 8, "rm_host_api layout");
+RM_STATIC_ASSERT(sizeof(rm_host_api) == 24 && offsetof(rm_host_api, invoke) == 8 && offsetof(rm_host_api, provide) == 16, "rm_host_api layout");
 RM_STATIC_ASSERT(sizeof(rm_mod_info) == 40 && offsetof(rm_mod_info, schema_len) == 32, "rm_mod_info layout");
 RM_STATIC_ASSERT(sizeof(rm_runtime_api) == 48 && offsetof(rm_runtime_api, create) == 8 && offsetof(rm_runtime_api, destroy) == 24 && offsetof(rm_runtime_api, call) == 32 && offsetof(rm_runtime_api, release) == 40, "rm_runtime_api layout");
 

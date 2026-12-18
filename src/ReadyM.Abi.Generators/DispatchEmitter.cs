@@ -101,6 +101,21 @@ internal static class DispatchEmitter
 
         sb.AppendLine("        return table;");
         sb.AppendLine("    }");
+
+        // One builder per interface, for a mod that provides only some of them: Build's rows for that interface alone
+        foreach (var model in models)
+        {
+            var mine = new HashSet<string>(model.Methods.Select(m => m.FnConst));
+            sb.AppendLine();
+            sb.AppendLine($"    /// <summary>The dispatch rows of {model.Name} alone, over one implementation.</summary>");
+            sb.AppendLine($"    public static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> For(global::{model.FullName} @{model.ImplName})");
+            sb.AppendLine("    {");
+            var args = string.Join(", ", models.Select(m => m == model ? $"@{model.ImplName}" : "null!"));
+            sb.AppendLine($"        var all = Build({args});");
+            sb.AppendLine($"        return global::System.Linq.Enumerable.ToDictionary(global::System.Linq.Enumerable.Where(all, row => {(mine.Count == 0 ? "false" : string.Join(" || ", mine.Select(c => $"row.Key == SdkFn.{c}")))}), row => row.Key, row => row.Value);");
+            sb.AppendLine("    }");
+        }
+
         sb.AppendLine("}");
         return sb.ToString();
     }
