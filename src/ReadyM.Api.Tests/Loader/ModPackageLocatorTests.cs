@@ -182,6 +182,90 @@ public sealed class ModPackageLocatorTests
         Assert.Throws<InvalidOperationException>(() => new ModPackageLocator(new FailOnErrorLogger()).Follow(packages));
     }
 
+    private static ModPackage ModOfMajor(int? sdkMajor, string folder, string id, params string[] dependsOn) => new(
+        folder,
+        new ModManifest
+        {
+            UniqueId = id, Name = id, Version = "1.0.0", Author = "test", SdkMajor = sdkMajor,
+            Dependencies = [.. dependsOn.Select(d => new ModManifest.ModDependency { UniqueId = d, MinimumVersion = "" })]
+        });
+
+    [Fact]
+    public void A_manifest_without_sdkMajor_is_major_1_and_its_lua_entry_is_server_main_lua()
+    {
+        var mod = Mod("folder", "a");
+
+        Assert.Null(mod.Manifest.SdkMajor);
+        Assert.Equal(1, mod.SdkMajor);
+        Assert.Equal(Path.Combine("folder", "server/main.lua"), mod.LuaServerEntry);
+    }
+
+    [Fact]
+    public void The_manifest_reader_takes_sdkMajor_and_the_lua_entry()
+    {
+        var mods = Path.Combine(AppContext.BaseDirectory, "ModPackageLocatorTests-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(mods, "v2");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, ModManifest.FileName),
+            """{ "uniqueId": "v2", "name": "v2", "version": "1.0.0", "author": "test", "sdkMajor": 2, "lua": { "server": "server/entry.lua" } }""");
+        try
+        {
+            var mod = Assert.Single(new ModPackageLocator(new FailOnErrorLogger()).Locate(mods, loadOrder: []));
+
+            Assert.Equal(2, mod.SdkMajor);
+            Assert.Equal("server/entry.lua", mod.Manifest.Lua?.Server);
+            Assert.Null(mod.Manifest.Lua?.Client);
+            Assert.Equal(Path.Combine(dir, "server/entry.lua"), mod.LuaServerEntry);
+        }
+        finally
+        {
+            Directory.Delete(mods, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Mods_of_both_majors_share_one_order()
+    {
+        var packages = new[] { ModOfMajor(2, "1", "b"), ModOfMajor(null, "2", "c"), ModOfMajor(1, "3", "a"), ModOfMajor(2, "4", "d", "b") };
+
+        var order = new ModPackageLocator(new FailOnErrorLogger()).Order(packages, loadOrder: ["c"], placed: []);
+
+        Assert.Equal(["a", "b", "c", "d"], Ids(order));
+    }
+
+    [Fact]
+    public void An_unknown_sdkMajor_drops_that_mod_and_its_dependents_only()
+    {
+        var packages = new[] { ModOfMajor(3, "1", "future"), ModOfMajor(1, "2", "behind", "future"), ModOfMajor(1, "3", "fine") };
+
+        var order = new ModPackageLocator(_log).Order(packages, loadOrder: [], placed: []);
+
+        Assert.Equal(["fine"], Ids(order));
+        Assert.Contains(Errors, m => m == "Mod future states sdkMajor 3, which this version does not know. Skipping");
+        Assert.Contains(Errors, m => m.Contains("behind") && m.Contains("not installed"));
+        Assert.Equal(2, Errors.Count());
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 1)]
+    public void A_dependency_across_majors_drops_the_dependent_and_what_depends_on_it(int baseMajor, int otherMajor)
+    {
+        var packages = new[]
+        {
+            ModOfMajor(baseMajor, "1", "base"), ModOfMajor(otherMajor, "2", "cross", "base"),
+            ModOfMajor(otherMajor, "3", "behind", "cross"), ModOfMajor(otherMajor, "4", "fine")
+        };
+
+        var order = new ModPackageLocator(_log).Order(packages, loadOrder: [], placed: []);
+
+        Assert.Equal(["base", "fine"], Ids(order));
+        Assert.Contains(Errors, m => m ==
+            $"Mod cross is sdkMajor {otherMajor} and depends on base, which is sdkMajor {baseMajor}: mods of different SDK majors cannot depend on each other. Skipping");
+        Assert.Contains(Errors, m => m.Contains("behind"));
+        Assert.Equal(2, Errors.Count());
+    }
+
     [Fact]
     public void The_client_fails_as_a_whole_on_an_unreadable_manifest()
     {

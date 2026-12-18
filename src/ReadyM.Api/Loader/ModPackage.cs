@@ -19,4 +19,7 @@ internal sealed class ModPackage(string directory, ModManifest manifest)
 
     public bool HasClientSide => System.IO.Directory.Exists(ClientDirectory);
     public bool HasServerSide => System.IO.Directory.Exists(ServerDirectory);
+
+    public int SdkMajor => Manifest.SdkMajor ?? 1;
+    public string LuaServerEntry => Path.Combine(Directory, Manifest.Lua?.Server ?? "server/main.lua");
 }

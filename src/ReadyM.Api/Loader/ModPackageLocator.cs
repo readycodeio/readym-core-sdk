@@ -89,15 +89,48 @@ internal sealed class ModPackageLocator(ILogger logger)
                 continue;
             }
 
+            if (package.SdkMajor is not (1 or 2))
+            {
+                logger.LogError("Mod {Id} states sdkMajor {Major}, which this version does not know. Skipping",
+                    package.Manifest.UniqueId, package.SdkMajor);
+                continue;
+            }
+
             seen[package.Manifest.UniqueId] = package;
             kept.Add(package);
         }
+
+        // Before byId, so nothing resolves against a dropped mod
+        DropAcrossMajors(kept, seen);
 
         var byId = kept.Concat(placed).ToDictionary(p => p.Manifest.UniqueId, StringComparer.Ordinal);
         foreach (var unknown in loadOrder.Where(id => !seen.ContainsKey(id)))
             logger.LogWarning("The relay's Mods:LoadOrder lists {Id}, which no mod has: skipped", unknown);
 
         return Sort(kept, byId, loadOrder.Where(seen.ContainsKey).Distinct(StringComparer.Ordinal).ToList());
+    }
+
+    /// <summary>
+    /// Drops each mod that depends on a mod of the other SDK major, logged per mod: the two majors never interoperate. The
+    /// dependency is looked up among every accepted mod, so it is found whatever was dropped before it.
+    /// </summary>
+    private void DropAcrossMajors(List<ModPackage> kept, Dictionary<string, ModPackage> seen)
+    {
+        kept.RemoveAll(package =>
+        {
+            foreach (var dependency in package.Manifest.Dependencies)
+            {
+                if (!seen.TryGetValue(dependency.UniqueId, out var target) || target.SdkMajor == package.SdkMajor)
+                    continue;
+
+                logger.LogError("Mod {Id} is sdkMajor {Major} and depends on {Dependency}, which is sdkMajor {DependencyMajor}: " +
+                                "mods of different SDK majors cannot depend on each other. Skipping",
+                    package.Manifest.UniqueId, package.SdkMajor, target.Manifest.UniqueId, target.SdkMajor);
+                return true;
+            }
+
+            return false;
+        });
     }
 
     /// <summary>
