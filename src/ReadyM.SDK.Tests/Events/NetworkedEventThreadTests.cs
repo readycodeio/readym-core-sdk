@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
@@ -28,7 +27,7 @@ namespace ReadyM.SDK.Tests.Events;
 /// </summary>
 public class NetworkedEventThreadTests : IDisposable
 {
-    private readonly ArchetypeRegistry _archetypes = new(new EntityStore(), NullLogger.Instance, Array.Empty<IArchetypeRegistration>(), []);
+    private readonly ArchetypeRegistry _archetypes = new(new EntityStore(), new FailOnErrorLogger(), Array.Empty<IArchetypeRegistration>(), []);
 
     private readonly FakeRpcClient _relay = new();
 

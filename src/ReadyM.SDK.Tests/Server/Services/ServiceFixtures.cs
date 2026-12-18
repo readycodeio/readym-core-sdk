@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Server.Seeding;
 using ReadyM.SDK.Services;
 using ReadyM.SDK.Archetypes.Core;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server.Services;
 
@@ -127,7 +127,7 @@ internal sealed class ServiceContainer : DependencyContainerBase
     public ServiceContainer(Journal journal, ILogger? logger = null)
     {
         Init();
-        RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         RegisterSingleton(journal);
         RegisterSingleton(logger ?? new Warnings());
     }

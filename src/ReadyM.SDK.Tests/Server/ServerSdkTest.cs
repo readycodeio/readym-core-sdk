@@ -1,6 +1,5 @@
 ﻿using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
@@ -58,8 +57,8 @@ public abstract class ServerSdkTest : IDisposable
         // the services they take, run on every entity the relay creates
         var container = new TestContainer();
         container.Init();
-        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         GeneratedShapes.RegisterEntityHandlersFixMe(container, typeof(ServerSdkTest).Assembly);
         GeneratedShapes.RegisterServicesFixMe(container, typeof(ServerSdkTest).Assembly);
         container.RegisterSingleton<ServiceSwitchboard>();

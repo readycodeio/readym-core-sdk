@@ -1,7 +1,6 @@
 using System.Reflection;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
@@ -80,11 +79,11 @@ public class NetworkedEventsSplitTests
     [Fact]
     public void The_client_registers_one_events_under_both_interfaces()
     {
-        using var archetypes = new ArchetypeRegistry(new EntityStore(), NullLogger.Instance, Array.Empty<IArchetypeRegistration>(), []);
+        using var archetypes = new ArchetypeRegistry(new EntityStore(), new FailOnErrorLogger(), Array.Empty<IArchetypeRegistration>(), []);
         using var container = new TestContainer();
         container.Init();
-        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         container.RegisterSingleton(archetypes);
 
@@ -101,8 +100,8 @@ public class NetworkedEventsSplitTests
         host.RegisterShapes(typeof(FakeRelay).Assembly);
         using var container = new TestContainer();
         container.Init();
-        container.RegisterSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
-        container.RegisterSingleton<ILogger>(NullLogger.Instance);
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton<IEntityApi>(host.CreateEntityApi());
 
         ServerSdk.Use(container);

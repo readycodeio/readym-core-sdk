@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Friflo.Engine.ECS;
 using LiteNetLib;
 using ReadyM.Api.DI;
@@ -7,6 +6,7 @@ using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Archetypes;
 
@@ -39,10 +39,10 @@ public sealed class HandPickedRegistrationTests : IDisposable
     public void Dispose() => _services.Dispose();
 
     private static ModAllComponentRegistry AllTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<IAllComponentRegistration>(), NullLogger<ModAllComponentRegistry>.Instance);
+        => new(services.ResolveAll<IAllComponentRegistration>(), new FailOnErrorLogger<ModAllComponentRegistry>());
 
     private static ModNetworkedComponentRegistry NetworkedTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<INetworkedComponentRegistration>(), NullLogger<ModNetworkedComponentRegistry>.Instance);
+        => new(services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>());
 
     [Fact]
     public void A_test_sees_exactly_the_components_it_registered()

@@ -1,9 +1,9 @@
 using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using Xunit;
+using ReadyM.Api.Tests.Async;
 
 namespace ReadyM.Api.Tests;
 
@@ -24,7 +24,7 @@ public sealed class ArchetypeIdCapacityTests
     [Fact]
     public void The_archetype_after_the_last_id_is_refused_rather_than_given_a_used_one()
     {
-        var refused = Assert.Throws<InvalidOperationException>(() => new ArchetypeRegistry(new EntityStore(), NullLogger.Instance, [
+        var refused = Assert.Throws<InvalidOperationException>(() => new ArchetypeRegistry(new EntityStore(), new FailOnErrorLogger(), [
             new Registration(registry =>
             {
                 for (var i = 0; i < 257; i++)

@@ -1,5 +1,4 @@
 ﻿using Friflo.Engine.ECS;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Mapping;
 using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.SDK.Archetypes;
@@ -23,7 +22,7 @@ public class WritePolicyTests : IDisposable
     // The IArchetypeNames every entity api here asks, over the same entities
     private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    public WritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, NullLogger.Instance, [], []);
+    public WritePolicyTests() => _archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(_store, new FailOnErrorLogger(), [], []);
 
     public void Dispose() => _archetypes.Dispose();
 

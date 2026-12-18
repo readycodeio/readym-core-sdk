@@ -1,9 +1,9 @@
 using System;
 using System.IO;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Api.Loader;
 using Xunit;
+using ReadyM.Api.Tests.Async;
 
 namespace ReadyM.Api.Tests;
 
@@ -30,7 +30,7 @@ public sealed class ModConfigReaderTests : IDisposable
     private void Write(string fileName, string json) => File.WriteAllText(Path.Combine(_directory, fileName), json);
 
     private T Read<T>(string fileName = ModConfigReader.DefaultFileName) where T : class, new()
-        => ModConfigReader.Read<T>(_directory, fileName, NullLogger.Instance);
+        => ModConfigReader.Read<T>(_directory, fileName, new FailOnErrorLogger());
 
     [Fact]
     public void MissingFileYieldsDefaults()

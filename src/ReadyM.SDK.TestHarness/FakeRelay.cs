@@ -7,7 +7,6 @@ using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Interop;
-using Microsoft.Extensions.Logging.Abstractions;
 using ReadyM.Relay.Server.Sdk.Ecs;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.Api.Idents;
@@ -38,7 +37,7 @@ internal sealed class FakeRelay : IDisposable
     private readonly List<EntitySlot> _entities = [default];
 
     // The "all" twin every entity api of this relay reads its ids from, bound to this relay's lookup and freed by Dispose.
-    private readonly ModAllComponentRegistry _components = new([], NullLogger<ModAllComponentRegistry>.Instance);
+    private readonly ModAllComponentRegistry _components = new([], new FailOnErrorLogger<ModAllComponentRegistry>());
 
     // Rooted, so the GC cannot collect a delegate whose function pointer is already handed out.
     private readonly QueryDelegate _query;
