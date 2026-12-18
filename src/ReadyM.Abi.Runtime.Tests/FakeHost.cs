@@ -131,7 +131,14 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
 
     public bool IsAlive(nint caller) => _runtimes.ContainsKey(caller);
 
-    public void Release(nint caller, long reference) => ((RmRuntimeApi*)_runtimes[caller])->Release(caller, reference);
+    /// <summary>Every release the host's side made, as caller/ref.</summary>
+    public List<string> Released { get; } = [];
+
+    public void Release(nint caller, long reference)
+    {
+        Released.Add($"{caller}/{reference}");
+        ((RmRuntimeApi*)_runtimes[caller])->Release(caller, reference);
+    }
 
     public (int Status, string Message) Phase(RmRuntimeApi* runtime, nint instance, RmPhase phase)
     {
@@ -150,17 +157,39 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
 
     public sealed class FakePlayers : IPlayers
     {
-        private readonly List<Action<uint>> _joined = [];
-        private readonly List<Action<uint>> _left = [];
+        private readonly SortedDictionary<int, (bool Joined, Action<uint> Handler)> _subscriptions = [];
+        private int _next;
 
         public List<uint> Kicked { get; } = [];
         public int Count() => 3;
         public void Kick(uint player) => Kicked.Add(player);
         public string GetReadyMId(uint player) => player == 7 ? "4f2c-readym-id" : "";
-        public void OnJoined(Action<uint> handler) => _joined.Add(handler);
-        public void OnLeft(Action<uint> handler) => _left.Add(handler);
-        public void Join(uint player) => _joined.ForEach(h => h(player));
-        public void Leave(uint player) => _left.ForEach(h => h(player));
+        public int OnJoined(Action<uint> handler) => Add(true, handler);
+        public int OnLeft(Action<uint> handler) => Add(false, handler);
+
+        public void Off(int subscription)
+        {
+            var handler = _subscriptions[subscription].Handler;
+            _subscriptions.Remove(subscription);
+            if (SdkHostCallback.TryGet(handler, out var callback))
+                callback.Release();
+        }
+
+        public int Subscriptions => _subscriptions.Count;
+        public void Join(uint player) => Raise(true, player);
+        public void Leave(uint player) => Raise(false, player);
+
+        private int Add(bool joined, Action<uint> handler)
+        {
+            _subscriptions[++_next] = (joined, handler);
+            return _next;
+        }
+
+        private void Raise(bool joined, uint player)
+        {
+            foreach (var handler in _subscriptions.Values.Where(s => s.Joined == joined).Select(s => s.Handler).ToList())
+                handler(player);
+        }
     }
 
     public sealed class FakeTimers : ITimers

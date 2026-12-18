@@ -15,9 +15,15 @@ public interface IPlayers
     /// <summary>The player's ReadyM account id, the same on every server and across restarts, or empty if unknown.</summary>
     string GetReadyMId(uint player);
 
-    /// <summary>Calls the handler with each player who connects from now on, during a later server tick.</summary>
-    void OnJoined(Action<uint> handler);
+    /// <summary>
+    /// Calls the handler with each player who connects from now on, during a later server tick, until Off is given the
+    /// subscription id this returns or the mod is unloaded.
+    /// </summary>
+    int OnJoined(Action<uint> handler);
 
-    /// <summary>Calls the handler with each player who disconnects from now on, during a later server tick.</summary>
-    void OnLeft(Action<uint> handler);
+    /// <summary>As OnJoined, for each player who disconnects.</summary>
+    int OnLeft(Action<uint> handler);
+
+    /// <summary>Ends one of this mod's subscriptions; the handler is released and never called again.</summary>
+    void Off(int subscription);
 }

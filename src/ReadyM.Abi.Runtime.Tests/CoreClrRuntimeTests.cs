@@ -83,12 +83,14 @@ public sealed unsafe class CoreClrRuntimeTests : IDisposable
             using ReadyM.Abi.Server;
             public sealed class Events(ILog log, IPlayers players, ITimers timers) : IAbiMod
             {
+                private int _left;
                 public void Start()
                 {
                     players.OnJoined(p => log.Info($"joined {p}"));
+                    _left = players.OnLeft(p => log.Info($"left {p}"));
                     timers.After(1.5, () => log.Info("timer"));
                 }
-                public void Update() { }
+                public void Update() => players.Off(_left);
             }
             """);
         var before = SdkCallbacks.Count;
@@ -96,10 +98,13 @@ public sealed unsafe class CoreClrRuntimeTests : IDisposable
         var (instance, code, message) = _host.Create(_runtime, "Test.Events", folder, entry: null);
         Assert.True(instance != 0, $"{code}: {message}");
         _host.Phase(_runtime, instance, RmPhase.Start);
-        Assert.Equal(before + 2, SdkCallbacks.Count);
+        Assert.Equal(before + 3, SdkCallbacks.Count);
         _host.Players.Join(4);
         _host.Timers.FireAll();
-        Assert.Equal(before + 1, SdkCallbacks.Count);   // the fired timer was released
+        Assert.Equal(before + 2, SdkCallbacks.Count);   // the fired timer was released
+        _host.Phase(_runtime, instance, RmPhase.Update);
+        _host.Players.Leave(4);
+        Assert.Equal(before + 1, SdkCallbacks.Count);   // and the subscription Off ended
         _host.Destroy(_runtime, instance);
         _host.Players.Join(5);
 

@@ -184,6 +184,59 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
     }
 
     [Fact]
+    public void A_handler_nothing_in_the_mod_references_survives_full_collections_while_subscribed()
+    {
+        var runtime = Runtime();
+        var host = Host();
+        var entry = Entry("Anchored", """
+            -- an anonymous closure over a table only it references: the registry is all that keeps them
+            do
+                local greeting = { text = "still here" }
+                readym.players.on_joined(function(p) print(greeting.text, p) end)
+            end
+            collectgarbage("collect")
+            collectgarbage("collect")
+            return { update = function() collectgarbage("collect") end }
+            """);
+
+        var (instance, code, message) = host.Create(runtime, "Test.Anchored", Path.GetDirectoryName(entry)!, entry);
+        Assert.True(instance != 0, $"{code}: {message}");
+        host.Phase(runtime, instance, RmPhase.Update);
+        host.Players.Join(11);
+        host.Destroy(runtime, instance);
+
+        Assert.Equal(["still here	11"], host.Log.Lines);
+        Assert.Empty(host.CallbackErrors);
+    }
+
+    [Fact]
+    public void Off_ends_a_subscription_and_releases_its_function_so_the_mod_never_hears_of_it_again()
+    {
+        var runtime = Runtime();
+        var host = Host();
+        var entry = Entry("Off", """
+            local mod, joined = {}, nil
+            joined = readym.players.on_joined(function(p) print("joined", p) end)
+            local left = readym.players.on_left(function(p) print("left", p) end)
+            print("subscriptions", joined, left)
+            function mod.update() readym.players.off(joined) end
+            return mod
+            """);
+
+        var (instance, code, message) = host.Create(runtime, "Test.Off", Path.GetDirectoryName(entry)!, entry);
+        Assert.True(instance != 0, $"{code}: {message}");
+        host.Players.Join(1);
+        host.Phase(runtime, instance, RmPhase.Update);
+        host.Players.Join(2);
+        host.Players.Leave(2);
+        host.Destroy(runtime, instance);
+
+        Assert.Equal(["subscriptions	1	2", "joined	1", "left	2"], host.Log.Lines);
+        Assert.Single(host.Released);
+        Assert.Equal(1, host.Players.Subscriptions);
+    }
+
+    [Fact]
     public void A_syntax_error_fails_create_with_the_file_and_line()
     {
         var runtime = Runtime();
