@@ -29,7 +29,8 @@ public sealed class GeneratedRegistrationTests : IDisposable
 
         // Built from the registrations, so registering one component twice would throw here
         _all = new ModAllComponentRegistry(_services.ResolveAll<IAllComponentRegistration>(), new FailOnErrorLogger<ModAllComponentRegistry>());
-        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>());
+        _networked = new ModNetworkedComponentRegistry(_services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>(),
+            new StubChangeTracking(), new StubInternedStrings());
     }
 
     public void Dispose()

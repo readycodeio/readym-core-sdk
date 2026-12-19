@@ -22,10 +22,18 @@ namespace ReadyM.Relay.Server.Sdk.Rpc;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public class RpcApi : IDisposable
 {
-    private readonly AddServerRpcMessageHandlerDelegate _addServerRpcMessageHandler;
-    private readonly RemoveServerRpcMessageHandlerDelegate _removeServerRpcMessageHandler;
-    private readonly SendToOneDelegate _sendToOne;
-    private readonly NameMessageCodeDelegate _nameMessageCode;
+    internal struct NativeBinding
+    {
+        public required IntPtr AddServerRpcMessageHandler;      // AddServerRpcMessageHandlerDelegate
+        public required IntPtr RemoveServerRpcMessageHandler;   // RemoveServerRpcMessageHandlerDelegate
+        public required IntPtr SendToOne;                       // SendToOneDelegate
+        public required IntPtr NameMessageCode;                 // NameMessageCodeDelegate
+    }
+
+    private AddServerRpcMessageHandlerDelegate? _addServerRpcMessageHandler;
+    private RemoveServerRpcMessageHandlerDelegate? _removeServerRpcMessageHandler;
+    private SendToOneDelegate? _sendToOne;
+    private NameMessageCodeDelegate? _nameMessageCode;
 
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
@@ -37,15 +45,19 @@ public class RpcApi : IDisposable
     // Set by Dispose; every member that reaches the relay or the pins throws from then on
     private bool _disposed;
 
-    internal RpcApi(RpcApiPointers pointers, INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
+    internal RpcApi(INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
     {
         _pinnedDelegateStore = new PinnedDelegateStore(logger);
         _netTime = netTime;
         _changeTracking = changeTracking;
-        _addServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<AddServerRpcMessageHandlerDelegate>(pointers.AddServerRpcMessageHandler);
-        _removeServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<RemoveServerRpcMessageHandlerDelegate>(pointers.RemoveServerRpcMessageHandler);
-        _sendToOne = Marshal.GetDelegateForFunctionPointer<SendToOneDelegate>(pointers.SendToOne);
-        _nameMessageCode = Marshal.GetDelegateForFunctionPointer<NameMessageCodeDelegate>(pointers.NameMessageCode);
+    }
+
+    internal void Bind(NativeBinding binding)
+    {
+        _addServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<AddServerRpcMessageHandlerDelegate>(binding.AddServerRpcMessageHandler);
+        _removeServerRpcMessageHandler = Marshal.GetDelegateForFunctionPointer<RemoveServerRpcMessageHandlerDelegate>(binding.RemoveServerRpcMessageHandler);
+        _sendToOne = Marshal.GetDelegateForFunctionPointer<SendToOneDelegate>(binding.SendToOne);
+        _nameMessageCode = Marshal.GetDelegateForFunctionPointer<NameMessageCodeDelegate>(binding.NameMessageCode);
     }
 
     /// <summary>
@@ -67,11 +79,14 @@ public class RpcApi : IDisposable
     internal void NameMessageCode(RelayMessageCode code, string name)
     {
         ThrowIfDisposed();
-        _nameMessageCode(code, new NativeString256(name, false));
+        Bound(_nameMessageCode)(code, new NativeString256(name, false));
     }
 
     private void ThrowIfDisposed()
         => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    private static T Bound<T>(T? member) where T : Delegate
+        => member ?? throw new InvalidOperationException("RpcApi is bound in BindRpcApi, and was called before it.");
 
     /// <exclude/>
     public void AddServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
@@ -97,6 +112,7 @@ public class RpcApi : IDisposable
         RelayMessageCode eventCode, Delegate key, Action<ServerEventHeader, DimensionId, NetDataReader> handler)
     {
         ThrowIfDisposed();
+        var add = Bound(_addServerRpcMessageHandler);
 
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler))
         {
@@ -123,12 +139,13 @@ public class RpcApi : IDisposable
         _toCode.TryAdd(key, []);
         _toCode[key].Add(eventCode);
 
-        _addServerRpcMessageHandler(eventCode, realHandler);
+        add(eventCode, realHandler);
     }
 
     private void Remove(RelayMessageCode eventCode, Delegate key)
     {
         ThrowIfDisposed();
+        var remove = Bound(_removeServerRpcMessageHandler);
 
         // The handler stays pinned while another code still has it
         if (!_pinnedDelegates.TryGetValue(key, out var realHandler)
@@ -139,7 +156,7 @@ public class RpcApi : IDisposable
                 "Handler not found. Make sure to only remove handlers that were added.");
         }
 
-        _removeServerRpcMessageHandler(eventCode, realHandler);
+        remove(eventCode, realHandler);
 
         if (codes.Count == 0)
         {
@@ -161,7 +178,7 @@ public class RpcApi : IDisposable
 
         fixed (byte* ptr = data.Data)
         {
-            _sendToOne(player, ptr, data.Length, deliveryMethod);
+            Bound(_sendToOne)(player, ptr, data.Length, deliveryMethod);
         }
     }
 }

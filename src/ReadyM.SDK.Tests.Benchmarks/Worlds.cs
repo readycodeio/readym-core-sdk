@@ -42,7 +42,7 @@ public abstract class ServerWorld
 
         Relay.RegisterShapes(typeof(Hero).Assembly);
         Sdk = new ServerEntities(Relay.CreateEntityApi());
-        _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(Relay.Pointers.Query);
+        _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(Relay.EntityApiBinding.Query);
 
         for (var i = 0; i < Entities; i++)
         {
