@@ -25,12 +25,6 @@ internal delegate void CompleteModArchetypeRegistrationDelegate();
 // whatever holds the id now, which is what the v0 API can offer and all it ever offered.
 internal delegate RawEntity CreateNetworkedEntityDelegate(ArchetypeId archetype, byte hasOwnerOverride, PlayerId ownerOverride);
 
-internal delegate RawEntity CreateNetworkedPlayerEntityDelegate(ArchetypeId archetype, PlayerId playerId, byte hasOwnerOverride, PlayerId ownerOverride);
-
-internal delegate RawEntity CreateNetworkedAreaEntityDelegate(ArchetypeId archetype, AreaId areaId, byte hasOwnerOverride, PlayerId ownerOverride);
-
-internal delegate RawEntity CreateNetworkedCellEntityDelegate(ArchetypeId archetype, FullCellId cellId, byte hasOwnerOverride, PlayerId ownerOverride);
-
 /// <summary>Creates a server-only entity: no metadata, never replicated to clients.</summary>
 internal delegate RawEntity CreateLocalEntityDelegate(ArchetypeId archetype);
 
@@ -47,27 +41,6 @@ internal delegate RawEntity CreateNetworkedEntityInScopeDelegate(
 
 /// <summary>1 if the entity existed and was deleted, else 0.</summary>
 internal delegate int DeleteNetworkedEntityDelegate(RawEntity entity, byte matchRevision);
-
-/// <summary>Deletes an entity together with every entity below it in the tree.</summary>
-internal delegate int DeleteEntityTreeDelegate(RawEntity entity, byte matchRevision);
-
-// The tree calls below still take bare ids. They are v0 only, and relationships on the v1 surface
-// are still open in the spec, so they get revisions when that lands.
-
-/// <summary>
-/// Makes the child belong to the parent. Returns the index it took among the parent's children,
-/// or -1 if it already was one of them.
-/// </summary>
-internal delegate int SetParentDelegate(int childId, int parentId);
-
-/// <summary>0 when the entity has no parent.</summary>
-internal delegate int GetParentDelegate(int childId);
-
-/// <summary>
-/// Writes the parent's child ids into the buffer and returns how many children it has, which can
-/// exceed the capacity. Nothing is written when the buffer is too small.
-/// </summary>
-internal delegate int GetChildrenDelegate(int parentId, IntPtr buffer, int capacity);
 
 /// <summary>
 /// 1 when the entity is in the world, else 0. The managed mod side has no store of its own, so

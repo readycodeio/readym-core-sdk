@@ -50,7 +50,8 @@ public class ModNetworkedComponentRegistryConstructionTests
     // Outside the test method, so nothing of the failed construction is still referenced when the GC runs
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ConstructWithThrowingRegistration(ILogger<ModNetworkedComponentRegistry> logger)
-        => Assert.Throws<InvalidOperationException>(() => new ModNetworkedComponentRegistry([new ThrowingRegistration()], logger));
+        => Assert.Throws<InvalidOperationException>(() => new ModNetworkedComponentRegistry(
+            [new ThrowingRegistration()], logger, new StubChangeTracking(), new StubInternedStrings()));
 
     [Fact]
     public void A_throwing_registration_leaves_no_undisposed_delegate_store()

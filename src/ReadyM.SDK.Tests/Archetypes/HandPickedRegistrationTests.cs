@@ -42,7 +42,8 @@ public sealed class HandPickedRegistrationTests : IDisposable
         => new(services.ResolveAll<IAllComponentRegistration>(), new FailOnErrorLogger<ModAllComponentRegistry>());
 
     private static ModNetworkedComponentRegistry NetworkedTwinOf(IDependencyContainer services)
-        => new(services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>());
+        => new(services.ResolveAll<INetworkedComponentRegistration>(), new FailOnErrorLogger<ModNetworkedComponentRegistry>(),
+            new StubChangeTracking(), new StubInternedStrings());
 
     [Fact]
     public void A_test_sees_exactly_the_components_it_registered()

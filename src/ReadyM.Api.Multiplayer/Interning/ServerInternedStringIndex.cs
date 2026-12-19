@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
+using ReadyM.Api.Interop;
+using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Api.Serialization;
 using ReadyM.Native.Container;
 using ReadyM.Native.Serialization;
@@ -9,9 +11,16 @@ using ReadyM.Native.Serialization;
 namespace ReadyM.Api.Multiplayer.Interning;
 
 /// <summary>Gives every new string the next id and queues it for the clients.</summary>
-internal sealed class ServerInternedStringIndex : IInternedStringIndex
+internal sealed unsafe class ServerInternedStringIndex : IInternedStringIndex, IDisposable
 {
     public const int DefaultCapacity = 65536;
+
+    public struct NativeBinding
+    {
+        public IntPtr TryGetIdForWrite;   // TryGetInternedIdDelegate
+        public IntPtr TryResolve;         // TryResolveInternedIdDelegate
+        public IntPtr ReportUnresolved;   // ReportUnresolvedInternedIdDelegate
+    }
 
     private readonly int _capacity;
     private readonly Dictionary<NativeString256, uint> _ids = new();
@@ -25,9 +34,11 @@ internal sealed class ServerInternedStringIndex : IInternedStringIndex
 
         _capacity = capacity;
         _logger = logger;
+        _pinnedDelegates = new PinnedDelegateStore(logger);
     }
 
     private readonly ILogger _logger;
+    private readonly PinnedDelegateStore _pinnedDelegates;
     private readonly HashSet<uint> _reported = new();
     private bool _capacityReported;
 
@@ -76,6 +87,18 @@ internal sealed class ServerInternedStringIndex : IInternedStringIndex
         value = default;
         return false;
     }
+
+    // The mods' serializers call these on the ECS thread
+    public NativeBinding CreateNativeBinding() => new()
+    {
+        TryGetIdForWrite = _pinnedDelegates.PinDelegate<TryGetInternedIdDelegate>((value, id)
+            => TryGetIdForWrite(*value, out *id) ? (byte)1 : (byte)0),
+        TryResolve = _pinnedDelegates.PinDelegate<TryResolveInternedIdDelegate>((id, value)
+            => TryResolve(id, out *value) ? (byte)1 : (byte)0),
+        ReportUnresolved = _pinnedDelegates.PinDelegate<ReportUnresolvedInternedIdDelegate>(ReportUnresolved),
+    };
+
+    public void Dispose() => _pinnedDelegates.Dispose();
 
     /// <summary>Writes the strings added since the last append, then forgets them.</summary>
     public void WritePendingAppend(NetDataWriter writer)
