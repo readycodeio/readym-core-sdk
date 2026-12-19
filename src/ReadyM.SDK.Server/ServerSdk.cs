@@ -1,4 +1,6 @@
-﻿using ReadyM.Api.DI;
+﻿using System.Reflection;
+using Microsoft.Extensions.Logging;
+using ReadyM.Api.DI;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
@@ -42,13 +44,8 @@ internal static class ServerSdk
             // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
             GeneratedShapes.RegisterEntityHandlersFixMe(services, typeof(World).Assembly);
         }
-    }
 
-    /// <summary>The networked events a mod resolves out of, once per managed mod side.</summary>
-    // FixMe(2026-10-18-twins-invariant): Use registers after every entry's Register and resolves while the entries run.
-    // What it registers moves into the scan, and Use goes.
-    public static void Use(IDependencyContainer services)
-    {
+        // The networked event services
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
         services.RegisterSingleton<Events.ServerNetworkedEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
@@ -56,10 +53,18 @@ internal static class ServerSdk
         services.RegisterSingleton<Events.ServerNetworkedEvents>();
         services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
         services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerNetworkedEvents>();
-        services.RegisterSingleton<SDK.Events.NetworkedEventRegistry>();
+    }
 
-        var networkedEvents = services.Resolve<SDK.Events.NetworkedEventRegistry>();
-        networkedEvents.DeclareGenerated(AppDomain.CurrentDomain.GetAssemblies());
+    /// <summary>
+    /// The networked events and handlers the walked assemblies declare, the ones the client collects from: one
+    /// coordinator per event, and this side's handlers.
+    /// </summary>
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    public static void RegisterModDeclarations(IDependencyContainer services, IEnumerable<Assembly> assemblies, ILogger logger)
+    {
+        var networkedEvents = new SDK.Events.NetworkedEventRegistry(logger);
+        networkedEvents.DeclareGenerated(assemblies);
         networkedEvents.RegisterAll(services, RpcSide.Server, new Events.ServerNetworkedEventCoordinatorRegistration());
     }
 }

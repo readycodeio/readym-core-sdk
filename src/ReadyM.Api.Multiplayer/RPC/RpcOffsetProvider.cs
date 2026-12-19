@@ -11,7 +11,7 @@ namespace ReadyM.Api.Multiplayer.RPC;
 internal sealed class RpcOffsetProvider
 {
     /// <summary>How many codes we can assign to mods. The rest are reserved for the engine.</summary>
-    private const int Capacity = ushort.MaxValue - (int)RelayMessageCode.MinAnyCustomEvent;
+    internal const int Capacity = ushort.MaxValue - (int)RelayMessageCode.MinAnyCustomEvent;
 
     /// <summary>The codes relayed between clients, as [start, end) ranges. Replaced whole, so a reader never sees it change.</summary>
     private (RelayMessageCode Start, RelayMessageCode End)[] _relayedBetweenClients = [];

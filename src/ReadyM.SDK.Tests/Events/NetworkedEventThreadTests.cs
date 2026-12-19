@@ -73,7 +73,8 @@ public class NetworkedEventThreadTests : IDisposable
 
     private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes);
 
-    private IServerNetworkedEvents Server() => new ServerNetworkedEvents(_server, _server.Resolve<IEntityApi>());
+    private IServerNetworkedEvents Server()
+        => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -137,6 +138,17 @@ public class NetworkedEventThreadTests : IDisposable
         var thrown = Elsewhere(() => Server().RaiseAs(new PlayerId(3), new Ping()));
 
         AssertRefused(thrown);
+        Assert.Empty(_ran);
+    }
+
+    [Fact]
+    public void A_server_raise_of_an_event_no_assembly_declares_throws_naming_it()
+    {
+        var events = new ServerNetworkedEvents([], _server.Resolve<IEntityApi>());
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new Ping()));
+
+        Assert.Contains("Ping", thrown.Message);
         Assert.Empty(_ran);
     }
 

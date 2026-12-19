@@ -58,7 +58,8 @@ internal sealed class ModNetworkedComponentRegistry
         _delegateStore = new PinnedDelegateStore(logger);
     }
 
-    // FixMe(2026-10-18-twins-invariant): both set in Bind step 5 after this exists. They become declared dependencies.
+    // FixMe(2026-10-20-twins-bindings-mod-api): both set in bind step 5 after this exists. They become constructor
+    // dependencies once each table crosses in its own bind step.
     internal IChangeTrackingStore? ChangeTracking { get; set; }
     internal IInternedStringIndex? InternedStringIndex { get; set; }
 

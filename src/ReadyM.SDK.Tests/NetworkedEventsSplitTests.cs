@@ -104,7 +104,7 @@ public class NetworkedEventsSplitTests
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton<IEntityApi>(host.CreateEntityApi());
 
-        ServerSdk.Use(container);
+        ServerSdk.Register(container);
 
         Assert.Same(container.Resolve<IServerNetworkedEvents>(), container.Resolve<INetworkedEvents>());
     }
