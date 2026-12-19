@@ -39,17 +39,18 @@ internal sealed unsafe class FakeRpcRelay
     /// <summary>What each code was named, as the relay's metrics would show it.</summary>
     public Dictionary<RelayMessageCode, string> MessageNames { get; } = [];
 
-    public RpcApi CreateRpcApi() => new(
-        new RpcApiPointers
+    public RpcApi CreateRpcApi()
+    {
+        var api = new RpcApi(new FixedNetworkTime(), new NoChangeTracking(), new FailOnErrorLogger());
+        api.Bind(new RpcApi.NativeBinding
         {
             AddServerRpcMessageHandler = Marshal.GetFunctionPointerForDelegate(_addHandler),
             RemoveServerRpcMessageHandler = Marshal.GetFunctionPointerForDelegate(_removeHandler),
             SendToOne = Marshal.GetFunctionPointerForDelegate(_sendToOne),
             NameMessageCode = Marshal.GetFunctionPointerForDelegate(_nameMessageCode),
-        },
-        new FixedNetworkTime(),
-        new NoChangeTracking(),
-        new FailOnErrorLogger());
+        });
+        return api;
+    }
 
     public void Deliver(RelayMessageCode code, PlayerId sender, NetDataWriter body, DimensionId dimension)
     {

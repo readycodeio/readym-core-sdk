@@ -34,19 +34,21 @@ public class ServerDimensionApiTests
 
         _rooted.AddRange([create, delete, setPlayer, exists, tryFind, ofPlayer, currentDimension, ofEntity, isOrigin, resolveArea]);
 
-        return new DimensionApi(new DimensionApiPointers
+        var api = new DimensionApi();
+        api.Bind(new DimensionApi.NativeBinding
         {
             Create = Marshal.GetFunctionPointerForDelegate(create),
             Delete = Marshal.GetFunctionPointerForDelegate(delete),
             SetPlayerDimension = Marshal.GetFunctionPointerForDelegate(setPlayer),
             Exists = Marshal.GetFunctionPointerForDelegate(exists),
             TryFind = Marshal.GetFunctionPointerForDelegate(tryFind),
-            PlayerDimension = Marshal.GetFunctionPointerForDelegate(ofPlayer),
-            CurrentDimension = Marshal.GetFunctionPointerForDelegate(currentDimension),
-            EntityDimension = Marshal.GetFunctionPointerForDelegate(ofEntity),
+            GetPlayerDimension = Marshal.GetFunctionPointerForDelegate(ofPlayer),
+            GetCurrentDimension = Marshal.GetFunctionPointerForDelegate(currentDimension),
+            GetEntityDimension = Marshal.GetFunctionPointerForDelegate(ofEntity),
             IsEntityOriginDimension = Marshal.GetFunctionPointerForDelegate(isOrigin),
             ResolveArea = Marshal.GetFunctionPointerForDelegate(resolveArea),
         });
+        return api;
     }
 
     // The result as its number: the enum is internal, and a public test cannot take it.

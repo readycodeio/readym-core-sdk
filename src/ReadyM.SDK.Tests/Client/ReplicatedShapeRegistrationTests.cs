@@ -23,7 +23,8 @@ public class ReplicatedShapeRegistrationTests
         GeneratedShapes.RegisterReplication(container, typeof(TelemetryComponent).Assembly);
 
         return new ModNetworkedComponentRegistry(
-            [.. container.ResolveAll<INetworkedComponentRegistration>()], new FailOnErrorLogger<ModNetworkedComponentRegistry>());
+            [.. container.ResolveAll<INetworkedComponentRegistration>()], new FailOnErrorLogger<ModNetworkedComponentRegistry>(),
+            new StubChangeTracking(), new StubInternedStrings());
     }
 
     [Fact]

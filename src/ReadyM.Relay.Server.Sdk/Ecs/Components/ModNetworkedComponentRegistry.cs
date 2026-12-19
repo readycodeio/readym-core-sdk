@@ -50,18 +50,20 @@ internal sealed class ModNetworkedComponentRegistry
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore;
 
+    private readonly IChangeTrackingStore _changeTracking;
+    private readonly IInternedStringIndex _internedStrings;
+
     public ModNetworkedComponentRegistry(
-        IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger)
+        IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger,
+        IChangeTrackingStore changeTracking, IInternedStringIndex internedStrings)
         : base(registrations)
     {
+        _changeTracking = changeTracking;
+        _internedStrings = internedStrings;
+
         // After the registrations, so a constructor that throws leaves nothing to dispose
         _delegateStore = new PinnedDelegateStore(logger);
     }
-
-    // FixMe(2026-10-20-twins-bindings-mod-api): both set in bind step 5 after this exists. They become constructor
-    // dependencies once each table crosses in its own bind step.
-    internal IChangeTrackingStore? ChangeTracking { get; set; }
-    internal IInternedStringIndex? InternedStringIndex { get; set; }
 
     public INetworkedComponentRegistry RegisterComponent<T>(DeliveryMethod deliveryMethod = DeliveryMethod.ReliableOrdered)
         where T : struct, INetworkedComponent
@@ -116,9 +118,8 @@ internal sealed class ModNetworkedComponentRegistry
         Marshal.GetDelegateForFunctionPointer<CompleteModComponentRegistrationDelegate>(binding.Complete)();
     }
 
-    // Null when no index was handed over: a default scope would clear whichever index the thread already has
-    private InternedStrings.Scope? EnterInternedStrings()
-        => InternedStringIndex is { } index ? InternedStrings.Enter(index) : null;
+    private InternedStrings.Scope EnterInternedStrings()
+        => InternedStrings.Enter(_internedStrings);
 
     /// <summary>The five networked pointers of T. The interned check runs at registration.</summary>
     private unsafe ModNetworkedComponentInfo CreateModNetworkedComponentInfo<T>()
@@ -207,9 +208,9 @@ internal sealed class ModNetworkedComponentRegistry
             reader.SetPosition(0);
             ref var data = ref Slot(heapSelf, index);
 
-            if (resolveConflicts != 0 && heapSelf != IntPtr.Zero && ChangeTracking is { } changes)
+            if (resolveConflicts != 0 && heapSelf != IntPtr.Zero)
             {
-                using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, changes))
+                using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, _changeTracking))
                     data.ReadDeltaTracking(reader, entityId);
             }
             else

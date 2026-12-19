@@ -2,21 +2,27 @@
 using System.Runtime.InteropServices;
 using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
-using ReadyM.Relay.Server.Sdk.Interop;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs;
 
 /// <summary>Reads and writes a component of an entity by id, whether the server or a mod owns its type.</summary>
 internal sealed class EcsApi
 {
-    private readonly GetComponentSlotDelegate _getComponentSlot;
+    public struct NativeBinding
+    {
+        public required IntPtr GetComponentSlot;   // GetComponentSlotDelegate
+    }
+
+    private GetComponentSlotDelegate? _getComponentSlot;
     private readonly ModAllComponentRegistry _components;
 
-    internal EcsApi(EcsApiPointers pointers, ModAllComponentRegistry components)
+    public EcsApi(ModAllComponentRegistry components)
     {
         _components = components;
-        _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(pointers.GetComponentSlot);
     }
+
+    public void Bind(NativeBinding binding)
+        => _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(binding.GetComponentSlot);
 
     public bool HasComponent<T>(int entityId) where T : struct => Locate<T>(entityId).Found();
 
@@ -24,8 +30,11 @@ internal sealed class EcsApi
 
     private unsafe ComponentSlot Locate<T>(int entityId) where T : struct
     {
+        var getComponentSlot = _getComponentSlot
+            ?? throw new InvalidOperationException("EcsApi is bound in BindEcsApi, and was called before it.");
+
         ComponentSlot slot;
-        _getComponentSlot(RawEntities.FromId(entityId), 0, _components.GetComponentId<T>(), &slot);
+        getComponentSlot(RawEntities.FromId(entityId), 0, _components.GetComponentId<T>(), &slot);
         return slot;
     }
 

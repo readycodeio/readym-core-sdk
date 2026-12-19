@@ -41,7 +41,10 @@ public class MappedEventManagerTests
         container.Register<DataSideChannel>();
         container.Register<IMappingEventPolicyFactory, AlwaysPropagatesEventPolicyFactory>();
 
-        container.RegisterMany<NativeMappingPolicyDirectory>(serviceTypeCondition: type => type.IsInterface, nonPublicServiceTypes: true);
+        container.Register<NativeMappingPolicyDirectory>();
+        container.RegisterMapping<IMappingPolicyDirectory, NativeMappingPolicyDirectory>();
+        container.RegisterMapping<IMappingPolicyDirectoryRegistration, NativeMappingPolicyDirectory>();
+        container.RegisterMapping<INativeMappingPolicyDirectory, NativeMappingPolicyDirectory>();
 
 
         var loggerFactory = LoggerFactory.Create(builder => { builder.AddConsole(); });
@@ -55,7 +58,9 @@ public class MappedEventManagerTests
         container.Register<NativeMappedEventManager>();
 
         container.RegisterInstance(new EntityStore());
-        container.RegisterMany<ArchetypeRegistry>(nonPublicServiceTypes: true);
+        container.Register<ArchetypeRegistry>();
+        container.RegisterMapping<IArchetypeRegistry, ArchetypeRegistry>();
+        container.RegisterMapping<IArchetypeNames, ArchetypeRegistry>();
 
         container.Register<IMappedEntityManager<IntPtr>, MappedEntityManager<IntPtr>>();
 

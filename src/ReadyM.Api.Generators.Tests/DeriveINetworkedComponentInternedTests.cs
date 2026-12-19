@@ -61,7 +61,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     public void The_server_index_writes_ids_and_queues_each_new_string_once()
     {
         var component = Create(7, Walk, [Moving, Walk], Plain);
-        var server = new ServerInternedStringIndex(100, _log);
+        using var server = new ServerInternedStringIndex(100, _log);
 
         byte[] bytes;
         using (InternedStrings.Enter(server))
@@ -85,7 +85,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     [Fact]
     public void A_client_writes_ids_only_for_strings_the_server_sent_it_and_adds_nothing()
     {
-        var server = new ServerInternedStringIndex(100, _log);
+        using var server = new ServerInternedStringIndex(100, _log);
         server.TryGetIdForWrite(Walk, out _);
         var client = ClientCopyOf(server);
 
@@ -110,7 +110,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     [Fact]
     public void Snapshots_and_deltas_written_with_ids_read_back_through_a_client_copy()
     {
-        var server = new ServerInternedStringIndex(100, _log);
+        using var server = new ServerInternedStringIndex(100, _log);
         var client = new ClientInternedStringIndex(_log);
         var sent = Create(7, Walk, [Moving, Walk], Plain);
 
@@ -144,7 +144,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     [Fact]
     public void An_id_the_reader_cannot_resolve_reads_as_empty_and_the_fields_after_it_still_read()
     {
-        var server = new ServerInternedStringIndex(100, _log);
+        using var server = new ServerInternedStringIndex(100, _log);
         var sent = Create(7, Walk, [Moving], Plain);
 
         byte[] snapshot;
@@ -186,7 +186,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     // A component whose only string is Walk, written with this many strings interned before it
     private int SerializedSize(int stringsBefore)
     {
-        var server = new ServerInternedStringIndex(100_000, _log);
+        using var server = new ServerInternedStringIndex(100_000, _log);
         for (var i = 0; i < stringsBefore; i++)
             server.TryGetIdForWrite(new NativeString256($"Filler.{i}", false), out _);
 
@@ -235,7 +235,8 @@ public partial struct UninternedComponent : INetworkedComponent
         var sent = Create(7, Walk, [Moving, Walk], Plain);
 
         byte[] delta;
-        using (InternedStrings.Enter(new ServerInternedStringIndex(100, _log)))
+        using var server = new ServerInternedStringIndex(100, _log);
+        using (InternedStrings.Enter(server))
             delta = InvokeWriteDelta(sent);
 
         SkipDeltaOfType(sent.GetType(), delta);
@@ -246,7 +247,7 @@ public partial struct UninternedComponent : INetworkedComponent
     [InlineData("ReadDeltaTracking", true)]
     public void A_marked_field_that_loses_a_conflict_is_still_read_past(string method, bool delta)
     {
-        var server = new ServerInternedStringIndex(100, _log);
+        using var server = new ServerInternedStringIndex(100, _log);
         var client = new ClientInternedStringIndex(_log);
         var sent = Create(7, Walk, [Moving], Plain);
 

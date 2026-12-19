@@ -1,14 +1,21 @@
 using System.Runtime.InteropServices;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.Interop;
-using ReadyM.Relay.Server.Sdk.Interop;
 
 namespace ReadyM.Relay.Server.Sdk.ConflictResolution;
 
-internal class NetworkTime(NetworkTimePointers pointers) : INetworkTime
+internal class NetworkTime : INetworkTime
 {
-    private readonly GetCurrentTimeDelegate _getCurrentTime = Marshal.GetDelegateForFunctionPointer<GetCurrentTimeDelegate>(pointers.GetCurrentTime);
+    public struct NativeBinding
+    {
+        public required IntPtr GetCurrentTime;   // GetCurrentTimeDelegate
+    }
+
+    private GetCurrentTimeDelegate? _getCurrentTime;
+
+    public void Bind(NativeBinding binding)
+        => _getCurrentTime = Marshal.GetDelegateForFunctionPointer<GetCurrentTimeDelegate>(binding.GetCurrentTime);
 
     public uint GetCurrentTime()
-        => _getCurrentTime();
+        => (_getCurrentTime ?? throw new InvalidOperationException("NetworkTime is bound in BindNetworkTime, and was called before it."))();
 }
