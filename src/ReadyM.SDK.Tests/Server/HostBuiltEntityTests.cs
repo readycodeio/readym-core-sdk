@@ -1,8 +1,11 @@
+using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using ReadyM.Api.Multiplayer.Interop;
+using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
-using ReadyM.SDK.Server;
+using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using IComponent = Friflo.Engine.ECS.IComponent;
 using ReadyM.SDK.TestHarness;
@@ -37,9 +40,45 @@ public class HostBuiltEntityTests : IDisposable
             => ref store.GetEntityById(entityId).GetComponent<T>();
     }
 
-    // What the host's post-create callback runs, over Stamped's create handler
-    private ExtensionNativeInit PostCreate(IEntityApi api)
-        => new(api, new EntityHandlerRegistry([new Stamped.OnCreatedRegistration()], [], []), new Components(_store));
+    // Records each entity whose StampedComponent it initialized
+    private sealed class RecordingNativeInit : NativeInitRegistration
+    {
+        public readonly List<int> Initialized = [];
+
+        public override Type Component => typeof(StampedComponent);
+
+        public override void Init(in EntityHandle handle) => Initialized.Add(handle.RawEntity.Id);
+
+        public override void InitIfPresent(int entityId, IComponentsById components)
+        {
+            if (components.Has<StampedComponent>(entityId))
+                Initialized.Add(entityId);
+        }
+    }
+
+    // The server's lifecycle over Stamped's create handler, started
+    private ServerEntityLifecycle Lifecycle(ModArchetypeRegistry twin, IEntityApi api, params NativeInitRegistration[] nativeInits)
+    {
+        var lifecycle = new ServerEntityLifecycle(twin, api,
+            new EntityHandlerRegistry([new Stamped.OnCreatedRegistration()], [], nativeInits), new Components(_store));
+        lifecycle.Start();
+        return lifecycle;
+    }
+
+    // What the host raises through the shapes' twin as it creates an entity
+    private static void Raise(ModArchetypeRegistry twin, Entity entity, bool local)
+        => Marshal.GetDelegateForFunctionPointer<PostCreateEntityInitDelegate>(twin.CreateNativeBinding().RaiseEntityCreated)(
+            entity.RawEntity, local ? (byte)1 : (byte)0);
+
+    private static ModArchetypeRegistry Twin() => new([], new FailOnErrorLogger<ModArchetypeRegistry>());
+
+    private void Created(IEntityApi api, Entity entity, bool local)
+    {
+        using var twin = Twin();
+        using var lifecycle = Lifecycle(twin, api);
+
+        Raise(twin, entity, local);
+    }
 
     private static T Shaped<T>(Entity entity, IEntityApi api) where T : struct, IArchetypeQueryable
         => new() { Handle = new EntityHandle(entity.RawEntity, api) };
@@ -50,7 +89,7 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
-        PostCreate(api).Run(entity.RawEntity, local: true);
+        Created(api, entity, local: true);
 
         Assert.Equal(7, Shaped<Stamped>(entity, api).Mark);
     }
@@ -64,7 +103,7 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new StampedComponent());
 
-        PostCreate(api).Run(entity.RawEntity, local: false);
+        Created(api, entity, local: false);
 
         Assert.Equal(0, Shaped<Stamped>(entity, api).Mark);
     }
@@ -76,8 +115,39 @@ public class HostBuiltEntityTests : IDisposable
         var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
         var entity = _store.CreateEntity(new ChestComponent());
 
-        PostCreate(api).Run(entity.RawEntity, local: true);
+        Created(api, entity, local: true);
 
         Assert.Equal(0, Shaped<Chest>(entity, api).Gold);
+    }
+
+    [Fact]
+    public void One_that_arrived_from_elsewhere_still_runs_its_native_inits()
+    {
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var entity = _store.CreateEntity(new StampedComponent());
+        var init = new RecordingNativeInit();
+        using var twin = Twin();
+        using var lifecycle = Lifecycle(twin, api, init);
+
+        Raise(twin, entity, local: false);
+
+        Assert.Equal([entity.Id], init.Initialized);
+        Assert.Equal(0, Shaped<Stamped>(entity, api).Mark);
+    }
+
+    [Fact]
+    public void A_disposed_lifecycle_runs_nothing_more()
+    {
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var entity = _store.CreateEntity(new StampedComponent());
+        var init = new RecordingNativeInit();
+        using var twin = Twin();
+        var lifecycle = Lifecycle(twin, api, init);
+        lifecycle.Dispose();
+
+        Raise(twin, entity, local: true);
+
+        Assert.Empty(init.Initialized);
+        Assert.Equal(0, Shaped<Stamped>(entity, api).Mark);
     }
 }

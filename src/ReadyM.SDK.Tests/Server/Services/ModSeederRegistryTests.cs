@@ -1,67 +1,73 @@
-using ReadyM.Relay.Server.Sdk.Interop;
+using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
+using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.ConflictResolution;
+using ReadyM.Api.Multiplayer.Interop;
+using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Server.Seeding;
 using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Tests.Server.Services;
 
-/// <summary>
-/// The mods' seeders as the server receives them: in registration order, World first, then Dimension, Area, Cell. The
-/// entity API, the clock and the change store are never reached here, since nothing is seeded.
-/// </summary>
 public class ModSeederRegistryTests
 {
+    private static readonly RawEntity Scope = RawEntities.FromId(1);
+
     private static ModSeederRegistry Registry(
         IEnumerable<IWorldSeeder>? world = null,
+        IEnumerable<IDimensionSeeder>? dimensions = null,
         IEnumerable<IAreaSeeder>? areas = null,
-        IEnumerable<ICellSeeder>? cells = null)
-        => new(world ?? [], [], areas ?? [], cells ?? [], null!, null!, null!, new Warnings());
-
-    private static unsafe List<(SeederKind Kind, string Seeder)> Descriptors(ModSeederRegistry registry)
-        => new ReadOnlySpan<SeederDescriptor>((void*)registry.DescriptorsFixMe, registry.Count)
-            .ToArray()
-            .Select(descriptor => (descriptor.Kind, descriptor.Seeder.ToString()))
-            .ToList();
+        IEnumerable<ICellSeeder>? cells = null,
+        ILogger? logger = null)
+        => new(world ?? [], dimensions ?? [], areas ?? [], cells ?? [], null!, new StubNetworkTime(), new StubChangeTracking(),
+            logger ?? new Warnings());
 
     [Fact]
-    public void Seeders_keep_the_order_they_were_given_World_first_then_Dimension_Area_Cell()
+    public void Each_Seed_member_runs_its_kinds_seeders_in_registration_order()
     {
         var journal = new Journal();
         var orchard = new Orchard(journal);
         var meadow = new Meadow(journal);
+        var lodge = new Lodge(journal);
 
-        using var registry = Registry(world: [new Quarry(journal)], areas: [orchard], cells: [meadow, orchard]);
+        using var registry = Registry(world: [new Quarry(journal)], dimensions: [lodge], areas: [orchard], cells: [meadow, orchard]);
+        journal.Entries.Clear();
 
-        Assert.Equal(4, registry.Count);
-        Assert.Equal(
-            [
-                (SeederKind.World, typeof(Quarry).FullName!),
-                (SeederKind.Area, typeof(Orchard).FullName!),
-                (SeederKind.Cell, typeof(Meadow).FullName!),
-                (SeederKind.Cell, typeof(Orchard).FullName!),
-            ],
-            Descriptors(registry));
+        registry.SeedWorld(Scope);
+        registry.SeedDimension(DimensionId.Shared, Scope);
+        registry.SeedArea(new AreaId("area"), Scope);
+        registry.SeedCell(default, Scope);
+
+        Assert.Equal(["seeded world Quarry", "seeded dimension Lodge", "seeded area Orchard", "seeded cell Meadow", "seeded cell Orchard"],
+            journal.Entries);
     }
 
     [Fact]
-    public void No_seeders_no_descriptors()
+    public void A_seeder_that_throws_is_logged_and_the_next_one_runs()
     {
-        using var registry = Registry();
+        var journal = new Journal();
+        var errors = new Errors();
 
-        Assert.Equal(0, registry.Count);
-        Assert.Equal(IntPtr.Zero, registry.DescriptorsFixMe);
+        using var registry = Registry(cells: [new Rockfall(), new Meadow(journal)], logger: errors);
+        journal.Entries.Clear();
+
+        registry.SeedCell(default, Scope);
+
+        Assert.Equal(["seeded cell Meadow"], journal.Entries);
+        Assert.Equal([$"Cell seeder {typeof(Rockfall).FullName} failed"], errors.Logged);
     }
 
     [Fact]
-    public void Dispose_frees_the_descriptors_once()
+    public void No_seeders_of_a_kind_runs_nothing()
     {
-        var registry = Registry(world: [new Quarry(new Journal())]);
-        Assert.NotEqual(IntPtr.Zero, registry.DescriptorsFixMe);
+        var journal = new Journal();
 
-        registry.Dispose();
-        Assert.Equal(IntPtr.Zero, registry.DescriptorsFixMe);
+        using var registry = Registry(world: [new Quarry(journal)]);
+        journal.Entries.Clear();
 
-        registry.Dispose();
-        Assert.Equal(IntPtr.Zero, registry.DescriptorsFixMe);
+        registry.SeedCell(default, Scope);
+
+        Assert.Empty(journal.Entries);
     }
 
     [Fact]
@@ -78,17 +84,19 @@ public class ModSeederRegistryTests
         Assert.Empty(journal.Entries);
 
         using var registry = Registry(areas: services.ResolveAll<IAreaSeeder>(), cells: services.ResolveAll<ICellSeeder>());
+        registry.SeedArea(new AreaId("area"), Scope);
+        registry.SeedCell(default, Scope);
 
-        Assert.Equal(["built Orchard"], journal.Entries);
-        Assert.Equal([SeederKind.Area, SeederKind.Cell], Descriptors(registry).Select(descriptor => descriptor.Kind));
+        Assert.Equal(["built Orchard", "seeded area Orchard", "seeded cell Orchard"], journal.Entries);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Seeders_come_out_in_the_order_they_were_registered(bool meadowFirst)
+    public void Seeders_run_in_the_order_they_were_registered(bool meadowFirst)
     {
-        using var container = new ServiceContainer(new Journal());
+        var journal = new Journal();
+        using var container = new ServiceContainer(journal);
         var services = container.Services;
 
         if (meadowFirst)
@@ -103,17 +111,51 @@ public class ModSeederRegistryTests
         }
 
         using var registry = Registry(cells: services.ResolveAll<ICellSeeder>());
+        journal.Entries.Clear();
+
+        registry.SeedCell(default, Scope);
 
         var expected = meadowFirst
-            ? new[] { typeof(Meadow).FullName!, typeof(Orchard).FullName! }
-            : [typeof(Orchard).FullName!, typeof(Meadow).FullName!];
+            ? new[] { "seeded cell Meadow", "seeded cell Orchard" }
+            : ["seeded cell Orchard", "seeded cell Meadow"];
 
-        Assert.Equal(expected, Descriptors(registry).Select(descriptor => descriptor.Seeder));
+        Assert.Equal(expected, journal.Entries);
     }
 
     private static void RegisterCellSeeder<T>(ReadyM.Api.DI.IDependencyContainer services) where T : class, IService, ICellSeeder
     {
         ServiceRegistrationHelper.Register<T>(services);
         ServiceRegistrationHelper.RegisterAs<T, ICellSeeder>(services);
+    }
+
+    private sealed class Lodge(Journal journal) : IDimensionSeeder
+    {
+        public void Seed(Dimension dimension) => journal.Entries.Add($"seeded dimension {GetType().Name}");
+    }
+
+    private sealed class Rockfall : ICellSeeder
+    {
+        public void Seed(Cell cell) => throw new InvalidOperationException("The rocks fell.");
+    }
+
+    private sealed class StubNetworkTime : INetworkTime
+    {
+        public uint GetCurrentTime() => 0;
+    }
+
+    private sealed class Errors : ILogger
+    {
+        public List<string> Logged { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+                Logged.Add(formatter(state, exception));
+        }
     }
 }

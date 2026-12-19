@@ -1,7 +1,9 @@
 ﻿using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Server;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server;
 
@@ -14,6 +16,7 @@ public class ModTimingsBoardTests
     {
         var container = new Container();
         container.Init();
+        container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         ServerSdk.Register(container);
         return container;
     }

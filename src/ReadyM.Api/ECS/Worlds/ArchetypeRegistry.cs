@@ -18,8 +18,20 @@ namespace ReadyM.Api.ECS.Worlds;
 /// Every archetype is a registration ArchetypeRegistry receives before it seals; which shape is a game's archetype is a
 /// declared fact the seal processes, as it does filters.
 /// </summary>
-internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
+internal sealed unsafe partial class ArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
 {
+    /// <summary>
+    /// Both ways, as its managed twin's: CreateNativeBinding fills the two lookups, for the twin to call; Bind takes the
+    /// twin's two raisers, for it to call.
+    /// </summary>
+    public struct NativeBinding
+    {
+        public IntPtr TryGetArchetypeId;     // TryGetArchetypeIdDelegate
+        public IntPtr TryGetName;            // TryGetNameDelegate
+        public IntPtr RaiseEntityCreated;    // PostCreateEntityInitDelegate
+        public IntPtr RaiseEntityDeleting;   // EntityDeletedDelegate
+    }
+
     private struct ArchetypeEntry
     {
         public ArchetypeBuilder Builder;
@@ -112,17 +124,10 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
     // Pins the two lookups bind step 4b hands the managed twin; Dispose frees it
     private readonly PinnedDelegateStore _pinnedDelegates;
 
-    /// <summary>
-    /// Runs native init for components the managed mod side owns. Those are registered here as opaque stride
-    /// components, so <see cref="NativeInitCallback"/> cannot see them and the mod side has to do it. Null when no
-    /// managed mod side is attached, which is always the case on the client.
-    /// </summary>
-    private Action<ArchetypeId, RawEntity, bool>? _modPostCreateInit;
-
-    /// <summary>
-    /// Tells the managed mod side an entity is about to be deleted, so [DeleteHandler]s can run. Null on the client.
-    /// </summary>
-    private Action<RawEntity>? _modEntityDeletedCallback;
+    // The managed twin's raisers, as function pointers since their delegate types live in an assembly above this one.
+    // Null while unbound, as the client always is. Bind sets them before the ECS thread starts; only that thread calls them.
+    private delegate* unmanaged[Cdecl]<RawEntity, byte, void> _raiseEntityCreated;
+    private delegate* unmanaged[Cdecl]<RawEntity, void> _raiseEntityDeleting;
 
     private Thread? _thread;
 
@@ -143,6 +148,10 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
     private readonly List<IArchetypeBuilderCallback> _filters = [new SavedArchetypeFilter()];
 
     public SystemRoot SystemRoot { get; }
+
+    public event EntityCreatedHandler? EntityCreated;
+
+    public event EntityDeletingHandler? EntityDeleting;
 
     /// <summary>The most component types a schema can hold: a set of them is 512 bits, and bit 0 is not a type.</summary>
     public const int MaxComponentTypes = Friflo.Engine.ECS.Utils.BitSet.MaxIndex;
@@ -185,7 +194,11 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
         world.OnEntityDelete += ev =>
         {
             AssertThreadId();
-            _modEntityDeletedCallback?.Invoke(ev.Entity.RawEntity);
+
+            if (_raiseEntityDeleting != null)
+                _raiseEntityDeleting(ev.Entity.RawEntity);
+
+            EntityDeleting?.Invoke(ev.Entity.RawEntity);
         };
     }
 
@@ -270,25 +283,31 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
     public bool TryGetName(ArchetypeId archetypeId, out ArchetypeName name)
         => _archetypeNameById.TryGetValue(archetypeId, out name);
 
-    /// <summary>
-    /// Bind step 4b's AOT end: pins the two Try lookups for the managed twin, a miss as 0. A pair, since the twin's
-    /// NativeBinding lives in an assembly above this one.
-    /// </summary>
-    public unsafe (IntPtr TryGetArchetypeId, IntPtr TryGetName) CreateNativeBinding() => (
-        _pinnedDelegates.PinDelegate<TryGetArchetypeIdDelegate>((name, archetypeId) =>
+    /// <summary>Bind step 4b's AOT end: pins the two Try lookups for the managed twin, a miss as 0.</summary>
+    public NativeBinding CreateNativeBinding() => new()
+    {
+        TryGetArchetypeId = _pinnedDelegates.PinDelegate<TryGetArchetypeIdDelegate>((name, archetypeId) =>
         {
             var found = TryGetArchetypeId(new ArchetypeName(name.ToString()), out var id);
             *archetypeId = id;
             return found ? (byte)1 : (byte)0;
         }),
-        _pinnedDelegates.PinDelegate<TryGetNameDelegate>((archetypeId, name) =>
+        TryGetName = _pinnedDelegates.PinDelegate<TryGetNameDelegate>((archetypeId, name) =>
         {
             if (!TryGetName(archetypeId, out var found))
                 return 0;
 
             *name = new NativeString256(found.Value, false);
             return 1;
-        }));
+        }),
+    };
+
+    /// <summary>Bind step 4b, the other way: from here each entity event is raised on the managed twin too, once.</summary>
+    public void Bind(NativeBinding binding)
+    {
+        _raiseEntityCreated = (delegate* unmanaged[Cdecl]<RawEntity, byte, void>)binding.RaiseEntityCreated;
+        _raiseEntityDeleting = (delegate* unmanaged[Cdecl]<RawEntity, void>)binding.RaiseEntityDeleting;
+    }
 
     public void Dispose() => _pinnedDelegates.Dispose();
 
@@ -389,17 +408,6 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
     private static InvalidOperationException SealedFor(string what)
         => new($"ArchetypeRegistry is sealed, so it cannot {what}: register through an IArchetypeRegistration ArchetypeRegistry receives.");
 
-    /// <summary>
-    /// Registers the managed mod side's native init hook. Called once while the managed mod side initializes.
-    /// </summary>
-    public void SetModPostCreateInit(Action<ArchetypeId, RawEntity, bool>? callback)
-        => _modPostCreateInit = callback;
-
-    /// <summary>
-    /// Registers the managed mod side's delete hook. Called once while the managed mod side initializes.
-    /// </summary>
-    public void SetModEntityDeletedCallback(Action<RawEntity>? callback) => _modEntityDeletedCallback = callback;
-
     /// <param name="local">False for an entity that was created elsewhere and is arriving here.</param>
     internal Entity CreateEntity(
         ArchetypeId archetypeId,
@@ -423,7 +431,10 @@ internal sealed partial class ArchetypeRegistry : IArchetypeRegistry, IArchetype
         // Mod components are stride components here, so their init has to happen on the mod side. This runs before
         // anything can observe the entity, which matters for remote entities: the containers must exist before a
         // snapshot or delta is applied into them.
-        _modPostCreateInit?.Invoke(archetypeId, entity.RawEntity, local);
+        if (_raiseEntityCreated != null)
+            _raiseEntityCreated(entity.RawEntity, local ? (byte)1 : (byte)0);
+
+        EntityCreated?.Invoke(entity.RawEntity, local);
 
         _archetypeByEntityId[entity.Id] = archetypeId;
 

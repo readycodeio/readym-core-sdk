@@ -1,8 +1,10 @@
 ﻿using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Native.Container;
 using ReadyM.Native.LowLevel;
@@ -12,22 +14,24 @@ namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
 /// <summary>
 /// The managed mod side's twin of ArchetypeRegistry: every archetype registration runs in its constructor, then it
 /// seals. Bound in step 3 it carries each staged call to ModArchetypeRegistration's same-named one, then completes it;
-/// bound in step 4b its lookups carry to ArchetypeRegistry's. It holds no ids and folds nothing: ArchetypeRegistry does
-/// both at its seal.
+/// bound both ways in step 4b its lookups carry to ArchetypeRegistry's, and ArchetypeRegistry raises each of its entity
+/// events here too. It holds no ids and folds nothing: ArchetypeRegistry does both at its seal.
 /// </summary>
-internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
+internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames, IDisposable
 {
     /// <summary>
-    /// What it calls on the AOT side: step 3 fills ModArchetypeRegistration's three, step 4b the sealed
-    /// ArchetypeRegistry's two.
+    /// Both ways: step 3 fills ModArchetypeRegistration's three and step 4b the sealed ArchetypeRegistry's two, for it to
+    /// call; CreateNativeBinding fills its own two, for ArchetypeRegistry to call.
     /// </summary>
     public struct NativeBinding
     {
-        public IntPtr RegisterArchetype;   // RegisterArchetypeDelegate
-        public IntPtr ModifyArchetype;     // ModifyArchetypeDelegate
-        public IntPtr Complete;            // CompleteModArchetypeRegistrationDelegate
-        public IntPtr TryGetArchetypeId;   // TryGetArchetypeIdDelegate
-        public IntPtr TryGetName;          // TryGetNameDelegate
+        public IntPtr RegisterArchetype;     // RegisterArchetypeDelegate
+        public IntPtr ModifyArchetype;       // ModifyArchetypeDelegate
+        public IntPtr Complete;              // CompleteModArchetypeRegistrationDelegate
+        public IntPtr TryGetArchetypeId;     // TryGetArchetypeIdDelegate
+        public IntPtr TryGetName;            // TryGetNameDelegate
+        public IntPtr RaiseEntityCreated;    // PostCreateEntityInitDelegate
+        public IntPtr RaiseEntityDeleting;   // EntityDeletedDelegate
     }
 
     /// <summary>A builder's components and tags by full type name, for crossing to the AOT side.</summary>
@@ -64,15 +68,26 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
 
     private readonly List<IArchetypeBuilderCallback> _filters = [];
 
+    private readonly ILogger<ModArchetypeRegistry> _logger;
+
     private bool _sealed;
 
     // Null until BindIds
     private TryGetArchetypeIdDelegate? _tryGetArchetypeId;
     private TryGetNameDelegate? _tryGetName;
 
+    // Built by CreateNativeBinding, so a twin that is never bound pins nothing; Dispose frees it
+    private PinnedDelegateStore? _pinnedDelegates;
+
+    public event EntityCreatedHandler? EntityCreated;
+
+    public event EntityDeletingHandler? EntityDeleting;
+
     /// <summary>Every registration registers here, then it seals.</summary>
-    public ModArchetypeRegistry(IEnumerable<IArchetypeRegistration> registrations)
+    public ModArchetypeRegistry(IEnumerable<IArchetypeRegistration> registrations, ILogger<ModArchetypeRegistry> logger)
     {
+        _logger = logger;
+
         foreach (var registration in registrations)
             registration.Register(this);
 
@@ -216,6 +231,45 @@ internal sealed class ModArchetypeRegistry : IArchetypeRegistry, IArchetypeNames
         => TryGetArchetypeId(name, out var archetypeId)
             ? archetypeId
             : throw new InvalidOperationException($"No archetype named '{name}' is registered.");
+
+    public NativeBinding CreateNativeBinding()
+    {
+        _pinnedDelegates ??= new PinnedDelegateStore(_logger);
+
+        return new NativeBinding
+        {
+            RaiseEntityCreated = _pinnedDelegates.PinDelegate<PostCreateEntityInitDelegate>(RaiseEntityCreated),
+            RaiseEntityDeleting = _pinnedDelegates.PinDelegate<EntityDeletedDelegate>(RaiseEntityDeleting),
+        };
+    }
+
+    public void Dispose() => _pinnedDelegates?.Dispose();
+
+    // Raised only from the AOT side, and nothing raised here goes back to it. A throw must not cross the interop
+    // border out of the AOT side's create or delete.
+    private void RaiseEntityCreated(RawEntity entity, byte local)
+    {
+        try
+        {
+            EntityCreated?.Invoke(entity, local != 0);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "An EntityCreated handler threw for entity {EntityId}", entity.Id);
+        }
+    }
+
+    private void RaiseEntityDeleting(RawEntity entity)
+    {
+        try
+        {
+            EntityDeleting?.Invoke(entity);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "An EntityDeleting handler threw for entity {EntityId}", entity.Id);
+        }
+    }
 
     private static CollectNamesCallback Collect(ArchetypeName name, ArchetypeBuilder builder)
     {
