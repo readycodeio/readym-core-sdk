@@ -126,13 +126,60 @@ public sealed unsafe class EcsQueryTests : IDisposable
 
         Assert.Equal(
             [
-                "Creating an entity is not available to SDK 2.0 mods yet: this server's host ABI exports queries and reads only.",
-                "Writing an indexed value is not available to SDK 2.0 mods yet: this server's host ABI exports queries and reads only.",
+                "Creating an entity is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.",
+                "Writing an indexed value is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.",
             ],
             _host.Log.Lines);
         Assert.True(cells[0].MasterClient == Player(3));   // the refused write changed nothing
         Assert.Equal(RmStatus.Error, status);
         Assert.StartsWith("InvalidOperationException: This server knows no component ReadyM.", error);
+        _host.Destroy(_cs, instance);
+    }
+
+    [Fact]
+    public void A_delete_inside_a_query_is_deferred_by_the_host_and_the_entity_reads_as_gone_at_once()
+    {
+        _host.Ecs.Add(typeof(CellScopeComponent).FullName!, CellOf("Anvil", 3), CellOf("Bruma", 4), CellOf("Cheydinhal", 5));
+        var folder = Emit("Reaper", """
+            using ReadyM.Abi.Server;
+            using ReadyM.SDK.Archetypes;
+            using ReadyM.SDK.Archetypes.Core;
+            using ReadyM.SDK.Server.Entities;
+
+            public sealed class ReaperMod(ILog log, IEntities entities) : IAbiMod
+            {
+                public void Start()
+                {
+                    foreach (var cell in entities.Query<Cell>())
+                    {
+                        var first = cell.FullCellId.CellId.ToString() == "CellId[Anvil]";
+                        if (first)
+                            log.Info($"deleted {entities.Delete(cell)}, again {entities.Delete(cell)}, valid {cell.IsValid()}");
+                        else
+                            log.Info($"still walking {cell.FullCellId.CellId}");   // the rows have not moved under the loop
+                    }
+                }
+
+                public void Update()
+                {
+                    var left = 0;
+                    foreach (var cell in entities.Query<Cell>())
+                        left++;
+                    log.Info($"{left} left");
+                }
+            }
+            """);
+
+        var (instance, code, message) = _host.Create(_cs, "Test.Reaper", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Update));
+
+        Assert.Equal(
+            ["deleted True, again False, valid False", $"still walking {new CellId("Bruma")}", $"still walking {new CellId("Cheydinhal")}", "2 left"],
+            _host.Log.Lines);
+        Assert.Equal(["delete deferred", "delete applied"], _host.Ecs.Calls);
+        Assert.Equal(0, _host.Ecs.OpenQueries);
         _host.Destroy(_cs, instance);
     }
 }

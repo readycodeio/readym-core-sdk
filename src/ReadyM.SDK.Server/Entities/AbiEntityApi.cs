@@ -16,15 +16,15 @@ namespace ReadyM.SDK.Server.Entities;
 /// <summary>
 /// The SDK's entity API over the host's internal ECS exports: the counterpart of <see cref="ServerEntityApi"/> over the
 /// 1.0 host pointers. It reads components the relay owns, whose memory does not move; a mod-owned one is refused.
+/// It keeps no rule of its own: what a delete during a query means is the host's to say, for every language alike.
 /// </summary>
 internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 {
     private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly Dictionary<Type, int> _idByType = new();
-    private QueryScope _scope = new();
 
     internal static NotSupportedException NotYet(string what)
-        => new($"{what} is not available to SDK 2.0 mods yet: this server's host ABI exports queries and reads only.");
+        => new($"{what} is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.");
 
     public int ComponentIdOf(Type type)
     {
@@ -82,14 +82,11 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     public ComponentRef Locate(RawEntity rawEntity, int componentId)
     {
-        if (_scope.IsPending(rawEntity))
-            throw new InvalidEntityException($"Entity {rawEntity.Id} was deleted by the running query.");
-
         var address = ecs.Locate(Bits(rawEntity), componentId);
         return address != 0 ? new ComponentRef((nint)address) : default;
     }
 
-    public bool IsAlive(RawEntity rawEntity) => !_scope.IsPending(rawEntity) && ecs.IsAlive(Bits(rawEntity));
+    public bool IsAlive(RawEntity rawEntity) => ecs.IsAlive(Bits(rawEntity));
 
     public bool HasComponents(RawEntity rawEntity, ComponentSet components)
     {
@@ -120,12 +117,13 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
         return true;
     }
 
-    public void EnterQuery() => _scope.Enter();
+    public void EnterQuery() => ecs.BeginQuery();
 
-    // Nothing is ever pending: Delete refuses until the host exports it
-    public void LeaveQuery() => _scope.Leave();
+    public void LeaveQuery() => ecs.EndQuery();
 
-    // FixMe(2026-12-21-lua-poc-milestone-5): everything below refuses. Each is ported with the host function it needs.
+    public bool Delete(RawEntity rawEntity) => ecs.Delete(Bits(rawEntity));
+
+    // FixMe(2026-12-21-lua-poc-milestone-6): everything below refuses. Each is ported with the host function it needs.
     public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components) => throw NotYet("A query in a scope or a dimension");
     public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components) => throw NotYet("A query in a scope");
     public bool TryGetScope(RawEntity entity, out RawEntity scope) => throw NotYet("An entity's scope");
@@ -137,7 +135,6 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
         => throw NotYet("Writing an indexed value");
 
     public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null) => throw NotYet("Creating an entity");
-    public bool Delete(RawEntity rawEntity) => throw NotYet("Deleting an entity");
 
     private static long Bits(RawEntity entity) => Unsafe.As<RawEntity, long>(ref entity);
 

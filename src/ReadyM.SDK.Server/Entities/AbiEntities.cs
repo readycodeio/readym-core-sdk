@@ -7,7 +7,7 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Server.Entities;
 
-/// <summary>IEntities for an SDK 2.0 mod, over the host ABI. Queries work; the rest refuses until it is ported.</summary>
+/// <summary>IEntities for an SDK 2.0 mod, over the host ABI. Queries and deletes work; the rest refuses until it is ported.</summary>
 internal sealed class AbiEntities(IEcs ecs) : IEntities
 {
     private readonly AbiEntityApi _api = new(ecs);
@@ -42,11 +42,12 @@ internal sealed class AbiEntities(IEcs ecs) : IEntities
         where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin where T3 : struct, IArchetypeMixin
         where T4 : struct, IArchetypeMixin where T5 : struct, IArchetypeMixin where T6 : struct, IArchetypeMixin => new(_api);
 
-    // FixMe(2026-12-21-lua-poc-milestone-5): everything below refuses. Each is ported with the host function it needs.
+    public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => _api.Delete(shape.Handle.RawEntity);
+
+    // FixMe(2026-12-21-lua-poc-milestone-6): everything below refuses. Each is ported with the host function it needs.
     public T Create<T>() where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
     public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
-    public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Deleting an entity");
 
     public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
         => throw AbiEntityApi.NotYet("A lookup by an indexed value");
