@@ -3,6 +3,7 @@ using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Server.Systems;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Server;
@@ -11,11 +12,11 @@ namespace ReadyM.SDK.Tests.Server;
 /// What the mods' services cost on a server, on its way from the runtime the mods run in to the server's own:
 /// timed only while the server reads, posted a window at a time, and read back as it was posted.
 /// </summary>
-public class ModTimingsTests
+public class ModTimingsTests : IDisposable
 {
     private static readonly long Second = Stopwatch.Frequency;
 
-    private readonly ModTimingsBoard _board = new();
+    private readonly ModTimingsBoard _board = new(new FailOnErrorLogger<ModTimingsBoard>());
     private readonly TestClock _clock = new();
     private readonly WatchedServiceUpdates _updates;
     private readonly BusyService _service;
@@ -29,6 +30,8 @@ public class ModTimingsTests
         _service = new BusyService(_clock.Spend, 2);
         _services = [_service];
     }
+
+    public void Dispose() => _board.Dispose();
 
     /// <summary>Four updates, a quarter of a second apart: a window's worth.</summary>
     private void UpdateForASecond()

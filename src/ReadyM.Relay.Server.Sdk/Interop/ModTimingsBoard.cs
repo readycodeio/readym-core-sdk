@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer.Metrics;
 
 namespace ReadyM.Relay.Server.Sdk.Interop;
@@ -9,7 +11,8 @@ namespace ReadyM.Relay.Server.Sdk.Interop;
 /// Where the mods' runtime leaves what its services cost, for the server to pick up. A released server and its
 /// mods are two .NET runtimes in one process, so the server cannot read the mods' timings where they are added
 /// up: once a second the thread that updates the services posts the last window here as JSON, and the server
-/// copies it out through <see cref="ReadModTimingsDelegate"/> whenever it samples.
+/// copies it out through <see cref="ReadModTimingsDelegate"/> whenever it samples. The same binding hands over this
+/// runtime's <see cref="RuntimeCounters"/>, which the server's sampler reads beside the timings.
 /// </summary>
 /// <remarks>
 /// POSTED BY ONE THREAD, READ BY ANY. The two share one reference to an array nobody changes, and one timestamp.
@@ -18,10 +21,18 @@ namespace ReadyM.Relay.Server.Sdk.Interop;
 /// nobody is watching pays nothing for it, and nothing has to be switched off when the watcher goes.
 /// </para>
 /// </remarks>
-internal sealed class ModTimingsBoard
+internal sealed class ModTimingsBoard(ILogger<ModTimingsBoard> logger) : IDisposable
 {
+    public struct NativeBinding
+    {
+        public required IntPtr ReadModTimings;        // ReadModTimingsDelegate
+        public required IntPtr ReadRuntimeCounters;   // ReadRuntimeCountersDelegate
+    }
+
     /// <summary>Three samples of the server's: one late read does not stop the timing, a watcher gone does.</summary>
     public static readonly long Lease = 3 * Stopwatch.Frequency;
+
+    private readonly PinnedDelegateStore _pinnedDelegates = new(logger);
 
     private byte[] _posted = [];
     private long _lastRead;
@@ -58,6 +69,20 @@ internal sealed class ModTimingsBoard
         posted.CopyTo(buffer);
         return posted.Length;
     }
+
+    public unsafe NativeBinding CreateNativeBinding() => new()
+    {
+        ReadModTimings = _pinnedDelegates.PinDelegate<ReadModTimingsDelegate>(ReadModTimings),
+        ReadRuntimeCounters = _pinnedDelegates.PinDelegate<ReadRuntimeCountersDelegate>(ReadRuntimeCounters),
+    };
+
+    public void Dispose() => _pinnedDelegates.Dispose();
+
+    // Called by the server's metrics sampler, from its own thread
+    private unsafe int ReadModTimings(byte* buffer, int capacity)
+        => Read(new Span<byte>(buffer, capacity), Stopwatch.GetTimestamp());
+
+    private static unsafe void ReadRuntimeCounters(RuntimeCounters* counters) => *counters = RuntimeCounters.Read();
 
     /// <summary>What <see cref="Read"/> copied out, as it was posted.</summary>
     public static ModSample[] Parse(ReadOnlySpan<byte> posted)

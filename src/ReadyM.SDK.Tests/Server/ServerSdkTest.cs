@@ -1,6 +1,7 @@
 ﻿using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
+using ReadyM.Relay.Server.Sdk.Ecs;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Server;
@@ -53,8 +54,8 @@ public abstract class ServerSdkTest : IDisposable
         Relay.RegisterShapes(typeof(Npc).Assembly);
         Api = Relay.CreateEntityApi();
 
-        // What the managed mod side's scan and post-create callback do: the test assembly's entity handlers, built with
-        // the services they take, run on every entity the relay creates
+        // What the managed mod side's scan and bind do: the test assembly's entity handlers, built with the services they
+        // take, run on every entity the relay creates, through the shapes' twin's events
         var container = new TestContainer();
         container.Init();
         container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
@@ -64,7 +65,14 @@ public abstract class ServerSdkTest : IDisposable
         container.RegisterSingleton<ServiceSwitchboard>();
         container.RegisterMapping<IServices, ServiceSwitchboard>();
         container.RegisterSingleton<EntityHandlerRegistry>();
-        Relay.UsePostCreateInit(new ExtensionNativeInit(Api, container.Resolve<EntityHandlerRegistry>(), Relay.ComponentsById).Run);
+
+        var ecs = new EcsApi(Relay.Components);
+        ecs.Bind(Relay.EcsApiBinding);
+        container.RegisterSingleton<IEntityApi>(Api);
+        container.RegisterSingleton<IComponentsById>(new EcsComponentsById(ecs));
+        container.RegisterSingleton(Relay.Shapes);
+        container.RegisterSingleton<ServerEntityLifecycle>();
+        container.Resolve<ServerEntityLifecycle>().Start();
         Container = container;
         Entities = new ServerEntities(Api);
     }

@@ -90,6 +90,10 @@ internal sealed class FakeRelay : IDisposable
     // The shapes' twin every entity api of this relay asks for archetype ids, built and bound by RegisterShapes
     private ModArchetypeRegistry? _shapes;
 
+    // The twin's raisers, which this relay calls as the real relay's ArchetypeRegistry does; bound by RegisterShapes
+    private PostCreateEntityInitDelegate? _raiseEntityCreated;
+    private EntityDeletedDelegate? _raiseEntityDeleting;
+
     internal unsafe FakeRelay()
     {
         _query = QueryImpl;
@@ -132,6 +136,7 @@ internal sealed class FakeRelay : IDisposable
             archetype.Dispose();
 
         _components.Dispose();
+        _shapes?.Dispose();
     }
 
     internal int QueryCalls { get; private set; }
@@ -170,6 +175,13 @@ internal sealed class FakeRelay : IDisposable
         MakeResidentOfCell = Marshal.GetFunctionPointerForDelegate(_makeResidentOfCell)
     };
 
+    internal EcsApi.NativeBinding EcsApiBinding => new()
+    {
+        GetComponentSlot = Marshal.GetFunctionPointerForDelegate(_getComponentSlot),
+    };
+
+    internal ModAllComponentRegistry Components => _components;
+
     internal DimensionApi.NativeBinding DimensionBinding => new()
     {
         Create = Marshal.GetFunctionPointerForDelegate(_createDimension),
@@ -187,7 +199,7 @@ internal sealed class FakeRelay : IDisposable
     /// <summary>
     /// Stands in for ModArchetypeRegistration and the sealed ArchetypeRegistry: builds the shapes' twin over the
     /// assembly's archetype registrations, with the change components' filter as the managed mod side's container has
-    /// it, and binds it to this relay's three calls and two lookups.
+    /// it, binds it to this relay's three calls and two lookups, and takes its two raisers.
     /// </summary>
     internal void RegisterShapes(Assembly assembly)
     {
@@ -208,10 +220,18 @@ internal sealed class FakeRelay : IDisposable
             TryGetName = Marshal.GetFunctionPointerForDelegate(_tryGetName),
         };
 
-        _shapes = new ModArchetypeRegistry(scanned.ResolveAll<IArchetypeRegistration>().ToList());
+        _shapes = new ModArchetypeRegistry(scanned.ResolveAll<IArchetypeRegistration>().ToList(),
+            new FailOnErrorLogger<ModArchetypeRegistry>());
         _shapes.Bind(binding);
         _shapes.BindIds(binding);
+
+        var raisers = _shapes.CreateNativeBinding();
+        _raiseEntityCreated = Marshal.GetDelegateForFunctionPointer<PostCreateEntityInitDelegate>(raisers.RaiseEntityCreated);
+        _raiseEntityDeleting = Marshal.GetDelegateForFunctionPointer<EntityDeletedDelegate>(raisers.RaiseEntityDeleting);
     }
+
+    internal ModArchetypeRegistry Shapes
+        => _shapes ?? throw new InvalidOperationException("Register the shapes before reading the shapes' twin.");
 
     /// <summary>The tags an archetype was registered with, which a test reads instead of a schema.</summary>
     internal IReadOnlyList<string> TagsOn(ArchetypeId archetype)
@@ -499,37 +519,11 @@ internal sealed class FakeRelay : IDisposable
             _components, dimensions);
         api.Bind(EntityApiBinding);
 
-        _componentsById ??= new RelayComponentsById(this, api);
         return api;
     }
 
-    // What the post-create callback reads an entity's components through, over the first entity api built
-    private RelayComponentsById? _componentsById;
-
-    /// <summary>An entity's components by its id, over the first entity api this relay built.</summary>
-    internal IComponentsById ComponentsById
-        => _componentsById ?? throw new InvalidOperationException("Build the entity api before reading components by id.");
-
-    private Action<RawEntity, bool>? _postCreate;
-
-    /// <summary>What runs on every entity this relay creates, as the real relay's post-create callback does.</summary>
-    // FixMe(2026-10-20-twins-bindings-callbacks): the relay's ArchetypeRegistry takes its post-create callback after it is
-    // built, and this models it the same way. Both become a binding target taken in the constructor.
-    internal void UsePostCreateInit(Action<RawEntity, bool> postCreate) => _postCreate = postCreate;
-
     /// <summary>The container the assembly's archetype registrations are scanned into.</summary>
     private sealed class ScanContainer : DependencyContainerBase;
-
-    /// <summary>An entity's components by its id, through an entity api of this relay, as the real callback reads them.</summary>
-    private sealed class RelayComponentsById(FakeRelay relay, ServerEntityApi api) : IComponentsById
-    {
-        public bool Has<T>(int entityId) where T : struct, IComponent
-            => relay._idsByName.TryGetValue(typeof(T).FullName!, out var id)
-               && relay._entities[entityId].Archetype.HeapOrNull(id) is not null;
-
-        public ref T Ref<T>(int entityId) where T : struct, IComponent
-            => ref api.Locate(RawEntities.From(entityId, relay._entities[entityId].Revision), relay.IdOf(typeof(T))).As<T>();
-    }
 
     /// <summary>The id the relay assigned, for a caller that drives Query itself rather than through the SDK.</summary>
     internal int ComponentId<T>() where T : struct => IdOf(typeof(T));
@@ -621,13 +615,12 @@ internal sealed class FakeRelay : IDisposable
         return 1;
     }
 
-    /// <summary>Creates the entity, then runs what the real relay's post-create callback runs for an entity made here.</summary>
     private RawEntity CreateLocalEntityImpl(ArchetypeId archetype)
     {
         CreateCalls++;
         var entity = Create(_archetypeShapes[archetype]);
 
-        _postCreate?.Invoke(entity, true);
+        _raiseEntityCreated?.Invoke(entity, 1);
 
         return entity;
     }
@@ -670,6 +663,8 @@ internal sealed class FakeRelay : IDisposable
 
         if (!Resolve(entity, matchRevision, out var slot))
             return 0;
+
+        _raiseEntityDeleting?.Invoke(entity);
 
         var moved = slot.Archetype.RemoveRow(slot.Row);
 

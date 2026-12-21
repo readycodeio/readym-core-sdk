@@ -8,9 +8,10 @@ public delegate void TickSystemsDelegate(float deltaTime, float totalTime);
 
 /// <exclude/>
 ///<remarks>
-/// Called by the host right after it creates an entity, so the mod can run <c>INativeInit.Init</c> for its own components.
+/// Called by the host right after it creates an entity, to raise <c>EntityCreated</c> on the managed mod side; local is 0
+/// for an entity replicated here.
 /// </remarks>
-public delegate void PostCreateEntityInitDelegate(ArchetypeId archetype, RawEntity entity, byte local);
+public delegate void PostCreateEntityInitDelegate(RawEntity entity, byte local);
 
 /// <exclude/>
 ///<remarks>
@@ -20,8 +21,13 @@ public delegate void PostCreateEntityInitDelegate(ArchetypeId archetype, RawEnti
 public delegate void EntityDeletedDelegate(RawEntity entity);
 
 /// <exclude/>
-///<remarks>
-/// Called by the host to run mod seeder <paramref name="seeder"/> on a new scope entity. Returns 1 when it ran and 0
-/// when it threw, which the mod side has logged.
-/// </remarks>
-public delegate byte SeedScopeDelegate(int seeder, RawEntity scope);
+public delegate void SeedWorldDelegate(RawEntity world);
+
+/// <exclude/>
+public delegate void SeedDimensionDelegate(DimensionId dimension, RawEntity scope);
+
+/// <exclude/>
+public delegate void SeedAreaDelegate(AreaId area, RawEntity scope);
+
+/// <exclude/>
+public delegate void SeedCellDelegate(FullCellId cell, RawEntity scope);

@@ -1,4 +1,5 @@
-﻿using Friflo.Engine.ECS;
+﻿using System.Reflection;
+using Friflo.Engine.ECS;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
@@ -80,5 +81,27 @@ public class ClientEntityLifecycleTests : ClientSdkTest
         buffer.Playback();
 
         Assert.Empty(Container.Resolve<Ledger>().Order);
+    }
+
+    // The client runs its handlers through ClientEntityLifecycle alone, so its ArchetypeRegistry's events stay unheard
+    [Fact]
+    public void The_ArchetypeRegistry_events_have_no_SDK_subscriber_and_a_create_runs_its_handler_once()
+    {
+        var archetypes = Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>();
+        var turnstile = Container.Resolve<Turnstile>();
+
+        Entities.Create<Ticketed>();
+
+        Assert.Null(Subscribers(archetypes, nameof(archetypes.EntityCreated)));
+        Assert.Null(Subscribers(archetypes, nameof(archetypes.EntityDeleting)));
+        Assert.Equal(1, turnstile.Inside);
+    }
+
+    // A field-like event's delegate, which only its declaring class can read
+    private static object? Subscribers(ReadyM.Api.ECS.Worlds.ArchetypeRegistry archetypes, string name)
+    {
+        var field = typeof(ReadyM.Api.ECS.Worlds.ArchetypeRegistry).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(field);
+        return field.GetValue(archetypes);
     }
 }

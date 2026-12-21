@@ -85,19 +85,19 @@ internal sealed class Hammer(Journal journal) : JournaledService(journal), IUpda
 /// <summary>A seeder of two kinds, so one instance is handed over under both.</summary>
 internal sealed class Orchard(Journal journal) : JournaledService(journal), IAreaSeeder, ICellSeeder
 {
-    public void Seed(Area area) => Journal.Entries.Add("seeded area");
+    public void Seed(Area area) => Journal.Entries.Add($"seeded area {GetType().Name}");
 
-    public void Seed(Cell cell) => Journal.Entries.Add("seeded cell");
+    public void Seed(Cell cell) => Journal.Entries.Add($"seeded cell {GetType().Name}");
 }
 
 internal sealed class Meadow(Journal journal) : JournaledService(journal), ICellSeeder
 {
-    public void Seed(Cell cell) => Journal.Entries.Add("seeded cell");
+    public void Seed(Cell cell) => Journal.Entries.Add($"seeded cell {GetType().Name}");
 }
 
 internal sealed class Quarry(Journal journal) : JournaledService(journal), IWorldSeeder
 {
-    public void Seed(World world) => Journal.Entries.Add("seeded world");
+    public void Seed(World world) => Journal.Entries.Add($"seeded world {GetType().Name}");
 }
 
 /// <summary>Keeps what was warned about.</summary>

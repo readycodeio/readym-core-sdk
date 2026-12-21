@@ -222,9 +222,9 @@ public sealed class ArchetypeIdTests
     {
         using var archetypes = Build(r => r.RegisterArchetype(A, Plain()), r => r.RegisterArchetype(B, Plain().Unreplicated()));
 
-        var (tryGetArchetypeIdPointer, tryGetNamePointer) = archetypes.CreateNativeBinding();
-        var tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(tryGetArchetypeIdPointer);
-        var tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(tryGetNamePointer);
+        var binding = archetypes.CreateNativeBinding();
+        var tryGetArchetypeId = Marshal.GetDelegateForFunctionPointer<TryGetArchetypeIdDelegate>(binding.TryGetArchetypeId);
+        var tryGetName = Marshal.GetDelegateForFunctionPointer<TryGetNameDelegate>(binding.TryGetName);
 
         ArchetypeId id;
         Assert.Equal(1, tryGetArchetypeId(new NativeString256("B", false), &id));

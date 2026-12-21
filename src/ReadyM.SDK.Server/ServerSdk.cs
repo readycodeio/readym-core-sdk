@@ -8,6 +8,7 @@ using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Entities;
 using ReadyM.Api.Multiplayer.RPC;
+using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Systems;
 using ReadyM.SDK.Services;
 
@@ -22,8 +23,7 @@ internal static class ServerSdk
         // The entity handlers and native inits, and what runs them as the AOT side creates and deletes entities
         services.RegisterSingleton<EntityHandlerRegistry>();
         services.RegisterSingleton<IComponentsById, EcsComponentsById>();
-        services.RegisterSingleton<ExtensionNativeInit>();
-        services.RegisterSingleton<ExtensionNativeDelete>();
+        services.RegisterSingleton<ServerEntityLifecycle>();
 
         services.RegisterSingleton<ServiceSwitchboard>();
         services.RegisterMapping<IServices, ServiceSwitchboard>();
