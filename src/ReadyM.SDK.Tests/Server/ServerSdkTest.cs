@@ -66,10 +66,8 @@ public abstract class ServerSdkTest : IDisposable
         container.RegisterMapping<IServices, ServiceSwitchboard>();
         container.RegisterSingleton<EntityHandlerRegistry>();
 
-        var ecs = new EcsApi(Relay.Components);
-        ecs.Bind(Relay.EcsApiBinding);
         container.RegisterSingleton<IEntityApi>(Api);
-        container.RegisterSingleton<IComponentsById>(new EcsComponentsById(ecs));
+        container.RegisterSingleton<IComponentsById>(new EcsComponentsById(Relay.CreateQueryEngine()));
         container.RegisterSingleton(Relay.Shapes);
         container.RegisterSingleton<ServerEntityLifecycle>();
         container.Resolve<ServerEntityLifecycle>().Start();

@@ -10,3 +10,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("OblivionMp.TestMod.Serverside")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Tests")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.TestHarness")]
+[assembly: InternalsVisibleTo("ReadyM.SDK.Tests.Benchmarks")]
