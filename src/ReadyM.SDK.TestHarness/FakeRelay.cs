@@ -181,7 +181,7 @@ internal sealed class FakeRelay : IDisposable
 
     internal ModAllComponentRegistry Components => _components;
 
-    internal DimensionApi.NativeBinding DimensionBinding => new()
+    internal ModDimensionService.NativeBinding DimensionBinding => new()
     {
         Create = Marshal.GetFunctionPointerForDelegate(_createDimension),
         Delete = Marshal.GetFunctionPointerForDelegate(_deleteDimension),
@@ -510,7 +510,7 @@ internal sealed class FakeRelay : IDisposable
     /// </summary>
     internal ModServerEntityApi CreateEntityApi()
     {
-        var dimensions = new DimensionApi();
+        var dimensions = new ModDimensionService();
         dimensions.Bind(DimensionBinding);
 
         var api = new ModServerEntityApi(

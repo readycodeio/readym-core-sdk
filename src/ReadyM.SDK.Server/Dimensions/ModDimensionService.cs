@@ -7,7 +7,7 @@ using ReadyM.SDK.Entities;
 namespace ReadyM.SDK.Server.Dimensions;
 
 /// <summary>The dimensions, asked of the host; every refusal comes back as the exception the host's service throws.</summary>
-internal sealed class DimensionApi : IDimensions
+internal sealed class ModDimensionService : IDimensions
 {
     public struct NativeBinding
     {
@@ -130,5 +130,6 @@ internal sealed class DimensionApi : IDimensions
     }
 
     private static T Bound<T>(T? member) where T : Delegate
-        => member ?? throw new InvalidOperationException("DimensionApi is bound in BindDimensionApi, and was called before it.");
+        => member ?? throw new InvalidOperationException(
+            "ModDimensionService is bound in BindModDimensionService, and was called before it.");
 }

@@ -6,12 +6,12 @@ using ReadyM.SDK.Server.Dimensions;
 namespace ReadyM.SDK.Tests.Server;
 
 /// <summary>The host answers a refused dimension call with a code; the SDK throws what the host's service would.</summary>
-public class ServerDimensionApiTests
+public class ModDimensionServiceTests
 {
     // Rooted for the test's life: the api holds only their function pointers.
     private readonly List<Delegate> _rooted = [];
 
-    private unsafe DimensionApi ApiAnswering(DimensionCallResult result)
+    private unsafe ModDimensionService ApiAnswering(DimensionCallResult result)
     {
         CreateDimensionDelegate create = (_, created) =>
         {
@@ -34,8 +34,8 @@ public class ServerDimensionApiTests
 
         _rooted.AddRange([create, delete, setPlayer, exists, tryFind, ofPlayer, currentDimension, ofEntity, isOrigin, resolveArea]);
 
-        var api = new DimensionApi();
-        api.Bind(new DimensionApi.NativeBinding
+        var api = new ModDimensionService();
+        api.Bind(new ModDimensionService.NativeBinding
         {
             Create = Marshal.GetFunctionPointerForDelegate(create),
             Delete = Marshal.GetFunctionPointerForDelegate(delete),

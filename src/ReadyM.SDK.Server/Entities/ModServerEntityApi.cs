@@ -56,7 +56,7 @@ internal sealed class ModServerEntityApi : IServerEntityApi, IChunkSource
     private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
 
-    private readonly DimensionApi _dimensions;
+    private readonly ModDimensionService _dimensions;
     private QueryScope _scope = new();
 
     /// <summary>Whether the caller is on the thread the host runs the world on.</summary>
@@ -67,7 +67,7 @@ internal sealed class ModServerEntityApi : IServerEntityApi, IChunkSource
         IArchetypeNames names,
         ModAllComponentRegistry registry,
         ModUnifiedComponentQueryEngine engine,
-        DimensionApi dimensions)
+        ModDimensionService dimensions)
     {
         _names = names;
         _registry = registry;
