@@ -26,6 +26,8 @@
         <ProjectReference Include="..\ReadyM.Abi.Runtime.CoreClr\ReadyM.Abi.Runtime.CoreClr.csproj" />
         <!-- The provider schema a Lua part gets, built as the relay builds it -->
         <ProjectReference Include="..\ReadyM.Abi.LuaContracts\ReadyM.Abi.LuaContracts.csproj" />
+        <!-- The mod-side SDK a test mod is compiled against, and loads from beside the runtime as on a relay -->
+        <ProjectReference Include="..\ReadyM.SDK.Server\ReadyM.SDK.Server.csproj" />
         <!-- For the probe contract, which reaches every value kind through the Lua runtime -->
         <ProjectReference Include="..\ReadyM.Abi.Generators\ReadyM.Abi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     </ItemGroup>

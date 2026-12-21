@@ -18,6 +18,9 @@
     <ItemGroup>
         <ProjectReference Include="..\ReadyM.Relay.Server.Sdk\ReadyM.Relay.Server.Sdk.csproj"/>
         <ProjectReference Include="..\ReadyM.SDK\ReadyM.SDK.csproj"/>
+        <!-- The host ABI, for SDK 2.0 mods: the internal contracts the SDK calls -->
+        <ProjectReference Include="..\ReadyM.Abi\ReadyM.Abi.csproj"/>
+        <ProjectReference Include="..\ReadyM.Abi.Server\ReadyM.Abi.Server.csproj"/>
         <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer"/>
         <ProjectReference Include="..\ReadyM.Api.Multiplayer\ReadyM.Api.Multiplayer.csproj"/>
         <ProjectReference Include="..\ReadyM.Native\ReadyM.Native.csproj"/>

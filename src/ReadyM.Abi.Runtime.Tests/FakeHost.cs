@@ -21,6 +21,7 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
     public FakeClock Clock { get; } = new();
     public FakePlayers Players { get; } = new();
     public FakeTimers Timers { get; } = new();
+    public FakeEcs Ecs { get; } = new();
 
     /// <summary>Errors from mod functions the host called back, as the relay would log them.</summary>
     public List<string> CallbackErrors { get; } = [];
@@ -42,6 +43,11 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
     public FakeHost(Func<FakeHost, Dictionary<ulong, RmDispatch>>? table = null, string? schema = null)
     {
         s_table = table?.Invoke(this) ?? global::ReadyM.Abi.Server.SdkExports.Build(Log, Clock, Players, Timers);
+        if (table is null)
+        {
+            foreach (var (fn, dispatch) in global::ReadyM.Abi.Server.SdkExports.For(Ecs))
+                s_table[fn] = dispatch;
+        }
         SdkHostCallback.Sink = this;
         _schema = schema ?? global::ReadyM.Abi.Server.SdkSchema.Lua;
         Callers.Clear();
@@ -53,7 +59,11 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
         s_current = this;
     }
 
-    public void Dispose() => NativeMemory.Free(_api);
+    public void Dispose()
+    {
+        Ecs.Dispose();
+        NativeMemory.Free(_api);
+    }
 
     [UnmanagedCallersOnly]
     private static int Invoke(RmCall* call)

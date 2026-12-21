@@ -1,0 +1,69 @@
+using ReadyM.Abi.Server;
+using ReadyM.Api.Idents;
+using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes.Core;
+using ReadyM.SDK.Entities;
+using ReadyM.SDK.Exceptions;
+
+namespace ReadyM.SDK.Server.Entities;
+
+/// <summary>IEntities for an SDK 2.0 mod, over the host ABI. Queries work; the rest refuses until it is ported.</summary>
+internal sealed class AbiEntities(IEcs ecs) : IEntities
+{
+    private readonly AbiEntityApi _api = new(ecs);
+
+    public EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable => new(_api);
+
+    public World World
+    {
+        get
+        {
+            foreach (var world in Query<World>())
+                return world;
+
+            throw new InvalidEntityException("World entity has not yet been created.");
+        }
+    }
+
+    public EntityQuery<T1, T2> Query<T1, T2>() where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin => new(_api);
+
+    public EntityQuery<T1, T2, T3> Query<T1, T2, T3>()
+        where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin where T3 : struct, IArchetypeMixin => new(_api);
+
+    public EntityQuery<T1, T2, T3, T4> Query<T1, T2, T3, T4>()
+        where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin where T3 : struct, IArchetypeMixin
+        where T4 : struct, IArchetypeMixin => new(_api);
+
+    public EntityQuery<T1, T2, T3, T4, T5> Query<T1, T2, T3, T4, T5>()
+        where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin where T3 : struct, IArchetypeMixin
+        where T4 : struct, IArchetypeMixin where T5 : struct, IArchetypeMixin => new(_api);
+
+    public EntityQuery<T1, T2, T3, T4, T5, T6> Query<T1, T2, T3, T4, T5, T6>()
+        where T1 : struct, IArchetypeQueryable where T2 : struct, IArchetypeMixin where T3 : struct, IArchetypeMixin
+        where T4 : struct, IArchetypeMixin where T5 : struct, IArchetypeMixin where T6 : struct, IArchetypeMixin => new(_api);
+
+    // FixMe(2026-12-21-lua-poc-milestone-5): everything below refuses. Each is ported with the host function it needs.
+    public T Create<T>() where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
+    public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
+    public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
+    public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Deleting an entity");
+
+    public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
+        => throw AbiEntityApi.NotYet("A lookup by an indexed value");
+
+    public bool TryGetScope<TShape, TScope>(in TShape shape, out TScope scope)
+        where TShape : struct, IEntityShape, allows ref struct
+        where TScope : struct, IArchetypeQueryable, IScope => throw AbiEntityApi.NotYet("An entity's scope");
+
+    public bool TryGetScope<TScope>(in EntityHandle handle, out TScope scope)
+        where TScope : struct, IArchetypeQueryable, IScope => throw AbiEntityApi.NotYet("An entity's scope");
+
+    public void MakeResident<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
+    public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
+    public void EndResidency<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
+    public bool IsResident<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
+    public void MakeResident(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
+    public void MakeResident(in EntityHandle handle, FullCellId cellId) => throw AbiEntityApi.NotYet("Residency");
+    public void EndResidency(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
+    public bool IsResident(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
+}

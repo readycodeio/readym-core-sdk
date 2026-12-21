@@ -19,7 +19,7 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
+internal sealed class ServerEntityApi : IServerEntityApi, IServerQueries
 {
     private readonly QueryDelegate _query;
     private readonly GetComponentSlotDelegate _getComponentSlot;
@@ -208,7 +208,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     }
 
     /// <summary>What a scoped query walks: the dimension's entities when it names one, else the scope's.</summary>
-    internal EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
+    public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
         => dimension is { } inDimension
             ? CollectInDimension(inDimension, components)
             : CollectInScope(scope.Handle.RawEntity, components);
@@ -426,7 +426,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     private static ComponentNotFoundException Missing<T>(RawEntity rawEntity)
         => new($"Entity {rawEntity.Id} does not carry {typeof(T).Name}.");
 
-    internal unsafe EntityBuffer CollectMatching(ComponentSet components)
+    public unsafe EntityBuffer CollectMatching(ComponentSet components)
     {
         var ids = ResolveIds(components);
         var buffer = EntityBuffer.Rent();

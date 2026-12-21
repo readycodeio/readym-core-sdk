@@ -12,20 +12,20 @@ public readonly ref struct ScopedQuery<T1, T2>
     where T1 : struct, IArchetypeQueryable
     where T2 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components);
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(IServerQueries? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(IServerQueries? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -41,7 +41,7 @@ public readonly ref struct ScopedQuery<T1, T2>
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(IServerQueries? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.
@@ -95,20 +95,20 @@ public readonly ref struct ScopedQuery<T1, T2, T3>
     where T2 : struct, IArchetypeMixin
     where T3 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components);
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(IServerQueries? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(IServerQueries? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -124,7 +124,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3>
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(IServerQueries? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.
@@ -180,20 +180,20 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4>
     where T3 : struct, IArchetypeMixin
     where T4 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components);
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(IServerQueries? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(IServerQueries? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -209,7 +209,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4>
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(IServerQueries? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.
@@ -267,20 +267,20 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5>
     where T4 : struct, IArchetypeMixin
     where T5 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components, default(T5).Components);
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(IServerQueries? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(IServerQueries? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -296,7 +296,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5>
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(IServerQueries? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.
@@ -356,20 +356,20 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5, T6>
     where T5 : struct, IArchetypeMixin
     where T6 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components, default(T5).Components, default(T6).Components);
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(IServerQueries? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(IServerQueries? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -385,7 +385,7 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5, T6>
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(IServerQueries? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.

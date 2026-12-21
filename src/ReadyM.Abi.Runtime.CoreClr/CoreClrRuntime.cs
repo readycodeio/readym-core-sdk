@@ -59,7 +59,7 @@ public static unsafe class CoreClrRuntime
                 return Fail(error, RmStatus.NoEntry, $"Mod {id}: no type in {root} implements {nameof(IAbiMod)}");
             }
 
-            instance.Mod = Construct(entry, host, caller);
+            instance.Mod = Construct(instance.Context, entry, host, caller);
             if (Provide(instance, host, caller, error) is { } failed)
             {
                 Release(handle, instance);
@@ -178,9 +178,15 @@ public static unsafe class CoreClrRuntime
         };
     }
 
-    /// <summary>The entry's widest public constructor, each parameter an exported interface's proxy.</summary>
-    private static IAbiMod Construct(Type entry, RmHostApi* host, nint caller)
+    /// <summary>
+    /// A mod with a mod-side SDK has its entry built by that SDK's factory, from a proxy for every contract in reach; a
+    /// mod on the bare ABI gets its entry's widest public constructor, each parameter an exported interface's proxy.
+    /// </summary>
+    private static IAbiMod Construct(AssemblyLoadContext context, Type entry, RmHostApi* host, nint caller)
     {
+        if (FindFactory(context) is { } factory)
+            return factory.Create(entry, AllProxies(context, host, caller));
+
         var constructor = entry.GetConstructors().OrderByDescending(c => c.GetParameters().Length).FirstOrDefault()
                           ?? throw new InvalidOperationException($"{entry.FullName} has no public constructor");
         var args = constructor.GetParameters().Select(p =>
@@ -188,6 +194,68 @@ public static unsafe class CoreClrRuntime
                 ? proxy!
                 : throw new InvalidOperationException($"{entry.FullName} asks for {p.ParameterType.FullName}, which the host does not export")).ToArray();
         return (IAbiMod)constructor.Invoke(args);
+    }
+
+    /// <summary>
+    /// The one IAbiModFactory among the assemblies the mod's own reference, each loaded into the mod's context. Only an
+    /// assembly that references the ABI's server contracts can hold one, so nothing else is loaded to look.
+    /// </summary>
+    private static IAbiModFactory? FindFactory(AssemblyLoadContext context)
+    {
+        var factories = new List<Type>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var reference in context.Assemblies.ToList().SelectMany(a => a.GetReferencedAssemblies()))
+        {
+            if (reference.Name is null or "ReadyM.Abi" or "ReadyM.Abi.Server" || !seen.Add(reference.Name))
+                continue;
+
+            Assembly assembly;
+            try
+            {
+                assembly = context.LoadFromAssemblyName(reference);
+            }
+            catch (FileNotFoundException)
+            {
+                continue;   // compiled against and never shipped: a mod it calls
+            }
+
+            if (assembly.GetReferencedAssemblies().All(r => r.Name != "ReadyM.Abi.Server"))
+                continue;
+
+            factories.AddRange(assembly.GetExportedTypes().Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IAbiModFactory).IsAssignableFrom(t)));
+        }
+
+        return factories.Count switch
+        {
+            0 => null,
+            1 => (IAbiModFactory)Activator.CreateInstance(factories[0])!,
+            _ => throw new InvalidOperationException($"More than one {nameof(IAbiModFactory)} is in reach: {string.Join(", ", factories.Select(t => t.FullName))}"),
+        };
+    }
+
+    /// <summary>A proxy for every contract the mod can reach: the host's, and those generated into the mod's own assemblies.</summary>
+    private static Dictionary<Type, object> AllProxies(AssemblyLoadContext context, RmHostApi* host, nint caller)
+    {
+        var proxies = new Dictionary<Type, object>();
+        foreach (var contract in SdkProxies.Contracts)
+        {
+            if (SdkProxies.TryCreate(contract, host, caller, out var proxy))
+                proxies[contract] = proxy!;
+        }
+
+        foreach (var assembly in context.Assemblies.ToList())
+        {
+            if (assembly.GetType(GeneratedNamespace(assembly) + ".SdkProxies")?.GetProperty("Contracts")?.GetValue(null) is not Type[] contracts)
+                continue;
+
+            foreach (var contract in contracts)
+            {
+                if (TryContractProxy(contract, host, caller, out var proxy))
+                    proxies[contract] = proxy!;
+            }
+        }
+
+        return proxies;
     }
 
     // The namespace the generator writes into: the assembly's name, each part made an identifier
@@ -266,6 +334,7 @@ public static unsafe class CoreClrRuntime
     private sealed class ModLoadContext(string id, string root) : AssemblyLoadContext($"abi:{id}", isCollectible: true)
     {
         private static readonly AssemblyLoadContext Shared = GetLoadContext(typeof(CoreClrRuntime).Assembly) ?? Default;
+        private static readonly string RuntimeFolder = Path.GetDirectoryName(Path.GetFullPath(typeof(CoreClrRuntime).Assembly.Location)) ?? AppContext.BaseDirectory;
 
         protected override Assembly? Load(AssemblyName name)
         {
@@ -273,7 +342,17 @@ public static unsafe class CoreClrRuntime
                 return Shared.LoadFromAssemblyName(name);
 
             var local = Path.Combine(root, name.Name + ".dll");
-            return File.Exists(local) ? LoadFromAssemblyPath(Path.GetFullPath(local)) : null;
+            if (File.Exists(local))
+                return LoadFromAssemblyPath(Path.GetFullPath(local));
+
+            // A mod-side SDK ships with the relay, not with each mod, and is loaded here, per mod: its state is this mod's.
+            // The framework's own assemblies stay the process's, wherever the relay keeps them.
+            if (name.Name is null || name.Name.StartsWith("System.", StringComparison.Ordinal) || name.Name.StartsWith("Microsoft.", StringComparison.Ordinal)
+                || name.Name is "netstandard" or "mscorlib")
+                return null;
+
+            var beside = Path.Combine(RuntimeFolder, name.Name + ".dll");
+            return File.Exists(beside) ? LoadFromAssemblyPath(beside) : null;
         }
     }
 }

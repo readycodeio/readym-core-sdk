@@ -15,11 +15,11 @@ namespace ReadyM.SDK.Server.Entities;
 public readonly ref struct EntityQuery<T>
     where T : struct, IArchetypeQueryable
 {
-    private readonly ServerEntityApi? _api;
+    private readonly IServerQueries? _api;
 
     private static ComponentSet Components => default(T).Components;
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(IServerQueries api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -41,11 +41,11 @@ public readonly ref struct EntityQuery<T>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly IServerQueries? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(IServerQueries? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.
