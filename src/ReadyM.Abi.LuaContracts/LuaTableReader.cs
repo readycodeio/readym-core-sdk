@@ -1,0 +1,105 @@
+using System.Collections.Generic;
+
+namespace ReadyM.Abi.LuaContracts;
+
+/// <summary>
+/// Reads one Lua table constructor of <c>name = "text"</c> pairs from source, without running it, keeping the order the
+/// pairs are written in: the order a layout follows, which a running Lua table does not keep.
+/// </summary>
+internal static class LuaTableReader
+{
+    /// <summary>
+    /// From the opening brace at <paramref name="position"/> to past its closing one. False, with what was found
+    /// instead, for anything but name = "text" pairs: such a table is not a literal a reader can take.
+    /// </summary>
+    public static bool TryRead(string text, ref int position, ref int line, out List<(string Key, string Value, int Line)> pairs, out string? error)
+    {
+        pairs = [];
+        error = null;
+        position++;   // the opening brace
+
+        while (true)
+        {
+            Skip(text, ref position, ref line);
+            if (position >= text.Length)
+                return Fail(out error, "the table is not closed");
+            if (text[position] == '}')
+            {
+                position++;
+                return true;
+            }
+
+            var keyLine = line;
+            var start = position;
+            while (position < text.Length && (char.IsLetterOrDigit(text[position]) || text[position] == '_'))
+                position++;
+            if (position == start || char.IsDigit(text[start]))
+                return Fail(out error, $"expected a field name, found '{Near(text, start)}'");
+            var key = text.Substring(start, position - start);
+
+            Skip(text, ref position, ref line);
+            if (position >= text.Length || text[position] != '=')
+                return Fail(out error, $"expected '=' after {key}");
+            position++;
+            Skip(text, ref position, ref line);
+
+            if (position >= text.Length || (text[position] != '"' && text[position] != '\''))
+                return Fail(out error, $"{key} must be a kind in quotes, such as \"i32\", found '{Near(text, position)}'");
+            var quote = text[position++];
+            start = position;
+            while (position < text.Length && text[position] != quote && text[position] != '\n')
+                position++;
+            if (position >= text.Length || text[position] != quote)
+                return Fail(out error, $"the text of {key} is not closed");
+            pairs.Add((key, text.Substring(start, position - start), keyLine));
+            position++;
+
+            Skip(text, ref position, ref line);
+            if (position < text.Length && (text[position] == ',' || text[position] == ';'))
+                position++;
+        }
+    }
+
+    /// <summary>Past spaces, line breaks and comments.</summary>
+    public static void Skip(string text, ref int position, ref int line)
+    {
+        while (position < text.Length)
+        {
+            var c = text[position];
+            if (c == '\n')
+            {
+                line++;
+                position++;
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                position++;
+            }
+            else if (c == '-' && position + 1 < text.Length && text[position + 1] == '-')
+            {
+                while (position < text.Length && text[position] != '\n')
+                    position++;
+            }
+            else
+            {
+                return;
+            }
+        }
+    }
+
+    private static string Near(string text, int position)
+    {
+        if (position >= text.Length)
+            return "the end of the file";
+        var end = position;
+        while (end < text.Length && end - position < 20 && text[end] != '\n' && text[end] != ',')
+            end++;
+        return text.Substring(position, end - position).Trim();
+    }
+
+    private static bool Fail(out string? error, string message)
+    {
+        error = message;
+        return false;
+    }
+}
