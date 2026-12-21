@@ -173,24 +173,40 @@ internal static class SideCompanions
 
         /// <summary>The shared assembly names a companion this project does not reference.</summary>
         NotReferenced,
+
+        /// <summary>
+        /// The shape is declared in a project for the other side, which generated its members for that side only.
+        /// </summary>
+        OtherSide,
     }
 
     /// <summary>
-    /// Whether this project has the members of one side of the shapes an assembly declares, and if not, why, with the
-    /// companion's name for <see cref="Reach.NotReferenced"/>. A project for the side has the members of its own shapes,
-    /// and of a shared assembly's shapes when it is that assembly's companion for the side or references it.
+    /// Whether this project has the members of one side of a shape, and if not, why, with the companion's name for
+    /// <see cref="Reach.NotReferenced"/> and <see cref="Reach.Here"/>. A project for the side has the members of its own
+    /// shapes, of the shapes of a project for the side it references (which generated them itself), and of a shared
+    /// assembly's shapes when it is that assembly's companion for the side or references it.
     /// </summary>
     public static (Reach Reach, string? Companion) ReachOf(
         Compilation compilation,
         SdkSupportKind kind,
-        IAssemblySymbol declaring,
+        INamedTypeSymbol shape,
         bool client)
     {
         if (!(client ? SdkRuntime.HasClient(kind) : SdkRuntime.HasServer(kind)))
             return (Reach.NoSide, null);
 
+        var declaring = shape.ContainingAssembly;
+
         if (SymbolEqualityComparer.Default.Equals(declaring, compilation.Assembly))
             return (Reach.Here, null);
+
+        // A project for a side declares no companions: it generated its shapes' members of its own side itself, and
+        // they are in its assembly beside the shape.
+        if (Carries(declaring, shape, client))
+            return (Reach.Here, declaring.Name);
+
+        if (Carries(declaring, shape, !client))
+            return (Reach.OtherSide, null);
 
         var named = Of(declaring);
 
@@ -205,6 +221,19 @@ internal static class SideCompanions
             return (Reach.Here, companion);
 
         return (Reach.NotReferenced, companion);
+    }
+
+    /// <summary>Whether an assembly holds the class of a side's members of a shape, which only a project for the side has.</summary>
+    public static bool Carries(IAssemblySymbol assembly, INamedTypeSymbol shape, bool client)
+        => assembly.GetTypeByMetadataName(MembersClassOf(shape, client)) is not null;
+
+    /// <summary>The metadata name of the class of a side's members of a shape, which is in the shape's namespace.</summary>
+    public static string MembersClassOf(INamedTypeSymbol shape, bool client)
+    {
+        var name = client ? SideMemberEmitter.ClientClassOf(shape) : SideMemberEmitter.ServerClassOf(shape);
+        var ns = shape.ContainingNamespace is { IsGlobalNamespace: false } containing ? containing.ToDisplayString() : null;
+
+        return ns is null ? name : $"{ns}.{name}";
     }
 
     /// <summary>The build property that names a side's companion.</summary>
