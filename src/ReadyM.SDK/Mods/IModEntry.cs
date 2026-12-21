@@ -9,7 +9,7 @@ public interface IModEntry
 {
     void SetModDirectory(string directory);
 
-    /// <summary>Adds the mod's services in the scan, after every mod's declarations and before anything resolves.</summary>
+    /// <summary>Adds the mod's services after every mod's declarations and before anything resolves.</summary>
     void Register(IDependencyRegistrar services);
 
     /// <summary>Starts the mod after every registration and before any service starts, resolving what it uses.</summary>
