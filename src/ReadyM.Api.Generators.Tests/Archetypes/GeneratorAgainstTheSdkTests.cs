@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Microsoft.CodeAnalysis;
 using ReadyM.Api.Generators.Archetypes;
 using Xunit;

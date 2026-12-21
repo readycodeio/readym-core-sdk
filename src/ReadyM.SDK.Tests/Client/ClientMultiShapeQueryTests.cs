@@ -1,4 +1,4 @@
-using ReadyM.SDK.Tests.Client.Fixtures;
+﻿using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
 

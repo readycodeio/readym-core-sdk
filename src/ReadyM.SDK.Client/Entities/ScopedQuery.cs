@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 

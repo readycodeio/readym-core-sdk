@@ -1,4 +1,4 @@
-using ReadyM.SDK.Client;
+﻿using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using ReadyM.SDK.Archetypes.Core;

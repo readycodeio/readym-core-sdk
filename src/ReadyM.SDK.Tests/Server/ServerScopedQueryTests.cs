@@ -1,4 +1,4 @@
-using ReadyM.SDK.Exceptions;
+﻿using ReadyM.SDK.Exceptions;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;

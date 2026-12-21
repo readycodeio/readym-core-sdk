@@ -128,7 +128,6 @@ internal static class ArchetypeNames
 
     public const string Entity = "global::Friflo.Engine.ECS.Entity";
 
-
     /// <summary>The chunk-backed twin of a declaration.</summary>
     public static string ViewOf(INamedTypeSymbol declaration) => declaration.Name + "View";
 
