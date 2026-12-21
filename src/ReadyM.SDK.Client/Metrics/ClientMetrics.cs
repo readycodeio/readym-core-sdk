@@ -87,7 +87,14 @@ internal sealed class ClientMetrics : IClientMetrics
 
     private void Unsubscribe(Action<ClientMetricsSample> onSample)
     {
-        _subscribers = [.. _subscribers.Where(subscriber => subscriber != onSample)];
+        var kept = new List<Action<ClientMetricsSample>>(_subscribers.Length);
+        foreach (var subscriber in _subscribers)
+        {
+            if (subscriber != onSample)
+                kept.Add(subscriber);
+        }
+
+        _subscribers = [.. kept];
         if (_subscribers.Length > 0)
             return;
 

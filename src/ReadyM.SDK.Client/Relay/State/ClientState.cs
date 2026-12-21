@@ -113,10 +113,10 @@ internal class ClientState : IDisposable
         => _system;
 
     public Api.Helpers.ReadOnlyList<PlayerId> AllPlayers => new(_allPlayers);
-    public Api.Helpers.ReadOnlyList<PlayerId> OtherPlayers => new([.. _allPlayers.Where(p => p != LocalPlayerId)]);
+    public Api.Helpers.ReadOnlyList<PlayerId> OtherPlayers => new(Without(_allPlayers, LocalPlayerId));
     public System.Collections.ObjectModel.ReadOnlyDictionary<PlayerId, PlayerEntry> PlayerEntries => new(_playerEntries);
     public Api.Helpers.ReadOnlyList<PlayerId> AreaPlayers => (_currentAreaEntry?.AreaPlayers).NullableWrapReadOnly();
-    public Api.Helpers.ReadOnlyList<PlayerId> OtherAreaPlayers => (_currentAreaEntry?.AreaPlayers.Where(p => p != LocalPlayerId).ToList()).NullableWrapReadOnly();
+    public Api.Helpers.ReadOnlyList<PlayerId> OtherAreaPlayers => (_currentAreaEntry is { } area ? Without(area.AreaPlayers, LocalPlayerId) : null).NullableWrapReadOnly();
 
     public bool JoinedArea
         => _currentAreaEntry is { } value && value.AreaId.Area != AreaId.Invalid;
@@ -141,7 +141,7 @@ internal class ClientState : IDisposable
         => _currentCellEntries.WrapReadOnly();
 
     public CellEntry? GetActiveCellEntry(CellId cellId)
-        => _currentCellEntries.FirstOrDefault(e => e.CellId == cellId) is var entry && entry.CellId == cellId ? entry : (CellEntry?)null;
+        => IndexOfCell(cellId) is var index and >= 0 ? _currentCellEntries[index] : default(CellEntry).CellId == cellId ? default(CellEntry) : null;
 
     private bool IsLocalCellMaster(Entity cellEntity)
         => cellEntity != default
@@ -220,20 +220,26 @@ internal class ClientState : IDisposable
         => _netEntity.SetNextNetworkedId(nextId);
 
     private void OnJoinedAreaHandler(IRelayClientNetworkThreadContext context, FullAreaId areaId)
-        => ChangeNetAreaPlayers(players =>
+    {
+        lock (_lock)
         {
             _netActiveCells = null;
-            players.Clear();
+            _netAreaPlayers.Clear();
             foreach (var player in context.AreaPlayers)
-                players.Add(player);
-        });
+                _netAreaPlayers.Add(player);
+            _netAreaPlayersChanged = true;
+        }
+    }
 
     private void OnLeftAreaHandler(IRelayClientNetworkThreadContext context)
-        => ChangeNetAreaPlayers(players =>
+    {
+        lock (_lock)
         {
             _netActiveCells = null;
-            players.Clear();
-        });
+            _netAreaPlayers.Clear();
+            _netAreaPlayersChanged = true;
+        }
+    }
 
     private void OnActiveCellsSetHandler(IRelayClientNetworkThreadContext context)
     {
@@ -257,28 +263,79 @@ internal class ClientState : IDisposable
 
         if (requested is { } cells)
             _pendingActiveCells = [.. cells];
-        else if (confirmed != null && (confirmed.Length != _currentCellEntries.Count || !confirmed.All(id => _currentCellEntries.Exists(e => e.CellId == id))))
+        else if (confirmed != null && (confirmed.Length != _currentCellEntries.Count || !HasEveryCell(confirmed)))
             _pendingActiveCells = confirmed;
         else
             _pendingActiveCells = null;
     }
 
     private void OnOtherPlayerJoinedAreaHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
-        => ChangeNetAreaPlayers(players => players.Add(playerId));
-
-    private void OnOtherPlayerLeftAreaHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
-        => ChangeNetAreaPlayers(players => players.Remove(playerId));
-
-    private void OnOtherPlayerDisconnectedHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
-        => ChangeNetAreaPlayers(players => players.Remove(playerId));
-
-    private void ChangeNetAreaPlayers(Action<HashSet<PlayerId>> change)
     {
         lock (_lock)
         {
-            change(_netAreaPlayers);
+            _netAreaPlayers.Add(playerId);
             _netAreaPlayersChanged = true;
         }
+    }
+
+    private void OnOtherPlayerLeftAreaHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
+        => RemoveNetAreaPlayer(playerId);
+
+    private void OnOtherPlayerDisconnectedHandler(IRelayClientNetworkThreadContext context, PlayerId playerId)
+        => RemoveNetAreaPlayer(playerId);
+
+    private void RemoveNetAreaPlayer(PlayerId playerId)
+    {
+        lock (_lock)
+        {
+            _netAreaPlayers.Remove(playerId);
+            _netAreaPlayersChanged = true;
+        }
+    }
+
+    private bool HasEveryCell(CellId[] cells)
+    {
+        foreach (var id in cells)
+        {
+            if (IndexOfCell(id) < 0)
+                return false;
+        }
+
+        return true;
+    }
+
+    private int IndexOfCell(CellId cellId)
+    {
+        for (var i = 0; i < _currentCellEntries.Count; i++)
+        {
+            if (_currentCellEntries[i].CellId == cellId)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private int IndexOfCell(Entity cellEntity)
+    {
+        for (var i = 0; i < _currentCellEntries.Count; i++)
+        {
+            if (_currentCellEntries[i].CellEntity == cellEntity)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static List<PlayerId> Without(List<PlayerId> players, PlayerId? excluded)
+    {
+        var others = new List<PlayerId>();
+        foreach (var player in players)
+        {
+            if (player != excluded)
+                others.Add(player);
+        }
+
+        return others;
     }
 
     /// <summary>
@@ -338,7 +395,7 @@ internal class ClientState : IDisposable
         }
         else if (scope.TryGetComponent<CellScopeComponent>(out var cell))
         {
-            if (_currentAreaEntry?.AreaId != cell.FullCellId.Area || _currentCellEntries.Exists(e => e.CellEntity == scope))
+            if (_currentAreaEntry?.AreaId != cell.FullCellId.Area || IndexOfCell(scope) >= 0)
                 return;
 
             _currentCellEntries.Add(new CellEntry
@@ -423,7 +480,7 @@ internal class ClientState : IDisposable
             OnLeftDimension?.Invoke(dimension.Dimension, scope);
             _currentDimensionEntry = null;
         }
-        else if (_currentCellEntries.FindIndex(e => e.CellEntity == scope) is var index and >= 0)
+        else if (IndexOfCell(scope) is var index and >= 0)
         {
             DeactivateCell(index);
         }
@@ -459,7 +516,7 @@ internal class ClientState : IDisposable
         if (_currentAreaEntry is { } area)
             LeaveArea(area, OtherPlayerOutsideAreaReason.NotifyBeforeSelfDisconnected);
 
-        foreach (var other in _allPlayers.Where(p => p != local.PlayerId).ToList())
+        foreach (var other in Without(_allPlayers, local.PlayerId))
             OnOtherPlayerDeleted?.Invoke(other, _playerEntries[other].PlayerEntity, OtherPlayerDeletedReason.NotifyBeforeSelfDisconnected);
 
         if (_currentDimensionEntry is { } dimension)
@@ -479,7 +536,7 @@ internal class ClientState : IDisposable
         for (var i = _currentCellEntries.Count - 1; i >= 0; i--)
             DeactivateCell(i);
 
-        foreach (var other in area.AreaPlayers.Where(p => p != LocalPlayerId).ToList())
+        foreach (var other in Without(area.AreaPlayers, LocalPlayerId))
         {
             OnOtherPlayerOutsideArea?.Invoke(other, area.AreaId, reason);
             SetAreaOf(other, null);
@@ -527,7 +584,14 @@ internal class ClientState : IDisposable
             inArea = [.. _netAreaPlayers];
         }
 
-        foreach (var other in area.AreaPlayers.Where(p => p != LocalPlayerId && !inArea.Contains(p)).ToList())
+        var leftArea = new List<PlayerId>();
+        foreach (var player in area.AreaPlayers)
+        {
+            if (player != LocalPlayerId && !inArea.Contains(player))
+                leftArea.Add(player);
+        }
+
+        foreach (var other in leftArea)
         {
             area.AreaPlayers.Remove(other);
             SetAreaOf(other, null);
