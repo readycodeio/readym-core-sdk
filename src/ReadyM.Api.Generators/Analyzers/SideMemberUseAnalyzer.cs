@@ -101,10 +101,25 @@ public sealed class SideMemberUseAnalyzer : DiagnosticAnalyzer
         var member = $"'{name}'";
         var shared = owner.Symbol.ContainingAssembly;
 
-        // Here: the project generates the member or references the companion that does, so it is missing for some
-        // other reason.
-        switch (SideCompanions.ReachOf(context.Compilation, kind, shared, client: true))
+        switch (SideCompanions.ReachOf(context.Compilation, kind, owner.Symbol, client: true))
         {
+            // The project generates the member or references the project that does: what is left is the namespace.
+            case (SideCompanions.Reach.Here, _):
+                if (!context.Compilation.GetTypesByMetadataName(SideCompanions.MembersClassOf(owner.Symbol, client: true))
+                        .Any(type => context.Compilation.IsSymbolAccessibleWithin(type, context.Compilation.Assembly)))
+                    break;
+
+                var ns = owner.Symbol.ContainingNamespace.ToDisplayString();
+
+                Report(context, location, $"{member} is generated in namespace '{ns}', which is not imported here: "
+                    + $"add 'using {ns};'");
+                break;
+
+            case (SideCompanions.Reach.OtherSide, _):
+                Report(context, location, $"{member} is a client-only member, and {shared.Name}, where "
+                    + $"'{owner.Symbol.Name}' is declared, is a project for the server: declare the shape in a shared project");
+                break;
+
             case (SideCompanions.Reach.NoSide, _):
                 Report(context, location, $"{member} is a client-only member: only a client predicts");
                 break;

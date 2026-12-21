@@ -573,10 +573,11 @@ public class SideMembersTests(ITestOutputHelper output)
 
     /// <summary>
     /// The case above only counts files. Both assemblies put a class of the same name in the same namespace, so the
-    /// consumer does not compile: this pins what is reported today, for the owner to decide what it should be.
+    /// consumer does not compile. READYM064 says which shape and which assemblies, once per shape and side; both are
+    /// still generated, and the compiler's errors are the same as without it.
     /// </summary>
     [Fact]
-    public void Two_shapes_of_the_same_name_from_two_assemblies_do_not_compile_together()
+    public void Two_shapes_of_the_same_name_from_two_assemblies_are_reported_and_still_generated()
     {
         var first = Image(Shared("Mod.CommonA", clientCompanion: "Mod.Client"));
         var second = Image(Shared("Mod.CommonB", clientCompanion: "Mod.Client"));
@@ -585,7 +586,16 @@ public class SideMembersTests(ITestOutputHelper output)
             "Mod.Client", "Client", "namespace Elsewhere; public static class Nothing { }",
             references: [first, second], server: false);
 
-        Assert.Empty(Reported(client));
+        var reported = Reported(client);
+
+        Assert.All(reported, d => Assert.Equal("READYM064", d.Id));
+        Assert.Equal(["Mod.Curse", "Mod.Hex", "Mod.Victim"], reported.Select(d => d.GetMessage().Split('\'')[1]).Order());
+        Assert.Equal(
+            "'Mod.Curse' is declared in both 'Mod.CommonA' and 'Mod.CommonB', and this project generates what both have "
+            + "on the client, so the classes generated for them collide: rename one of the shapes, or set "
+            + "SdkClientCompanion in one of the assemblies to a different project",
+            reported.Single(d => d.GetMessage().StartsWith("'Mod.Curse'", StringComparison.Ordinal)).GetMessage());
+        Assert.Equal(6, Members(client, "ClientMembers").Length);
         Assert.Equal(
             ["CS0101", "CS0111", "CS0433", "CS0579", "CS9301"],
             client.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Distinct().Order());
@@ -608,8 +618,8 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Equal("READYM059", error.Id);
         Assert.Equal(DiagnosticSeverity.Error, error.Severity);
         Assert.Equal(
-            "'Mod.Common' names 'Mod.Client' its client companion, which this project does not reference, so the client "
-            + "members of its shapes are missing here: reference 'Mod.Client', or set SdkClientCompanion in 'Mod.Common'",
+            "'Mod.Common' names 'Mod.Client' its client companion, which this project does not reference, so the members "
+            + "generated for the client of its shapes are missing here: reference 'Mod.Client', or set SdkClientCompanion in 'Mod.Common'",
             error.GetMessage());
         AssertCompiles(run);
     }

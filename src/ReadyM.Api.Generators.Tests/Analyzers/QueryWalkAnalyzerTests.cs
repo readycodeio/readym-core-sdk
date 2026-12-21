@@ -250,6 +250,158 @@ public class QueryWalkAnalyzerTests(ITestOutputHelper output)
             Reported(run, "Client"));
     }
 
+    // -- generated, but not in scope ------------------------------------------------------------------------------
+
+    /// <summary>The shapes in a namespace of their own, so a loop elsewhere has to import it.</summary>
+    private static readonly string NestedShapes = Shapes.Replace("namespace Mod;", "namespace Mod.Shapes;");
+
+    private static string Loop(string ns, string usings = "")
+        => $$"""
+             {{usings}}
+             namespace {{ns}};
+
+             public static class Use
+             {
+                 public static void Run(ReadyM.SDK.Client.Entities.IEntities entities)
+                 {
+                     foreach (var curse in entities.Query<Mod.Shapes.Curse>())
+                         _ = curse.Turns;
+                 }
+             }
+             """;
+
+    private const string NotImported =
+        "The walk by view of 'Curse' on the client is in namespace 'Mod.Shapes', which is not imported here: add "
+        + "'using Mod.Shapes;', or write '.Entities()' to walk it by entity";
+
+    [Theory]
+    [InlineData("Other")]
+    [InlineData("Mod")]
+    public void A_walk_whose_namespace_is_not_imported_says_to_import_it(string ns)
+    {
+        var shared = Image(Project("Mod.Common", "Common", NestedShapes, client: false, server: false));
+        var run = Project("Mod.Client", "Client", Loop(ns), references: [shared], server: false);
+
+        Assert.Equal([NotImported], Reported(run, "Client"));
+    }
+
+    [Theory]
+    [InlineData("Mod.Shapes.Inner", "")]
+    [InlineData("Other", "using Mod.Shapes;")]
+    public void A_walk_in_scope_binds(string ns, string usings)
+    {
+        var shared = Image(Project("Mod.Common", "Common", NestedShapes, client: false, server: false));
+        var run = Project("Mod.Client", "Client", Loop(ns, usings), references: [shared], server: false);
+
+        Assert.Empty(run.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(Reported(run, "Client"));
+    }
+
+    /// <summary>
+    /// A shape of a referenced project for a side has its walk generated there, beside it: it names no companion, and
+    /// nothing is said about one.
+    /// </summary>
+    [Fact]
+    public void A_shape_of_a_referenced_sided_project_has_its_walk_there()
+    {
+        var sided = Image(Project("Mod.Shapes.Client", "Client", NestedShapes, server: false));
+
+        var missing = Project("Mod.Client", "Client", Loop("Other"), references: [sided], server: false);
+
+        Assert.Equal([NotImported], Reported(missing, "Client"));
+
+        var bound = Project("Mod.Client", "Client", Loop("Other", "using Mod.Shapes;"), references: [sided], server: false);
+
+        Assert.Empty(bound.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(Reported(bound, "Client"));
+    }
+
+    /// <summary>A shape declared in a project for the client has no walk on the server's query anywhere.</summary>
+    [Fact]
+    public void A_shape_of_a_project_for_the_other_side_says_so()
+    {
+        var sided = Image(Project("Mod.Shapes.Client", "Client", NestedShapes, server: false));
+        var run = Project("Mod.Serverside", "Server", Use("        foreach (var _ in entities.Query<Mod.Shapes.Curse>()) { }", "Server"),
+            references: [sided]);
+
+        Assert.Equal(
+            ["The walk by view of 'Curse' on the server is not there: 'Curse' is declared in Mod.Shapes.Client, a project "
+             + "for the client, which generates its walk for that side only: declare it in a shared project, or write "
+             + "'.Entities()' to walk it by entity"],
+            Reported(run, "Server"));
+    }
+
+    /// <summary>
+    /// An internal shape is generated for only by a companion the shared assembly gives its internals: a project that
+    /// can see the shape while the companion cannot has no walk for it.
+    /// </summary>
+    [Fact]
+    public void An_internal_shape_its_companion_cannot_see_has_no_walk()
+    {
+        var shared = Image(Project(
+            "Mod.Common",
+            "Common",
+            Shapes
+                .Replace(
+                    "using ReadyM.SDK.Attributes;",
+                    "using ReadyM.SDK.Attributes;\n[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Mod.Client2\")]")
+                .Replace("public readonly partial struct Curse", "internal readonly partial struct Curse"),
+            client: false,
+            server: false));
+        var companion = Image(Project("Mod.Client", "Client", "namespace Mod; public static class Nothing { }", references: [shared], server: false));
+
+        var run = Project("Mod.Client2", "Client", Use("        foreach (var _ in entities.Query<Curse>()) { }"),
+            references: [shared, companion], server: false);
+
+        Assert.Equal(
+            ["The walk by view of 'Curse' on the client is not generated: 'Curse' is internal to Mod.Common, and its "
+             + "companion Mod.Client cannot see it: write '.Entities()' to walk it by entity, or give Mod.Client access "
+             + "with InternalsVisibleTo in Mod.Common"],
+            Reported(run, "Client"));
+    }
+
+    /// <summary>
+    /// A shape whose assembly was built without views (its view type is not there) has no walk: written by hand here,
+    /// without the generators, which is what such an assembly looks like from outside.
+    /// </summary>
+    [Fact]
+    public void A_shape_of_an_assembly_built_without_views_says_so()
+    {
+        var bare = SourceGeneratorTestHelper.RunGenerators(
+            [("Mod.Bare.cs",
+                """
+                using ReadyM.SDK.Archetypes;
+                using ReadyM.SDK.Attributes;
+                using ReadyM.SDK.Entities;
+
+                [assembly: ReadyM.SDK.Attributes.SideCompanions(Client = "Mod.Client")]
+
+                namespace Mod;
+
+                [ArchetypeMixin(Replication.None)]
+                public readonly struct Mark : IArchetypeQueryable
+                {
+                    EntityHandle IEntityShape.Handle => default;
+
+                    EntityHandle IArchetypeQueryable.Handle { get => default; init { } }
+
+                    ComponentSet IArchetypeQueryable.Components => default;
+                }
+                """)],
+            [],
+            output,
+            Sdk,
+            assemblyName: "Mod.Bare",
+            withoutReferences: [ClientHalf, ServerHalf]);
+
+        var run = Project("Mod.Client", "Client", Use("        foreach (var _ in entities.Query<Mark>()) { }"),
+            references: [Image(bare)], server: false);
+
+        Assert.Equal(
+            ["'Mark' has no view, as Mod.Bare was built for a target without views: write '.Entities()' to walk it by entity"],
+            Reported(run, "Client"));
+    }
+
     /// <summary>A project for the server that loops over the client's query: the client's walk is not generated there.</summary>
     [Fact]
     public void A_query_of_the_side_the_project_is_not_for_says_so()

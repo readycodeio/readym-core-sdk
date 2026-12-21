@@ -300,13 +300,13 @@ public class SideCompanionsTests(ITestOutputHelper output)
         Assert.All(errors, error => Assert.Equal("READYM062", error.Id));
         Assert.All(errors, error => Assert.Equal(DiagnosticSeverity.Error, error.Severity));
         Assert.Equal(
-            "'Mod.Shared' declares shapes with client-only members, such as Curse.PredictActive, and names no client "
-            + "companion to generate them: set SdkClientCompanion to the assembly name of its client project, or to None "
-            + "if it has none",
+            "'Mod.Shared' declares shapes with members generated for the client, such as Curse.PredictActive, and names "
+            + "no client companion to generate them: set SdkClientCompanion to the assembly name of its client project, "
+            + "or to None if it has none",
             errors[0].GetMessage());
         Assert.Equal(
-            "'Mod.Shared' declares shapes with server-only members, such as the walk by view of Curse (a plain foreach "
-            + "over its query), and names no server companion to generate them: set SdkServerCompanion to the assembly "
+            "'Mod.Shared' declares shapes with members generated for the server, such as the walk by view of Curse (a "
+            + "plain foreach over its query), and names no server companion to generate them: set SdkServerCompanion to the assembly "
             + "name of its server project, or to None if it has none",
             errors[1].GetMessage());
     }
