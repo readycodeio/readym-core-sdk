@@ -26,6 +26,9 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     private readonly HashSet<long> _dead = [];
     private int _nextEntity = 100;
 
+    /// <summary>Hands every column out with no address, as the relay does for a component a mod owns.</summary>
+    public bool ModOwned { get; set; }
+
     /// <summary>How many queries ran, to tell one host call per query from one per entity.</summary>
     public int Queries { get; private set; }
 
@@ -67,7 +70,7 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
 
             foreach (var held in _chunks.Where(c => c.ComponentId == *(int*)componentIds))
             {
-                var column = new Column { Data = held.Data, Stride = held.Stride };
+                var column = new Column { Data = ModOwned ? 0 : held.Data, HeapSelf = ModOwned ? 1 : 0, Stride = held.Stride };
                 chunk(held.Entities, held.Count, (long)(&column));
             }
         }

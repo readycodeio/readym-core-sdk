@@ -239,4 +239,30 @@ public sealed unsafe class LuaEcsTests : IDisposable
             _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Ended/main\.lua:\d+: ", "")));
         _host.Destroy(runtime, instance);
     }
+
+    [Fact]
+    public void A_shape_over_a_mods_own_component_is_matched_and_counted_and_its_fields_refuse()
+    {
+        var runtime = Runtime();
+        var instance = Mod(runtime, "ModOwned", """
+            local Thing, entities = readym.shapes.Thing, readym.entities
+            local mod = {}
+            function mod.start()
+                local n, kept = 0, nil
+                for thing in entities.query(Thing) do
+                    n = n + 1
+                    kept = kept or thing:keep()
+                    if n == 1 then print(pcall(function() return thing.master end)) end
+                end
+                print(n, kept:is_alive())
+            end
+            return mod
+            """);
+        _host.Ecs.ModOwned = true;
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(["false\tTest.ModOwned/main.lua:8: this field's component is a mod's own, which Lua mods cannot read yet", "3\ttrue"], _host.Log.Lines);
+        _host.Destroy(runtime, instance);
+    }
 }

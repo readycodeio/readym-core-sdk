@@ -283,6 +283,8 @@ namespace
         if (!query->open || query->row < 0)
             luaL_error(L, "the query this view belongs to has ended: keep() an entity or copy() a struct to use it after the loop");
         const RmChunk& chunk = query->chunks[query->chunk];
+        if (chunk.columns[column] == nullptr)
+            luaL_error(L, "this field's component is a mod's own, which Lua mods cannot read yet");
         return chunk.columns[column] + static_cast<size_t>(query->row) * static_cast<size_t>(chunk.strides[column]) + offset;
     }
 
@@ -300,11 +302,8 @@ namespace
         chunk.entities.assign(entities, entities + count);
         for (size_t i = 0; i < query->shape->components.size(); i++)
         {
-            if (columns[i].data == nullptr)
-            {
-                query->collect_error = "a component of this shape is a mod's own, which Lua mods cannot query yet";
-                return 0;
-            }
+            // No address: a mod's own component, in memory that never leaves its runtime. Its entities are still
+            // matched and counted; reading one of its fields raises
             chunk.columns.push_back(columns[i].data);
             chunk.strides.push_back(columns[i].stride);
         }
@@ -417,7 +416,8 @@ namespace
     int query_keep(lua_State* L)
     {
         auto* query = static_cast<RmQuery*>(luaL_checkudata(L, 1, QueryMeta));
-        row_address(L, query, 0, 0);
+        if (!query->open || query->row < 0)
+            return luaL_error(L, "keep: the query has ended");
         auto* entity = static_cast<RmEntity*>(lua_newuserdatauv(L, sizeof(RmEntity), 0));
         *entity = { query->ecs, query->shape, query->chunks[query->chunk].entities[static_cast<size_t>(query->row)] };
         luaL_setmetatable(L, EntityMeta);
