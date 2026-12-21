@@ -298,6 +298,64 @@ public class QueryWalkAnalyzerTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The walk's class is in scope, so a loop that still does not bind fails for another reason (here, a second class
+    /// of the same name with the same walk), and nothing is said about importing it. A shape in the global namespace is
+    /// always in scope, so it never gets that message either.
+    /// </summary>
+    [Theory]
+    [InlineData("Mod")]
+    [InlineData("")]
+    public void A_walk_whose_class_is_in_scope_is_not_said_to_need_an_import(string ns)
+    {
+        var shapes = ns.Length == 0 ? Shapes.Replace("namespace Mod;", string.Empty) : Shapes;
+        var shared = Image(Project("Mod.Common", "Common", shapes, client: false, server: false));
+        var companion = Image(Project("Mod.Client", "Client", "public static class Nothing { }", references: [shared], server: false));
+        var open = ns.Length == 0 ? string.Empty : $"namespace {ns} {{";
+        var close = ns.Length == 0 ? string.Empty : "}";
+        var extra = Image(Project(
+            "Mod.Extra",
+            "Common",
+            $$"""
+              {{open}}
+              public static class CurseClientMembers
+              {
+                  public static ReadyM.SDK.Chunks.ChunkQuery<CurseView>.Enumerator GetEnumerator(
+                      this ReadyM.SDK.Client.Entities.EntityQuery<Curse> query)
+                      => query.Chunks<CurseView>();
+              }
+              {{close}}
+              """,
+            references: [shared],
+            server: false));
+
+        var run = Project(
+            "Mod.Client2",
+            "Client",
+            $$"""
+              {{open}}
+              public static class Use
+              {
+                  public static void Run(ReadyM.SDK.Client.Entities.IEntities entities)
+                  {
+                      foreach (var _ in entities.Query<Curse>()) { }
+                  }
+              }
+              {{close}}
+              """,
+            references: [shared, companion, extra],
+            server: false);
+
+        Assert.Contains(run.OutputDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
+
+        var reported = SourceGeneratorTestHelper.Analyze(
+            run.OutputCompilation,
+            new QueryWalkAnalyzer(),
+            new Dictionary<string, string> { ["build_property.SdkRuntime"] = "Client" });
+
+        Assert.DoesNotContain(reported, d => d.GetMessage().Contains("not imported"));
+    }
+
+    /// <summary>
     /// A shape of a referenced project for a side has its walk generated there, beside it: it names no companion, and
     /// nothing is said about one.
     /// </summary>

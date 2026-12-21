@@ -80,7 +80,7 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
 
         var client = side == ClientNamespace;
 
-        if (Why(context.Compilation, kind, views, query, client) is { } message)
+        if (Why(context.Compilation, model, loop.Expression.SpanStart, kind, views, query, client) is { } message)
             context.ReportDiagnostic(Diagnostic.Create(Rule, loop.Expression.GetLocation(), message));
     }
 
@@ -91,7 +91,14 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
             ? query
             : null;
 
-    private static string? Why(Compilation compilation, SdkSupportKind kind, bool views, INamedTypeSymbol query, bool client)
+    private static string? Why(
+        Compilation compilation,
+        SemanticModel model,
+        int position,
+        SdkSupportKind kind,
+        bool views,
+        INamedTypeSymbol query,
+        bool client)
     {
         var sideName = client ? "client" : "server";
 
@@ -104,6 +111,10 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
 
         foreach (var argument in query.TypeArguments)
         {
+            // A type argument the compiler could not resolve is its own error, and says nothing about a view.
+            if (argument.TypeKind == TypeKind.Error)
+                return null;
+
             if (argument is not INamedTypeSymbol shape || !SideMembersGenerator.IsShape(shape))
                 return $"'{argument.Name}' has no view, so the query has no walk by view: {Entities}, or name the shape";
 
@@ -134,17 +145,19 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
             (SideCompanions.Reach.OtherSide, _) => $"{walk} is not there: '{single.Name}' is declared in "
                 + $"{declaring.Name}, a project for the {(client ? "server" : "client")}, which generates its walk for "
                 + $"that side only: declare it in a shared project, or {Entities}",
-            (_, var companion) => Present(compilation, single, client, companion, walk),
+            (_, var companion) => Present(compilation, model, position, single, client, companion, walk),
         };
     }
 
     /// <summary>
     /// The walk is generated in this project or in one it references, so the loop does not see it: the companion could
     /// not name the shape, or the shape's namespace is not imported here. Null when the class of the walk is not found
-    /// anywhere, which says nothing certain.
+    /// anywhere, or is in scope at the loop: then the cause is something else, and nothing certain can be said.
     /// </summary>
     private static string? Present(
         Compilation compilation,
+        SemanticModel model,
+        int position,
         INamedTypeSymbol shape,
         bool client,
         string? companion,
@@ -174,9 +187,9 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
                 + $"internal, and this project cannot see it: {Entities}, or give this project access with "
                 + $"InternalsVisibleTo in {classes[0].ContainingAssembly.Name}";
 
-        var ns = shape.ContainingNamespace.ToDisplayString();
-
-        return $"{walk} is in namespace '{ns}', which is not imported here: add 'using {ns};', or {Entities}";
+        return SideCompanions.NotImported(model, position, shape, client) is { } ns
+            ? $"{walk} is in namespace '{ns}', which is not imported here: add 'using {ns};', or {Entities}"
+            : null;
     }
 
     private static IAssemblySymbol? Referenced(Compilation compilation, string name)

@@ -236,6 +236,21 @@ internal static class SideCompanions
         return ns is null ? name : $"{ns}.{name}";
     }
 
+    /// <summary>
+    /// The namespace to import for a side's members of a shape to be seen at a position, or null when it cannot be said
+    /// for sure: the shape is in the global namespace, which is always in scope, or the class of its members is already
+    /// found from that position, so whatever keeps the member from binding is something else.
+    /// </summary>
+    public static string? NotImported(SemanticModel model, int position, INamedTypeSymbol shape, bool client)
+    {
+        if (shape.ContainingNamespace is not { IsGlobalNamespace: false } ns)
+            return null;
+
+        var name = client ? SideMemberEmitter.ClientClassOf(shape) : SideMemberEmitter.ServerClassOf(shape);
+
+        return model.LookupNamespacesAndTypes(position, name: name).IsEmpty ? ns.ToDisplayString() : null;
+    }
+
     /// <summary>The build property that names a side's companion.</summary>
     public static string SettingOf(bool client) => client ? ClientSetting : ServerSetting;
 
