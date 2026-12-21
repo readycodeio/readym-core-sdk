@@ -23,6 +23,36 @@ internal interface IEcs
     /// <summary>The address of the entity's component; 0 when it has none, the entity is gone, or a mod owns the component.</summary>
     long Locate(long entity, int componentId);
 
-    /// <summary>Whether the identity still names the entity it named when it was handed out.</summary>
+    /// <summary>
+    /// Whether the identity still names the entity it named when it was handed out. False from the moment its delete was
+    /// asked for, though the entity stays until the queries open then have closed.
+    /// </summary>
     bool IsAlive(long entity);
+
+    /// <summary>The host's id for the shape of that name, which creates take; -1 when no such shape is registered.</summary>
+    int ShapeId(string name);
+
+    /// <summary>
+    /// A new entity of the shape, its fields zero. Refused while any query is open: a create can move every column the
+    /// open queries handed out.
+    /// </summary>
+    long Create(int shape);
+
+    /// <summary>
+    /// Deletes the entity, or, while any query is open, records that it is to be deleted when the last one closes. False
+    /// when it is gone already or its delete was asked for before.
+    /// </summary>
+    bool Delete(long entity);
+
+    /// <summary>A query's results are about to be walked: structural changes wait, or are refused, until EndQuery.</summary>
+    void BeginQuery();
+
+    /// <summary>The walk is over. When no query is left open, the deletes asked for meanwhile are applied.</summary>
+    void EndQuery();
+
+    /// <summary>The identifier a string field holds for this text. The same text always gets the same identifier; 0 is the empty text.</summary>
+    int Intern(string text);
+
+    /// <summary>The text behind an identifier a string field holds.</summary>
+    string TextOf(int id);
 }
