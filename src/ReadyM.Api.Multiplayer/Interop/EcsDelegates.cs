@@ -215,6 +215,10 @@ internal unsafe delegate void QueryInScopeDelegate(int* componentIds, int n, Raw
 /// <remarks>One list, as a scoped query's: a dimension's entities are scattered through the archetypes.</remarks>
 internal unsafe delegate void QueryInDimensionDelegate(int* componentIds, int n, DimensionId dimension, EntityListCallback cb);
 
+/// <summary>Every entity whose indexed component holds the value at <paramref name="value"/>: a key need not be one entity's.</summary>
+/// <returns>An <see cref="IndexResult"/>; the callback runs only for <see cref="IndexResult.Done"/>.</returns>
+internal unsafe delegate byte QueryByIndexDelegate(int componentType, void* value, int size, EntityListCallback cb);
+
 internal delegate int RegisterModComponentDelegate(ModComponentInfo info, NativeString256 typeFullName);
 
 internal delegate void RegisterModNetworkedComponentDelegate(ModNetworkedComponentInfo info, NativeString256 typeFullName, LiteNetLib.DeliveryMethod deliveryMethod);

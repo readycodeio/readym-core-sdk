@@ -69,6 +69,38 @@ public class ServerRelayIndexTests : ServerSdkTest
         Assert.False(Entities.TryLookup<Networked2, int>(2, out _));
     }
 
+    [Fact]
+    public void Every_shape_holding_the_value_is_found()
+    {
+        var first = Spawn<Replicated>();
+        var second = Spawn<Replicated>();
+        var other = Spawn<Replicated>();
+        first.NetId = 9;
+        second.NetId = 9;
+        other.NetId = 10;
+
+        var found = new List<Networked2>();
+        Entities.LookupAll(9, found);
+
+        Assert.Equal(
+            new[] { IdentityOf(first).Id, IdentityOf(second).Id }.Order(),
+            found.Select(shape => EntityHandle.Of(shape).Id).Order());
+        Assert.All(found, shape => Assert.Equal(9, shape.NetId));
+    }
+
+    [Fact]
+    public void A_value_an_entity_no_longer_holds_does_not_find_it()
+    {
+        var replicated = Spawn<Replicated>();
+        replicated.NetId = 9;
+        replicated.NetId = 11;
+
+        var found = new List<Networked2>();
+        Entities.LookupAll(9, found);
+
+        Assert.Empty(found);
+    }
+
     // -- a component the relay keeps no index for ------------------------------------------------
 
     /// <summary>A miss would say nothing holds the key while a query over the component finds the entity.</summary>

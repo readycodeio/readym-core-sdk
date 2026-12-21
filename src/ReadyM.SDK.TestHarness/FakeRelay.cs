@@ -46,6 +46,7 @@ internal sealed class FakeRelay : IDisposable
     private readonly FindByIndexDelegate _findByIndex;
     private readonly QueryInScopeDelegate _queryInScope;
     private readonly QueryInDimensionDelegate _queryInDimension;
+    private readonly QueryByIndexDelegate _queryByIndex;
     private readonly TryGetEntityScopeDelegate _tryGetEntityScope;
     private readonly CreateLocalEntityInScopeDelegate _createLocalEntityInScope;
     private readonly GetComponentSlotDelegate _getComponentSlot;
@@ -112,6 +113,7 @@ internal sealed class FakeRelay : IDisposable
         _findByIndex = FindByIndexImpl;
         _queryInScope = QueryInScopeImpl;
         _queryInDimension = QueryInDimensionImpl;
+        _queryByIndex = QueryByIndexImpl;
         _tryGetEntityScope = TryGetEntityScopeImpl;
         _makeResident = MakeResidentImpl;
         _endResidency = EndResidencyImpl;
@@ -171,6 +173,7 @@ internal sealed class FakeRelay : IDisposable
         FindByIndex = Marshal.GetFunctionPointerForDelegate(_findByIndex),
         QueryInScope = Marshal.GetFunctionPointerForDelegate(_queryInScope),
         QueryInDimension = Marshal.GetFunctionPointerForDelegate(_queryInDimension),
+        QueryByIndex = Marshal.GetFunctionPointerForDelegate(_queryByIndex),
         TryGetEntityScope = Marshal.GetFunctionPointerForDelegate(_tryGetEntityScope),
         CreateLocalEntityInScope = Marshal.GetFunctionPointerForDelegate(_createLocalEntityInScope),
         IsEntityAlive = Marshal.GetFunctionPointerForDelegate(_isEntityAlive),
@@ -397,6 +400,21 @@ internal sealed class FakeRelay : IDisposable
             return IndexResult.Missed;
 
         *found = entity;
+        return IndexResult.Done;
+    }
+
+    private unsafe byte QueryByIndexImpl(int componentType, void* value, int size, EntityListCallback callback)
+    {
+        if (!_indexes.TryGetValue(componentType, out var index))
+            return _modOwned.Contains(componentType) ? IndexResult.ModOwned : IndexResult.NoIndex;
+
+        var matched = new List<RawEntity>();
+        index.FindAll((IntPtr)value, matched);
+        var entities = matched.ToArray();
+
+        fixed (RawEntity* buffer = entities)
+            callback(entities.Length == 0 ? IntPtr.Zero : (IntPtr)buffer, entities.Length);
+
         return IndexResult.Done;
     }
 

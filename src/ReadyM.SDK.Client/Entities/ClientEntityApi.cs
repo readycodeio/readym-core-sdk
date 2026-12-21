@@ -257,6 +257,16 @@ internal sealed class ClientEntityApi : IEntityApi
         return false;
     }
 
+    public EntityBuffer CollectByIndex<TComponent, TKey>(TKey key)
+        where TComponent : struct, IIndexedComponent<TKey>
+    {
+        var buffer = EntityBuffer.Rent();
+        foreach (var found in _store.ComponentIndex<TComponent, TKey>()[key])
+            buffer.Append(found.RawEntity);
+
+        return buffer;
+    }
+
     public bool TryGetScope(RawEntity entity, out RawEntity scope)
     {
         var target = Resolve(entity);

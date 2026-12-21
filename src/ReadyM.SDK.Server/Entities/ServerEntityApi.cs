@@ -27,6 +27,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     private readonly FindByIndexDelegate _findByIndex;
     private readonly QueryInScopeDelegate _queryInScope;
     private readonly QueryInDimensionDelegate _queryInDimension;
+    private readonly QueryByIndexDelegate _queryByIndex;
     private readonly TryGetEntityScopeDelegate _tryGetEntityScope;
     private readonly IsEntityAliveDelegate _isEntityAlive;
     private readonly IsOnWorldThreadDelegate _isOnWorldThread;
@@ -67,6 +68,7 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         _findByIndex = Marshal.GetDelegateForFunctionPointer<FindByIndexDelegate>(pointers.FindByIndex);
         _queryInScope = Marshal.GetDelegateForFunctionPointer<QueryInScopeDelegate>(pointers.QueryInScope);
         _queryInDimension = Marshal.GetDelegateForFunctionPointer<QueryInDimensionDelegate>(pointers.QueryInDimension);
+        _queryByIndex = Marshal.GetDelegateForFunctionPointer<QueryByIndexDelegate>(pointers.QueryByIndex);
         _tryGetEntityScope = Marshal.GetDelegateForFunctionPointer<TryGetEntityScopeDelegate>(pointers.TryGetEntityScope);
         _isEntityAlive = Marshal.GetDelegateForFunctionPointer<IsEntityAliveDelegate>(pointers.IsEntityAlive);
         _isOnWorldThread = Marshal.GetDelegateForFunctionPointer<IsOnWorldThreadDelegate>(pointers.IsOnWorldThread);
@@ -374,6 +376,47 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
             default:
                 entity = default;
                 return false;
+        }
+    }
+
+    public unsafe EntityBuffer CollectByIndex<TComponent, TKey>(TKey key)
+        where TComponent : struct, IIndexedComponent<TKey> where TKey : notnull
+    {
+        var id = _registry.GetComponentId<TComponent>();
+        var buffer = EntityBuffer.Rent();
+        var copy = key;
+        byte result;
+
+        var previous = _collecting;
+        _collecting = buffer;
+
+        try
+        {
+            result = _queryByIndex(id, &copy, Unsafe.SizeOf<TKey>(), CollectEntities);
+        }
+        finally
+        {
+            _collecting = previous;
+        }
+
+        switch (result)
+        {
+            case IndexResult.Done:
+                return buffer;
+            case IndexResult.ModOwned:
+                // A mod component's index is the mod's own and holds one entity a key, so every carrier is asked
+                var carriers = CollectMatching(ComponentSet.Of<TComponent>());
+                for (var i = 0; i < carriers.Count; i++)
+                {
+                    if (Holds<TComponent, TKey>(carriers[i], id, key))
+                        buffer.Append(carriers[i]);
+                }
+
+                carriers.Return();
+                return buffer;
+            default:
+                buffer.Return();
+                throw NoIndex<TComponent, TKey>();
         }
     }
 

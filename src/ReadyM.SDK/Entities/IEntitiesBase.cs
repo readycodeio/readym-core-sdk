@@ -17,6 +17,10 @@ public interface IEntitiesBase
     bool TryLookup<T, TKey>(TKey key, out T shape)
         where T : struct, IArchetypeQueryable, IIndexed<TKey>;
 
+    /// <summary>Adds every entity whose indexed value is the key, as the shape carrying the index.</summary>
+    void LookupAll<T, TKey>(TKey key, List<T> into)
+        where T : struct, IArchetypeQueryable, IIndexed<TKey>;
+
     /// <summary>Creates an entity held by a scope, which removes it when the scope goes.</summary>
     T Create<T>(Scope scope) where T : struct, IArchetype;
 

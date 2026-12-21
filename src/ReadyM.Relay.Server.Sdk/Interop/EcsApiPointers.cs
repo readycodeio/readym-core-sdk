@@ -33,6 +33,9 @@ public struct EcsApiPointers
     /// <summary>The entities of a dimension that carry a component set.</summary>
     public required IntPtr QueryInDimension;
 
+    /// <summary>Every entity whose indexed component holds a value.</summary>
+    public required IntPtr QueryByIndex;
+
     /// <summary>Creates an entity held by a scope.</summary>
     public required IntPtr CreateLocalEntityInScope;
     public required IntPtr CreateNetworkedEntityInScope;

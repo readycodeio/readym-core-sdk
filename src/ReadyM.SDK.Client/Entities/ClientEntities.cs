@@ -100,6 +100,20 @@ internal class ClientEntities(EntityStore store, IEntityApi api) : IEntities
         return false;
     }
 
+    public void LookupAll<T, TKey>(TKey key, List<T> into)
+        where T : struct, IArchetypeQueryable, IIndexed<TKey>
+    {
+        var finder = new EntityApiAllIndexFinder<TKey>(api);
+        default(T).TryFind(ref finder, key, out _);
+        if (finder.Found is not { } found)
+            return;
+
+        for (var i = 0; i < found.Count; i++)
+            into.Add(new T { Handle = new EntityHandle(found[i], api) });
+
+        found.Return();
+    }
+
     public T Create<T>(Scope scope) where T : struct, IArchetype
         => new() { Handle = new EntityHandle(api.Create(typeof(T), default(T).Components, scope.Handle.RawEntity), api) };
 }

@@ -42,6 +42,10 @@ internal interface IEntityApi
     bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity)
         where TComponent : struct, IIndexedComponent<TKey>;
 
+    /// <summary>Every entity whose indexed component holds this value: a key need not be one entity's.</summary>
+    EntityBuffer CollectByIndex<TComponent, TKey>(TKey key)
+        where TComponent : struct, IIndexedComponent<TKey>;
+
     /// <summary>Whether a write of this kind would be applied to the component.</summary>
     bool Allows(RawEntity rawEntity, Type component, WriteKind kind);
 

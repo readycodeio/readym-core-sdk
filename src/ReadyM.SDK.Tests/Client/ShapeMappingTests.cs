@@ -422,6 +422,10 @@ public class ShapeMappingTests : ClientSdkTest
             where TComponent : struct, IIndexedComponent<TKey>
             => inner.TryFindByIndex<TComponent, TKey>(key, out entity);
 
+        public EntityBuffer CollectByIndex<TComponent, TKey>(TKey key)
+            where TComponent : struct, IIndexedComponent<TKey>
+            => inner.CollectByIndex<TComponent, TKey>(key);
+
         public bool IsAlive(RawEntity rawEntity) => inner.IsAlive(rawEntity);
 
         public bool HasComponents(RawEntity rawEntity, ComponentSet components)
