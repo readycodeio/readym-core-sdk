@@ -9,41 +9,55 @@ namespace ReadyM.SDK.Server.Dimensions;
 /// <summary>The dimensions, asked of the host; every refusal comes back as the exception the host's service throws.</summary>
 internal sealed class DimensionApi : IDimensions
 {
-    private readonly CreateDimensionDelegate _create;
-    private readonly DeleteDimensionDelegate _delete;
-    private readonly SetPlayerDimensionDelegate _setPlayerDimension;
-    private readonly DimensionExistsDelegate _exists;
-    private readonly TryFindDimensionDelegate _tryFind;
-    private readonly PlayerDimensionDelegate _playerDimension;
-    private readonly CurrentDimensionDelegate _currentDimension;
-    private readonly EntityDimensionDelegate _entityDimension;
-    private readonly IsEntityOriginDimensionDelegate _isEntityOriginDimension;
-    private readonly ResolveAreaDelegate _resolveArea;
-
-    internal DimensionApi(DimensionApiPointers pointers)
+    public struct NativeBinding
     {
-        _create = Marshal.GetDelegateForFunctionPointer<CreateDimensionDelegate>(pointers.Create);
-        _delete = Marshal.GetDelegateForFunctionPointer<DeleteDimensionDelegate>(pointers.Delete);
-        _setPlayerDimension = Marshal.GetDelegateForFunctionPointer<SetPlayerDimensionDelegate>(pointers.SetPlayerDimension);
-        _exists = Marshal.GetDelegateForFunctionPointer<DimensionExistsDelegate>(pointers.Exists);
-        _tryFind = Marshal.GetDelegateForFunctionPointer<TryFindDimensionDelegate>(pointers.TryFind);
-        _playerDimension = Marshal.GetDelegateForFunctionPointer<PlayerDimensionDelegate>(pointers.PlayerDimension);
-        _currentDimension = Marshal.GetDelegateForFunctionPointer<CurrentDimensionDelegate>(pointers.CurrentDimension);
-        _entityDimension = Marshal.GetDelegateForFunctionPointer<EntityDimensionDelegate>(pointers.EntityDimension);
+        public required IntPtr Create;                    // CreateDimensionDelegate
+        public required IntPtr Delete;                    // DeleteDimensionDelegate
+        public required IntPtr SetPlayerDimension;        // SetPlayerDimensionDelegate
+        public required IntPtr Exists;                    // DimensionExistsDelegate
+        public required IntPtr TryFind;                   // TryFindDimensionDelegate
+        public required IntPtr GetPlayerDimension;        // PlayerDimensionDelegate
+        public required IntPtr GetCurrentDimension;       // CurrentDimensionDelegate
+        public required IntPtr GetEntityDimension;        // EntityDimensionDelegate
+        public required IntPtr IsEntityOriginDimension;   // IsEntityOriginDimensionDelegate
+        public required IntPtr ResolveArea;               // ResolveAreaDelegate
+    }
+
+    private CreateDimensionDelegate? _create;
+    private DeleteDimensionDelegate? _delete;
+    private SetPlayerDimensionDelegate? _setPlayerDimension;
+    private DimensionExistsDelegate? _exists;
+    private TryFindDimensionDelegate? _tryFind;
+    private PlayerDimensionDelegate? _playerDimension;
+    private CurrentDimensionDelegate? _currentDimension;
+    private EntityDimensionDelegate? _entityDimension;
+    private IsEntityOriginDimensionDelegate? _isEntityOriginDimension;
+    private ResolveAreaDelegate? _resolveArea;
+
+    public void Bind(NativeBinding binding)
+    {
+        _create = Marshal.GetDelegateForFunctionPointer<CreateDimensionDelegate>(binding.Create);
+        _delete = Marshal.GetDelegateForFunctionPointer<DeleteDimensionDelegate>(binding.Delete);
+        _setPlayerDimension = Marshal.GetDelegateForFunctionPointer<SetPlayerDimensionDelegate>(binding.SetPlayerDimension);
+        _exists = Marshal.GetDelegateForFunctionPointer<DimensionExistsDelegate>(binding.Exists);
+        _tryFind = Marshal.GetDelegateForFunctionPointer<TryFindDimensionDelegate>(binding.TryFind);
+        _playerDimension = Marshal.GetDelegateForFunctionPointer<PlayerDimensionDelegate>(binding.GetPlayerDimension);
+        _currentDimension = Marshal.GetDelegateForFunctionPointer<CurrentDimensionDelegate>(binding.GetCurrentDimension);
+        _entityDimension = Marshal.GetDelegateForFunctionPointer<EntityDimensionDelegate>(binding.GetEntityDimension);
         _isEntityOriginDimension =
-            Marshal.GetDelegateForFunctionPointer<IsEntityOriginDimensionDelegate>(pointers.IsEntityOriginDimension);
-        _resolveArea = Marshal.GetDelegateForFunctionPointer<ResolveAreaDelegate>(pointers.ResolveArea);
+            Marshal.GetDelegateForFunctionPointer<IsEntityOriginDimensionDelegate>(binding.IsEntityOriginDimension);
+        _resolveArea = Marshal.GetDelegateForFunctionPointer<ResolveAreaDelegate>(binding.ResolveArea);
     }
 
     /// <summary>The entity's dimension by its raw identity, for the entity api's own lookups.</summary>
-    internal DimensionId EntityDimensionOf(Friflo.Engine.ECS.RawEntity entity) => _entityDimension(entity);
+    internal DimensionId EntityDimensionOf(Friflo.Engine.ECS.RawEntity entity) => Bound(_entityDimension)(entity);
 
-    public bool Exists(DimensionId id) => _exists(id) != 0;
+    public bool Exists(DimensionId id) => Bound(_exists)(id) != 0;
 
     public unsafe bool TryFind(string name, out DimensionId id)
     {
         DimensionId found;
-        var ok = _tryFind(new NativeString256(name, useWide: false), &found) != 0;
+        var ok = Bound(_tryFind)(new NativeString256(name, useWide: false), &found) != 0;
         id = found;
         return ok;
     }
@@ -67,26 +81,26 @@ internal sealed class DimensionApi : IDimensions
             };
 
             DimensionId created;
-            Check(_create(&data, &created), options.Name ?? "a dimension");
+            Check(Bound(_create)(&data, &created), options.Name ?? "a dimension");
             return created;
         }
     }
 
-    public void Delete(DimensionId id) => Check(_delete(id), id.ToString());
+    public void Delete(DimensionId id) => Check(Bound(_delete)(id), id.ToString());
 
-    public DimensionId GetPlayerDimension(PlayerId player) => _playerDimension(player);
+    public DimensionId GetPlayerDimension(PlayerId player) => Bound(_playerDimension)(player);
 
-    public DimensionId GetCurrentDimension(PlayerId player) => _currentDimension(player);
+    public DimensionId GetCurrentDimension(PlayerId player) => Bound(_currentDimension)(player);
 
-    public DimensionId GetEntityDimension(EntityHandle entity) => _entityDimension(entity.RawEntity);
+    public DimensionId GetEntityDimension(EntityHandle entity) => Bound(_entityDimension)(entity.RawEntity);
 
     public bool IsEntityOriginDimension(EntityHandle entity, DimensionId dimension)
-        => _isEntityOriginDimension(entity.RawEntity, dimension) != 0;
+        => Bound(_isEntityOriginDimension)(entity.RawEntity, dimension) != 0;
 
-    public FullAreaId ResolveArea(DimensionId from, AreaId area) => new(_resolveArea(from, area), area);
+    public FullAreaId ResolveArea(DimensionId from, AreaId area) => new(Bound(_resolveArea)(from, area), area);
 
     public void SetPlayerDimension(PlayerId player, DimensionId id)
-        => Check(_setPlayerDimension(player, id), $"{player} to {id}");
+        => Check(Bound(_setPlayerDimension)(player, id), $"{player} to {id}");
 
     private static void Check(DimensionCallResult result, string what)
     {
@@ -114,4 +128,7 @@ internal sealed class DimensionApi : IDimensions
                 throw new ArgumentOutOfRangeException(nameof(result), result, "Unknown dimension call result.");
         }
     }
+
+    private static T Bound<T>(T? member) where T : Delegate
+        => member ?? throw new InvalidOperationException("DimensionApi is bound in BindDimensionApi, and was called before it.");
 }

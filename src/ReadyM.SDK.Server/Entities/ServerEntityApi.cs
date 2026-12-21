@@ -21,24 +21,48 @@ namespace ReadyM.SDK.Server.Entities;
 
 internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
 {
-    private readonly QueryDelegate _query;
-    private readonly GetComponentSlotDelegate _getComponentSlot;
-    private readonly SetComponentDelegate _setComponent;
-    private readonly FindByIndexDelegate _findByIndex;
-    private readonly QueryInScopeDelegate _queryInScope;
-    private readonly QueryInDimensionDelegate _queryInDimension;
-    private readonly TryGetEntityScopeDelegate _tryGetEntityScope;
-    private readonly IsEntityAliveDelegate _isEntityAlive;
-    private readonly IsOnWorldThreadDelegate _isOnWorldThread;
-    private readonly CreateLocalEntityDelegate _createLocalEntity;
-    private readonly CreateLocalEntityInScopeDelegate _createLocalEntityInScope;
-    private readonly CreateNetworkedEntityDelegate _createNetworkedEntity;
-    private readonly CreateNetworkedEntityInScopeDelegate _createNetworkedEntityInScope;
-    private readonly DeleteNetworkedEntityDelegate _deleteEntity;
-    private readonly MakeResidentDelegate? _makeResident;
-    private readonly EndResidencyDelegate? _endResidency;
-    private readonly IsResidentDelegate? _isResident;
-    private readonly MakeResidentOfCellDelegate? _makeResidentOfCell;
+    public struct NativeBinding
+    {
+        public required IntPtr Query;                          // QueryDelegate
+        public required IntPtr GetComponentSlot;               // GetComponentSlotDelegate
+        public required IntPtr SetComponent;                   // SetComponentDelegate
+        public required IntPtr FindByIndex;                    // FindByIndexDelegate
+        public required IntPtr QueryInScope;                   // QueryInScopeDelegate
+        public required IntPtr QueryInDimension;               // QueryInDimensionDelegate
+        public required IntPtr TryGetEntityScope;              // TryGetEntityScopeDelegate
+        public required IntPtr IsEntityAlive;                  // IsEntityAliveDelegate
+        public required IntPtr IsOnWorldThread;                // IsOnWorldThreadDelegate
+        public required IntPtr CreateLocalEntity;              // CreateLocalEntityDelegate
+        public required IntPtr CreateLocalEntityInScope;       // CreateLocalEntityInScopeDelegate
+        public required IntPtr CreateNetworkedEntity;          // CreateNetworkedEntityDelegate
+        public required IntPtr CreateNetworkedEntityInScope;   // CreateNetworkedEntityInScopeDelegate
+        public required IntPtr DeleteNetworkedEntity;          // DeleteNetworkedEntityDelegate
+        public required IntPtr MakeResident;                   // MakeResidentDelegate
+        public required IntPtr EndResidency;                   // EndResidencyDelegate
+        public required IntPtr IsResident;                     // IsResidentDelegate
+        public required IntPtr MakeResidentOfCell;             // MakeResidentOfCellDelegate
+    }
+
+    private QueryDelegate? _query;
+    private GetComponentSlotDelegate? _getComponentSlot;
+    private SetComponentDelegate? _setComponent;
+    private FindByIndexDelegate? _findByIndex;
+    private QueryInScopeDelegate? _queryInScope;
+    private QueryInDimensionDelegate? _queryInDimension;
+    private TryGetEntityScopeDelegate? _tryGetEntityScope;
+    private IsEntityAliveDelegate? _isEntityAlive;
+    private IsOnWorldThreadDelegate? _isOnWorldThread;
+    private CreateLocalEntityDelegate? _createLocalEntity;
+    private CreateLocalEntityInScopeDelegate? _createLocalEntityInScope;
+    private CreateNetworkedEntityDelegate? _createNetworkedEntity;
+    private CreateNetworkedEntityInScopeDelegate? _createNetworkedEntityInScope;
+    private DeleteNetworkedEntityDelegate? _deleteEntity;
+    private MakeResidentDelegate? _makeResident;
+    private EndResidencyDelegate? _endResidency;
+    private IsResidentDelegate? _isResident;
+    private MakeResidentOfCellDelegate? _makeResidentOfCell;
+    private bool _bound;
+
     // A shape's archetype is the one under its name, which the twin answers from bind step 4b
     private readonly IArchetypeNames _names;
     private readonly ModAllComponentRegistry _registry;
@@ -49,11 +73,10 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     private QueryScope _scope = new();
 
     /// <summary>Whether the caller is on the thread the host runs the world on.</summary>
-    internal bool IsOnWorldThread => _isOnWorldThread() != 0;
+    internal bool IsOnWorldThread => Bound(_isOnWorldThread)() != 0;
 
     /// <param name="dimensions">Asked for the dimension an entity is in.</param>
     public ServerEntityApi(
-        EcsApiPointers pointers,
         IArchetypeNames names,
         ModAllComponentRegistry registry,
         DimensionApi dimensions)
@@ -61,63 +84,68 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         _names = names;
         _registry = registry;
         _dimensions = dimensions;
-        _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(pointers.Query);
-        _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(pointers.GetComponentSlot);
-        _setComponent = Marshal.GetDelegateForFunctionPointer<SetComponentDelegate>(pointers.SetComponent);
-        _findByIndex = Marshal.GetDelegateForFunctionPointer<FindByIndexDelegate>(pointers.FindByIndex);
-        _queryInScope = Marshal.GetDelegateForFunctionPointer<QueryInScopeDelegate>(pointers.QueryInScope);
-        _queryInDimension = Marshal.GetDelegateForFunctionPointer<QueryInDimensionDelegate>(pointers.QueryInDimension);
-        _tryGetEntityScope = Marshal.GetDelegateForFunctionPointer<TryGetEntityScopeDelegate>(pointers.TryGetEntityScope);
-        _isEntityAlive = Marshal.GetDelegateForFunctionPointer<IsEntityAliveDelegate>(pointers.IsEntityAlive);
-        _isOnWorldThread = Marshal.GetDelegateForFunctionPointer<IsOnWorldThreadDelegate>(pointers.IsOnWorldThread);
-        _createLocalEntity = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityDelegate>(pointers.CreateLocalEntity);
-        _createLocalEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityInScopeDelegate>(pointers.CreateLocalEntityInScope);
-        _createNetworkedEntity = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityDelegate>(pointers.CreateNetworkedEntity);
-        _createNetworkedEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityInScopeDelegate>(pointers.CreateNetworkedEntityInScope);
-        _deleteEntity = Marshal.GetDelegateForFunctionPointer<DeleteNetworkedEntityDelegate>(pointers.DeleteNetworkedEntity);
-        _makeResident = pointers.MakeResident == IntPtr.Zero
-            ? null
-            : Marshal.GetDelegateForFunctionPointer<MakeResidentDelegate>(pointers.MakeResident);
-        _endResidency = pointers.EndResidency == IntPtr.Zero
-            ? null
-            : Marshal.GetDelegateForFunctionPointer<EndResidencyDelegate>(pointers.EndResidency);
-        _isResident = pointers.IsResident == IntPtr.Zero
-            ? null
-            : Marshal.GetDelegateForFunctionPointer<IsResidentDelegate>(pointers.IsResident);
-        _makeResidentOfCell = pointers.MakeResidentOfCell == IntPtr.Zero
-            ? null
-            : Marshal.GetDelegateForFunctionPointer<MakeResidentOfCellDelegate>(pointers.MakeResidentOfCell);
     }
+
+    public void Bind(NativeBinding binding)
+    {
+        _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(binding.Query);
+        _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(binding.GetComponentSlot);
+        _setComponent = Marshal.GetDelegateForFunctionPointer<SetComponentDelegate>(binding.SetComponent);
+        _findByIndex = Marshal.GetDelegateForFunctionPointer<FindByIndexDelegate>(binding.FindByIndex);
+        _queryInScope = Marshal.GetDelegateForFunctionPointer<QueryInScopeDelegate>(binding.QueryInScope);
+        _queryInDimension = Marshal.GetDelegateForFunctionPointer<QueryInDimensionDelegate>(binding.QueryInDimension);
+        _tryGetEntityScope = Marshal.GetDelegateForFunctionPointer<TryGetEntityScopeDelegate>(binding.TryGetEntityScope);
+        _isEntityAlive = Marshal.GetDelegateForFunctionPointer<IsEntityAliveDelegate>(binding.IsEntityAlive);
+        _isOnWorldThread = Marshal.GetDelegateForFunctionPointer<IsOnWorldThreadDelegate>(binding.IsOnWorldThread);
+        _createLocalEntity = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityDelegate>(binding.CreateLocalEntity);
+        _createLocalEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityInScopeDelegate>(binding.CreateLocalEntityInScope);
+        _createNetworkedEntity = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityDelegate>(binding.CreateNetworkedEntity);
+        _createNetworkedEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateNetworkedEntityInScopeDelegate>(binding.CreateNetworkedEntityInScope);
+        _deleteEntity = Marshal.GetDelegateForFunctionPointer<DeleteNetworkedEntityDelegate>(binding.DeleteNetworkedEntity);
+        _makeResident = binding.MakeResident == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<MakeResidentDelegate>(binding.MakeResident);
+        _endResidency = binding.EndResidency == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<EndResidencyDelegate>(binding.EndResidency);
+        _isResident = binding.IsResident == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<IsResidentDelegate>(binding.IsResident);
+        _makeResidentOfCell = binding.MakeResidentOfCell == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<MakeResidentOfCellDelegate>(binding.MakeResidentOfCell);
+        _bound = true;
+    }
+
+    private static T Bound<T>(T? member) where T : Delegate
+        => member ?? throw NotBound();
+
+    private T Resident<T>(T? member) where T : Delegate
+        => member ?? (_bound ? throw new NotSupportedException("This server keeps no residents.") : throw NotBound());
+
+    private static InvalidOperationException NotBound()
+        => new("ServerEntityApi is bound in BindServerEntityApi, and was called before it.");
 
     public void MakeResident(RawEntity rawEntity, FullCellId cellId)
     {
-        if (_makeResidentOfCell is null)
-            throw new NotSupportedException("This server keeps no residents.");
-
-        if (_makeResidentOfCell(rawEntity, cellId) == 0)
+        if (Resident(_makeResidentOfCell)(rawEntity, cellId) == 0)
             throw new InvalidOperationException($"Entity {rawEntity.Id} is in a scope or is a resident already. Only an entity in no scope can be made a resident of a named cell.");
     }
 
     public void MakeResident(RawEntity rawEntity)
     {
-        if (_makeResident is null)
-            throw new NotSupportedException("This server keeps no residents.");
-
-        if (_makeResident(rawEntity) == 0)
+        if (Resident(_makeResident)(rawEntity) == 0)
             throw new InvalidOperationException($"Entity {rawEntity.Id} is not in a cell. Only an entity in a cell can become a resident.");
     }
 
     public void EndResidency(RawEntity rawEntity)
     {
-        if (_endResidency is null)
-            throw new NotSupportedException("This server keeps no residents.");
-
-        if (_endResidency(rawEntity) == 0)
+        if (Resident(_endResidency)(rawEntity) == 0)
             throw new InvalidOperationException($"Entity {rawEntity.Id} is not a resident standing in a cell. Its cell has to be in memory to take it back.");
     }
 
     public bool IsResident(RawEntity rawEntity)
-        => _isResident is not null && _isResident(rawEntity) != 0;
+        => (_bound ? _isResident : throw NotBound()) is { } isResident && isResident(rawEntity) != 0;
 
     /// <summary>Whether the entity is networked is what its archetype declared, whatever components it holds.</summary>
     /// <param name="owner">Null leaves it the server's.</param>
@@ -131,10 +159,10 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         var created = scope switch
         {
             { } holder when components.Replicated
-                => _createNetworkedEntityInScope(archetype, holder, named, owner ?? default),
-            { } holder => _createLocalEntityInScope(archetype, holder),
-            _ when components.Replicated => _createNetworkedEntity(archetype, named, owner ?? default),
-            _ => _createLocalEntity(archetype)
+                => Bound(_createNetworkedEntityInScope)(archetype, holder, named, owner ?? default),
+            { } holder => Bound(_createLocalEntityInScope)(archetype, holder),
+            _ when components.Replicated => Bound(_createNetworkedEntity)(archetype, named, owner ?? default),
+            _ => Bound(_createLocalEntity)(archetype)
         };
 
         // Only a scoped create can come back empty, and that is the scope having gone.
@@ -152,7 +180,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         if (_scope.InQuery)
             return _scope.Mark(rawEntity);
 
-        return _deleteEntity(rawEntity, MatchRevision) != 0;
+        return Bound(_deleteEntity)(rawEntity, MatchRevision) != 0;
     }
 
     public void EnterQuery() => _scope.Enter();
@@ -165,7 +193,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         _scope.BeginDrain();
 
         foreach (var rawEntity in _scope.Pending)
-            _deleteEntity(rawEntity, MatchRevision);
+            Bound(_deleteEntity)(rawEntity, MatchRevision);
 
         _scope.Clear();
     }
@@ -174,7 +202,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     {
         RawEntity found;
 
-        if (_tryGetEntityScope(entity, &found) == 0)
+        if (Bound(_tryGetEntityScope)(entity, &found) == 0)
         {
             scope = default;
             return false;
@@ -196,7 +224,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                _queryInScope(componentIds, ids.Length, scope, CollectEntities);
+                Bound(_queryInScope)(componentIds, ids.Length, scope, CollectEntities);
             }
         }
         finally
@@ -226,7 +254,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                _queryInDimension(componentIds, ids.Length, dimension, CollectEntities);
+                Bound(_queryInDimension)(componentIds, ids.Length, dimension, CollectEntities);
             }
         }
         finally
@@ -244,7 +272,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     };
 
     public bool IsAlive(RawEntity rawEntity)
-        => !_scope.IsPending(rawEntity) && _isEntityAlive(rawEntity, MatchRevision) != 0;
+        => !_scope.IsPending(rawEntity) && Bound(_isEntityAlive)(rawEntity, MatchRevision) != 0;
 
     public unsafe bool HasComponents(RawEntity rawEntity, ComponentSet components)
     {
@@ -257,7 +285,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         foreach (var componentId in ResolveIds(components))
         {
             ComponentSlot slot;
-            _getComponentSlot(rawEntity, MatchRevision, componentId, &slot);
+            Bound(_getComponentSlot)(rawEntity, MatchRevision, componentId, &slot);
 
             if (!slot.Found())
                 return false;
@@ -293,7 +321,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
             throw new InvalidEntityException($"Entity {rawEntity.Id} was deleted by the running query.");
 
         ComponentSlot slot;
-        _getComponentSlot(rawEntity, MatchRevision, componentId, &slot);
+        Bound(_getComponentSlot)(rawEntity, MatchRevision, componentId, &slot);
 
         if (slot.HeapSelf != IntPtr.Zero)
             return new ComponentRef(((IComponentArray)GCHandle.FromIntPtr(slot.HeapSelf).Target!).Components, slot.Index);
@@ -308,7 +336,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         var id = _registry.GetComponentId<TComponent>();
 
         ComponentSlot slot;
-        _getComponentSlot(rawEntity, MatchRevision, id, &slot);
+        Bound(_getComponentSlot)(rawEntity, MatchRevision, id, &slot);
 
         if (!slot.Found())
             throw Missing<TComponent>(rawEntity);
@@ -317,7 +345,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             var copy = component;
 
-            switch (_setComponent(rawEntity, MatchRevision, id, &copy, Unsafe.SizeOf<TComponent>()))
+            switch (Bound(_setComponent)(rawEntity, MatchRevision, id, &copy, Unsafe.SizeOf<TComponent>()))
             {
                 case IndexResult.NoIndex:
                     throw NoIndex<TComponent, TKey>();
@@ -353,7 +381,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         RawEntity found;
         var copy = key;
 
-        switch (_findByIndex(id, &copy, Unsafe.SizeOf<TKey>(), &found))
+        switch (Bound(_findByIndex)(id, &copy, Unsafe.SizeOf<TKey>(), &found))
         {
             case IndexResult.Done:
                 entity = found;
@@ -437,7 +465,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                _query(componentIds, ids.Length, Collect);
+                Bound(_query)(componentIds, ids.Length, Collect);
             }
         }
         finally
@@ -461,7 +489,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                _query(componentIds, ids.Length, CollectChunk);
+                Bound(_query)(componentIds, ids.Length, CollectChunk);
             }
         }
         finally

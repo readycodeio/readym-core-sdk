@@ -31,36 +31,44 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
     public event Action<PlayerId, DimensionId, DimensionId>? OnPlayerDimensionChanged;
     public event Action<EntityHandle, DimensionId, DimensionId>? OnEntityDimensionChanged;
 
-    private readonly UnsubscribeServerEventsDelegate _unsubscribe;
+    public struct NativeBinding
+    {
+        public required IntPtr Subscribe;     // SubscribeServerEventsDelegate
+        public required IntPtr Unsubscribe;   // UnsubscribeServerEventsDelegate
+    }
+
     private readonly ServerEventHandlerDelegate _dispatch;
     private readonly PinnedDelegateStore _pinnedDelegates;
     private readonly IEntityApi _entities;
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
     private readonly ILogger _logger;
+    private UnsubscribeServerEventsDelegate? _unsubscribe;
     private bool _disposed;
 
-    internal ServerEvents(
-        ServerEventsPointers pointers,
+    public ServerEvents(
         IEntityApi entities,
         INetworkTime netTime,
         IChangeTrackingStore changeTracking,
         ILogger logger)
     {
-        if (pointers.Subscribe == IntPtr.Zero || pointers.Unsubscribe == IntPtr.Zero)
-            throw new ArgumentException("The host provided no server events bridge", nameof(pointers));
-
         _entities = entities;
         _netTime = netTime;
         _changeTracking = changeTracking;
         _logger = logger;
         _pinnedDelegates = new PinnedDelegateStore(logger);
-        _unsubscribe = Marshal.GetDelegateForFunctionPointer<UnsubscribeServerEventsDelegate>(pointers.Unsubscribe);
-
         _dispatch = Dispatch;
-        _pinnedDelegates.PinDelegate(_dispatch);
+    }
 
-        var subscribe = Marshal.GetDelegateForFunctionPointer<SubscribeServerEventsDelegate>(pointers.Subscribe);
+    public void Bind(NativeBinding binding)
+    {
+        if (_unsubscribe is not null)
+            throw new InvalidOperationException("ServerEvents is bound once, in BindServerEvents.");
+
+        var subscribe = Marshal.GetDelegateForFunctionPointer<SubscribeServerEventsDelegate>(binding.Subscribe);
+        _unsubscribe = Marshal.GetDelegateForFunctionPointer<UnsubscribeServerEventsDelegate>(binding.Unsubscribe);
+
+        _pinnedDelegates.PinDelegate(_dispatch);
         subscribe(_dispatch);
     }
 
@@ -71,7 +79,7 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
             return;
 
         _disposed = true;
-        _unsubscribe(_dispatch);
+        _unsubscribe?.Invoke(_dispatch);
         _pinnedDelegates.Dispose();
     }
 
