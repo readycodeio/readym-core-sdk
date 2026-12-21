@@ -41,11 +41,13 @@ public readonly ref struct ChunkQuery<TView>
                 return;
             }
 
-            source.EnterQuery();
-
             _source = source;
-            _buffer = source.Collect(TView.Components);
             _prototype = source.Prototype;
+            _buffer = source.Collect(TView.Components);
+
+            // Only once the chunks are collected: the enumerator is made before the loop's try, so a collect that
+            // throws after the scope opened would leave it open, and every later create would be refused.
+            source.EnterQuery();
             _chunk = default!;
             _chunkIndex = -1;
             _index = 0;
