@@ -55,7 +55,7 @@ public sealed class TableDescriptor
     /// <summary>The longest name every database takes as it is; longer save names are hashed below it.</summary>
     public const int MaxNameLength = 63;
 
-    private static void CheckName(string name, string what)
+    internal static void CheckName(string name, string what)
     {
         if (name.Length == 0)
             throw new ArgumentException($"{what} name '{name}' is empty.");
