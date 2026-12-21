@@ -18,4 +18,4 @@
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Generators.Tests.Dynamic")]
 
-    
+    [assembly: InternalsVisibleTo("ReadyM.Relay.Server")]

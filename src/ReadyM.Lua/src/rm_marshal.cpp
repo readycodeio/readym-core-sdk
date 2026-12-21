@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rm_runtime.h"
+#include "rm_ecs.h"
 #include "lauxlib.h"
 
 namespace
@@ -183,8 +184,10 @@ namespace
         }
     }
 
-    // [descIndex] is one function's descriptor table: { fn = <integer>, params = { kinds... }, ret = <kind> }
-    void read_desc(lua_State* L, int descIndex, const char* module, const char* name, RmFnDesc* desc)
+}
+
+void rm_read_desc(lua_State* L, int descIndex, const char* module, const char* name, RmFnDesc* desc)
+{
     {
         *desc = {};
         std::snprintf(desc->name, sizeof desc->name, "%s.%s", module, name);
@@ -212,13 +215,16 @@ namespace
         desc->ret = kind_of(L, luaL_checkstring(L, -1), true);
         lua_pop(L, 1);
     }
+}
 
+namespace
+{
     // [-1] is one function's descriptor table; pushes the closure that calls it through the host
     void push_function(lua_State* L, LuaModInstance* instance, const char* module, const char* name)
     {
         int descIndex = lua_gettop(L);
         auto* desc = static_cast<RmFnDesc*>(lua_newuserdatauv(L, sizeof(RmFnDesc), 0));
-        read_desc(L, descIndex, module, name, desc);
+        rm_read_desc(L, descIndex, module, name, desc);
 
         // stack: ... desc_table, userdata
         lua_pushlightuserdata(L, instance);
@@ -263,7 +269,7 @@ namespace
             const char* name = luaL_checkstring(L, -2);
             LuaExport entry;
             entry.method = name;
-            read_desc(L, lua_gettop(L), module, name, &entry.desc);
+            rm_read_desc(L, lua_gettop(L), module, name, &entry.desc);
             lua_pop(L, 1);
 
             lua_pushstring(L, name);
@@ -397,6 +403,7 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
 
     lua_newtable(L);   // readym
     int readymIndex = lua_gettop(L);
+    int internalIndex = 0, shapesIndex = 0;
 
     lua_pushnil(L);
     while (lua_next(L, schemaIndex) != 0)
@@ -410,9 +417,10 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
             continue;
         }
 
-        if (std::strcmp(module, "__internal") == 0)
+        // Never in readym, so no mod's code reaches them: the runtime's own code reads them below
+        if (std::strcmp(module, "__internal") == 0 || std::strcmp(module, "__shapes") == 0)
         {
-            instance->internal_ref = luaL_ref(L, LUA_REGISTRYINDEX);   // never in readym: no mod's code reaches it
+            lua_pop(L, 1);
             continue;
         }
 
@@ -437,6 +445,13 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
     lua_pushlightuserdata(L, instance);
     lua_pushcclosure(L, provide, 1);
     lua_setfield(L, readymIndex, "provide");
+
+    lua_getfield(L, schemaIndex, "__internal");
+    if (lua_istable(L, -1)) internalIndex = lua_gettop(L);
+    lua_getfield(L, schemaIndex, "__shapes");
+    if (lua_istable(L, -1)) shapesIndex = lua_gettop(L);
+    rm_ecs_install(L, instance->ecs, readymIndex, internalIndex, shapesIndex);
+    lua_pop(L, 2);
 
     lua_setglobal(L, "readym");
     lua_pop(L, 1);   // the schema

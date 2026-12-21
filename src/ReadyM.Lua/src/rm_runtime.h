@@ -35,7 +35,8 @@ struct LuaModInstance
     const rm_host_api* host = nullptr; // borrowed, process lifetime
     int mod_ref = LUA_NOREF;          // registry ref to the table the entry file returned
     int provides_ref = LUA_NOREF;     // registry ref to the schema's __provides: contract name -> its consumer chunk
-    int internal_ref = LUA_NOREF;     // registry ref to the schema's __internal: host functions for the runtime's own code
+    struct RmEcs* ecs = nullptr;      // owned: readym.shapes and readym.entities, over the schema's __internal and __shapes
+    int call_depth = 0;               // host calls into the mod now running; at the outermost return, open queries close
     std::unordered_map<uint64_t, LuaExport> exports;
     std::string string_return;        // an export's string return, valid until the next one this part makes
     std::string id;
@@ -47,6 +48,9 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
 
 // Runs one of the part's exports for another part's call; never raises.
 int32_t rm_call_export(LuaModInstance* instance, rm_call* call);
+
+// Reads one function's descriptor table at descIndex: { fn = <integer>, params = { kinds... }, ret = <kind> }.
+void rm_read_desc(lua_State* L, int descIndex, const char* module, const char* name, RmFnDesc* desc);
 
 // Pushes a value the host passed in, as its Lua counterpart.
 void rm_push_value(lua_State* L, const rm_value& value);

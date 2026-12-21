@@ -7,6 +7,7 @@
 #include <new>
 
 #include "rm_runtime.h"
+#include "rm_ecs.h"
 #include "lauxlib.h"
 #include "lualib.h"
 
@@ -174,6 +175,7 @@ namespace
 
         instance->L = L;
         instance->host = host;
+        instance->ecs = rm_ecs_new(instance);
         instance->id = info->id != nullptr ? info->id : "";
 
         lua_pushcfunction(L, setup);
@@ -183,14 +185,16 @@ namespace
         {
             rm_set_error(error, RM_ERROR, lua_tostring(L, -1));
             lua_close(L);
+            rm_ecs_delete(instance->ecs);
             delete instance;
             return nullptr;
         }
 
+        rm_ecs_close_queries(L, instance->ecs);   // a query the entry file left open
         return instance;
     }
 
-    int32_t rt_phase(void* handle, rm_phase phase, rm_error* error)
+    int32_t phase_body(void* handle, rm_phase phase, rm_error* error)
     {
         auto* instance = static_cast<LuaModInstance*>(handle);
         const char* name = phase == RM_PHASE_START ? "start" : phase == RM_PHASE_UPDATE ? "update" : nullptr;
@@ -222,7 +226,7 @@ namespace
         return RM_OK;
     }
 
-    int32_t rt_call(void* handle, int64_t ref, rm_call* call)
+    int32_t call_body(void* handle, int64_t ref, rm_call* call)
     {
         auto* instance = static_cast<LuaModInstance*>(handle);
         if (call->fn != 0)
@@ -258,6 +262,31 @@ namespace
         return RM_OK;
     }
 
+    // A host call into the mod. When the outermost one returns, a query a loop left by break or by an error is closed:
+    // its views raise from then on, instead of reading memory the world may have moved.
+    struct HostCall
+    {
+        LuaModInstance* instance;
+        explicit HostCall(void* handle) : instance(static_cast<LuaModInstance*>(handle)) { instance->call_depth++; }
+        ~HostCall()
+        {
+            if (--instance->call_depth == 0)
+                rm_ecs_close_queries(instance->L, instance->ecs);
+        }
+    };
+
+    int32_t rt_phase(void* handle, rm_phase phase, rm_error* error)
+    {
+        HostCall scope(handle);
+        return phase_body(handle, phase, error);
+    }
+
+    int32_t rt_call(void* handle, int64_t ref, rm_call* call)
+    {
+        HostCall scope(handle);
+        return call_body(handle, ref, call);
+    }
+
     void rt_release(void* handle, int64_t ref)
     {
         auto* instance = static_cast<LuaModInstance*>(handle);
@@ -269,7 +298,8 @@ namespace
         auto* instance = static_cast<LuaModInstance*>(handle);
         if (instance == nullptr)
             return;
-        lua_close(instance->L);
+        lua_close(instance->L);   // collects every query and shape, which still reach into the binding
+        rm_ecs_delete(instance->ecs);
         delete instance;
     }
 
