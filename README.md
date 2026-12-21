@@ -255,8 +255,8 @@ A delete queued inside a query is held until the loop ends, and the handlers run
 A `sealed partial class` annotated with `[ModEntry]` is the entry point of a mod. Its loader creates it right after
 this mod's assemblies load and before the next mod's, so its constructor takes nothing.
 
-An optional `private void Register(IDependencyRegistrar services)` runs in the scan, after every mod's declarations and
-before anything is resolved: it registers the mod's services. An optional `private void Init(IDependencyResolver services)`
+An optional `private void Register(IDependencyRegistrar services)` runs after every mod's declarations and before
+anything is resolved: it registers the mod's services. An optional `private void Init(IDependencyResolver services)`
 runs after every registration and before any service starts (hosted services, `OnScopeStart`, the first tick): it
 resolves what the mod uses and late-binds it, and every service is resolvable there.
 
