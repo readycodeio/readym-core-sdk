@@ -128,9 +128,6 @@ internal static class ArchetypeNames
 
     public const string Entity = "global::Friflo.Engine.ECS.Entity";
 
-    /// <summary>The class holding the GetEnumerator that puts a shape on the chunk path.</summary>
-    public static string ChunkQueryOf(INamedTypeSymbol declaration) => declaration.Name + "ChunkQuery";
-
     /// <summary>The chunk-backed twin of a declaration.</summary>
     public static string ViewOf(INamedTypeSymbol declaration) => declaration.Name + "View";
 

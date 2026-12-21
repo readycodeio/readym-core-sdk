@@ -115,7 +115,6 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             writer.Line();
             ChunkViewEmitter.Emit(writer, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
             writer.Line();
-            ChunkViewEmitter.EmitQueryBinding(writer, model, SdkRuntime.Queries(side));
         }
 
         ExtendsEmitter.Emit(writer, model);

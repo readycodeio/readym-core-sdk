@@ -65,18 +65,19 @@ internal interface IEntityApi
     /// <param name="owner">
     /// Who this entity belongs to. Null is the default: the server for a server, the local player for a client.
     /// </param>
-    /// <exception cref="StructuralChangeInQueryException">A query is running.</exception>
+    /// <exception cref="StructuralChangeInQueryException">A walk by view (a plain foreach over a query) is running.</exception>
     RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null);
 
     /// <summary>
-    /// Removes the entity, or, inside a query, records that it is to be removed once the loop ends.
+    /// Removes the entity, or, inside a walk by view, records that it is to be removed once the loop ends. Inside a walk by
+    /// entity alone it is removed at once.
     /// False when it was already gone or already asked for.
     /// </summary>
     bool Delete(RawEntity rawEntity);
 
-    /// <summary>Called by a query as it starts, so deletes inside can be deferred.</summary>
+    /// <summary>Called by a walk by view as it starts, so deletes inside can be deferred and creates refused.</summary>
     void EnterQuery();
 
-    /// <summary>Called by a query as it ends, so deletes deferred inside can be applied.</summary>
+    /// <summary>Called by a walk by view as it ends, so deletes deferred inside can be applied.</summary>
     void LeaveQuery();
 }

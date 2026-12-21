@@ -41,14 +41,6 @@ internal static class HandleEmitter
         writer.Line();
         writer.Line($"{ArchetypeNames.ComponentSet} {ArchetypeNames.Queryable}.Components => {model.QualifiedAccessors}.Components;");
         writer.Line();
-        writer.Line("/// <summary>This entity, which it already is: a loop over this shape hands over the shape itself.</summary>");
-        writer.Line("/// <remarks>");
-        writer.Line("/// Here so taking something out of a loop reads the same whichever way the loop walks. Whether a");
-        writer.Line("/// shape is walked by chunk follows from what it includes, which the call site cannot see and which");
-        writer.Line("/// changes when an include does.");
-        writer.Line("/// </remarks>");
-        writer.Line($"public {model.Name} Keep() => this;");
-        writer.Line();
         Casts(writer);
     }
 

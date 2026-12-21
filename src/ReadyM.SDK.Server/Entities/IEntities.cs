@@ -10,7 +10,10 @@ public interface IEntities : IEntitiesBase
     /// <summary>Create a new entity of the given archetype, in a given scope, owned by the given player.</summary>
     T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype;
 
-    /// <summary>Iterate over every entity of a given archetype or containting a given mixin.</summary>
+    /// <summary>
+    /// Every entity of a given archetype or containing a given mixin. A plain foreach walks it by view, and
+    /// <c>.Entities()</c> walks it by entity: see <see cref="EntityQuery{T}"/>.
+    /// </summary>
     /// <typeparam name="T">Archetype or Mixin</typeparam>
     EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable;
 

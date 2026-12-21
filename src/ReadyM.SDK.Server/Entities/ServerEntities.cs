@@ -17,7 +17,7 @@ internal class ServerEntities(ServerEntityApi api) : IEntities
     {
         get
         {
-            foreach (var world in Query<World>())
+            foreach (var world in Query<World>().Entities())
             {
                 return world;
             }

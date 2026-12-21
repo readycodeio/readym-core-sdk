@@ -92,7 +92,7 @@ public class ServerChunkLifetimeTests : ServerSdkTest
         }
 
         var buffered = new List<int>();
-        var entities = Entities.Query<Position>().Identities();
+        var entities = Entities.Query<Position>().Entities().GetEnumerator();
 
         while (entities.MoveNext())
             buffered.Add(EntityHandle.Of(entities.Current).Id);
@@ -110,8 +110,8 @@ public class ServerChunkLifetimeTests : ServerSdkTest
     // -- structural change during a loop -----------------------------------------------------------
 
     /// <summary>
-    /// Why creating is refused, stated as a test. A chunk names a component array once, which is what
-    /// makes the fast path fast; growing an archetype allocates a new array and copies, so a chunk
+    /// Why creating is refused inside a walk by view, stated as a test. A chunk names a component array
+    /// once, which is what makes the walk by view cheap; growing an archetype allocates a new array and copies, so a chunk
     /// bound beforehand names storage nothing reads any more. Reads went stale and writes vanished,
     /// silently, until the refusal closed it.
     /// </summary>

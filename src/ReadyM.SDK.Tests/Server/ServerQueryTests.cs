@@ -99,11 +99,11 @@ public class ServerQueryTests : ServerSdkTest
 
     /// <summary>
     /// What the buffered path costs on the server: the loop itself is one crossing, but every value
-    /// a body reads is another. This is the number the chunk path collapses to zero.
+    /// a body reads is another. This is the number the walk by view collapses to zero.
     /// </summary>
     /// <remarks>
-    /// Walked through Identities on purpose. A plain foreach over a named shape now takes the chunk
-    /// path, which is what <c>ServerChunkQueryTests</c> asserts instead.
+    /// Walked by entity on purpose. A plain foreach walks by view, which is what
+    /// <c>ServerChunkQueryTests</c> asserts instead.
     /// </remarks>
     [Fact]
     public void Reading_in_the_loop_body_crosses_the_boundary_once_per_read()
@@ -113,7 +113,7 @@ public class ServerQueryTests : ServerSdkTest
 
         Relay.ResetCounters();
 
-        var entities = Entities.Query<Npc>().Identities();
+        var entities = Entities.Query<Npc>().Entities().GetEnumerator();
 
         while (entities.MoveNext())
         {

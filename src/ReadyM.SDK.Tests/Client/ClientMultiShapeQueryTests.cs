@@ -63,7 +63,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health>().Identities();
+        var entities = Entities.Query<Health>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())
@@ -118,7 +118,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health, Placement>().Identities();
+        var entities = Entities.Query<Health, Placement>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())
@@ -177,7 +177,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health, Placement, Stride>().Identities();
+        var entities = Entities.Query<Health, Placement, Stride>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())
@@ -240,7 +240,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health, Placement, Stride, Purse>().Identities();
+        var entities = Entities.Query<Health, Placement, Stride, Purse>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())
@@ -307,7 +307,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health, Placement, Stride, Purse, Mood>().Identities();
+        var entities = Entities.Query<Health, Placement, Stride, Purse, Mood>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())
@@ -378,7 +378,7 @@ public class ClientMultiShapeQueryTests : ClientSdkTest
     {
         var wanderer = Spawned();
 
-        var entities = Entities.Query<Health, Placement, Stride, Purse, Mood, Label>().Identities();
+        var entities = Entities.Query<Health, Placement, Stride, Purse, Mood, Label>().Entities().GetEnumerator();
         var visited = 0;
 
         while (entities.MoveNext())

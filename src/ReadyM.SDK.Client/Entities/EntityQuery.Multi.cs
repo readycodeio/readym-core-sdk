@@ -23,8 +23,12 @@ public readonly struct EntityQuery<T1, T2>
 
     internal EntityQuery(ClientEntityContext context) => _context = context;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_context, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_context);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T1, T2> InScope(Scope scope) => new(_context, scope);
@@ -35,6 +39,19 @@ public readonly struct EntityQuery<T1, T2>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_context?.ChunkSource).GetEnumerator();
 #endif
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ClientEntityContext? _context;
+
+        internal EntityWalk(ClientEntityContext? context)
+        {
+            _context = context;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_context, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -57,8 +74,6 @@ public readonly struct EntityQuery<T1, T2>
 
             _buffer = EntityBuffer.Fill(context.Store.Query(new QueryFilter().AllComponents(components)));
 
-            context.Api.EnterQuery();
-
             _api = context.Api;
             _index = -1;
         }
@@ -75,15 +90,25 @@ public readonly struct EntityQuery<T1, T2>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
@@ -105,8 +130,12 @@ public readonly struct EntityQuery<T1, T2, T3>
 
     internal EntityQuery(ClientEntityContext context) => _context = context;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_context, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_context);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T1, T2, T3> InScope(Scope scope) => new(_context, scope);
@@ -117,6 +146,19 @@ public readonly struct EntityQuery<T1, T2, T3>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_context?.ChunkSource).GetEnumerator();
 #endif
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ClientEntityContext? _context;
+
+        internal EntityWalk(ClientEntityContext? context)
+        {
+            _context = context;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_context, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -139,8 +181,6 @@ public readonly struct EntityQuery<T1, T2, T3>
 
             _buffer = EntityBuffer.Fill(context.Store.Query(new QueryFilter().AllComponents(components)));
 
-            context.Api.EnterQuery();
-
             _api = context.Api;
             _index = -1;
         }
@@ -158,15 +198,25 @@ public readonly struct EntityQuery<T1, T2, T3>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
@@ -190,8 +240,12 @@ public readonly struct EntityQuery<T1, T2, T3, T4>
 
     internal EntityQuery(ClientEntityContext context) => _context = context;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_context, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_context);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T1, T2, T3, T4> InScope(Scope scope) => new(_context, scope);
@@ -202,6 +256,19 @@ public readonly struct EntityQuery<T1, T2, T3, T4>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_context?.ChunkSource).GetEnumerator();
 #endif
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ClientEntityContext? _context;
+
+        internal EntityWalk(ClientEntityContext? context)
+        {
+            _context = context;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_context, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -224,8 +291,6 @@ public readonly struct EntityQuery<T1, T2, T3, T4>
 
             _buffer = EntityBuffer.Fill(context.Store.Query(new QueryFilter().AllComponents(components)));
 
-            context.Api.EnterQuery();
-
             _api = context.Api;
             _index = -1;
         }
@@ -244,15 +309,25 @@ public readonly struct EntityQuery<T1, T2, T3, T4>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
@@ -278,8 +353,12 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5>
 
     internal EntityQuery(ClientEntityContext context) => _context = context;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_context, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_context);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T1, T2, T3, T4, T5> InScope(Scope scope) => new(_context, scope);
@@ -290,6 +369,19 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_context?.ChunkSource).GetEnumerator();
 #endif
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ClientEntityContext? _context;
+
+        internal EntityWalk(ClientEntityContext? context)
+        {
+            _context = context;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_context, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -312,8 +404,6 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5>
 
             _buffer = EntityBuffer.Fill(context.Store.Query(new QueryFilter().AllComponents(components)));
 
-            context.Api.EnterQuery();
-
             _api = context.Api;
             _index = -1;
         }
@@ -333,15 +423,25 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
@@ -369,8 +469,12 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5, T6>
 
     internal EntityQuery(ClientEntityContext context) => _context = context;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_context, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_context);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T1, T2, T3, T4, T5, T6> InScope(Scope scope) => new(_context, scope);
@@ -381,6 +485,19 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5, T6>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_context?.ChunkSource).GetEnumerator();
 #endif
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ClientEntityContext? _context;
+
+        internal EntityWalk(ClientEntityContext? context)
+        {
+            _context = context;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_context, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -403,8 +520,6 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5, T6>
 
             _buffer = EntityBuffer.Fill(context.Store.Query(new QueryFilter().AllComponents(components)));
 
-            context.Api.EnterQuery();
-
             _api = context.Api;
             _index = -1;
         }
@@ -425,15 +540,25 @@ public readonly struct EntityQuery<T1, T2, T3, T4, T5, T6>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }

@@ -26,7 +26,7 @@ internal static class ChunkViewEmitter
         var slots = Slots(model);
         var fields = Held(slots).Select(slot => slot.Field).ToList();
 
-        writer.Line("/// <summary>Walks this shape by chunk. Valid only inside the loop that produced it.</summary>");
+        writer.Line("/// <summary>The shape as a walk by view hands it over, read off the chunk. Valid only inside the loop that produced it.</summary>");
 
         using (writer.Braces($"{model.Access} readonly ref struct {view} : {ChunkNames.ChunkView}<{qualified}>"))
         {
@@ -50,38 +50,6 @@ internal static class ChunkViewEmitter
 
         if (host)
             EmitAsView(writer, model, qualified, slots, compilation);
-    }
-
-    /// <summary>
-    /// What actually puts this shape on the chunk path. A foreach over EntityQuery&lt;X&gt; finds no
-    /// GetEnumerator on the type itself, so it binds an extension, and this one beats the SDK's
-    /// general one because a non-generic candidate is preferred over a generic one. The view type
-    /// never appears in anything an author writes.
-    /// </summary>
-    public static void EmitQueryBinding(SourceWriter writer, DeclarationModel model, ImmutableArray<SdkRuntime.QueryTarget> queries)
-    {
-        var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
-        var bound = queries.Where(target => target.Supports(1)).ToList();
-
-        // A shared project is for no side, so there is no query to bind.
-        if (bound.Count == 0)
-            return;
-
-        writer.Line("/// <exclude />");
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-
-        using (writer.Braces($"{model.Access} static class {ArchetypeNames.ChunkQueryOf(model.Symbol)}"))
-        {
-            // One per half the side is for, whether or not the project references it. A project testing both sees
-            // two, and the parameter types differ so they never collide.
-            foreach (var query in bound)
-            {
-                writer.Line($"public static {ChunkNames.ChunkQuery}<{qualified}>.Enumerator GetEnumerator(");
-                writer.Line($"    this {query.Qualified}<{model.QualifiedName}> query)");
-                writer.Line($"    => query.Chunks<{qualified}>();");
-                writer.Line();
-            }
-        }
     }
 
     private static void EmitConstructor(SourceWriter writer, string view, IReadOnlyList<string> fields)

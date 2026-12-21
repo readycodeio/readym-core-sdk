@@ -5,7 +5,8 @@ using ReadyM.SDK.Tests.Server.Fixtures;
 namespace ReadyM.SDK.Tests.Server;
 
 /// <summary>
-/// Deleting from inside a query, which has to wait until the loop is over.
+/// Deleting from inside a walk by view (a plain foreach over a query), which has to wait until the loop is over, and from
+/// inside a walk by entity (.Entities()), which does not.
 /// </summary>
 /// <remarks>
 /// A query hands the loop chunk addresses the relay gave it once, so removing an entity mid-loop
@@ -64,23 +65,19 @@ public class ServerDeferredDeleteTests : ServerSdkTest
         }
     }
 
-    /// <summary>The same through an archetype, which is what a body written against the identity path holds.</summary>
+    /// <summary>The same through an archetype the body holds from before the loop.</summary>
     [Fact]
     public void An_archetype_of_a_deleted_entity_throws_when_read_again()
     {
         var npc = Spawn<Npc>();
 
-        var entities = Entities.Query<Npc>().Identities();
-
-        while (entities.MoveNext())
+        foreach (var view in Entities.Query<Npc>())
         {
-            Entities.Delete(entities.Current);
+            Entities.Delete(view);
 
             Assert.False(npc.IsValid);
             Assert.Throws<InvalidEntityException>(() => npc.Hp);
         }
-
-        entities.Dispose();
     }
 
     [Fact]
@@ -208,68 +205,187 @@ public class ServerDeferredDeleteTests : ServerSdkTest
         Assert.Equal(0, CountIdentities(Entities.Query<Npc>()));
     }
 
-    // -- the identity path, at every width --------------------------------------------------------
+    // -- the walk by view, at every width ----------------------------------------------------------
 
-    /// <summary>A multi-shape loop opens a scope the same way a single-shape one does.</summary>
+    /// <summary>A multi-shape walk by view opens a scope the same way a single-shape one does.</summary>
     [Fact]
-    public void A_delete_inside_a_multi_shape_identity_loop_is_held()
+    public void A_delete_inside_a_multi_shape_view_loop_is_held()
     {
         Spawn(2);
         Relay.ResetCounters();
 
-        var entities = Entities.Query<Position, Vitals>().Identities();
-
-        while (entities.MoveNext())
+        foreach (var (position, _) in Entities.Query<Position, Vitals>())
         {
-            var (position, _) = entities.Current;
-
             Entities.Delete(position);
 
             Assert.Equal(0, Relay.DeleteCalls);
         }
-
-        entities.Dispose();
 
         Assert.Equal(2, Relay.DeleteCalls);
     }
 
     [Fact]
-    public void Creating_inside_a_multi_shape_identity_loop_is_refused()
+    public void Creating_inside_a_multi_shape_view_loop_is_refused()
     {
         Spawn(1);
 
+        // Written the way READYM002 forbids, deliberately: the run time has to refuse it too.
+#pragma warning disable READYM002
         Assert.Throws<StructuralChangeInQueryException>(() =>
         {
-            var entities = Entities.Query<Position, Vitals>().Identities();
-
-            while (entities.MoveNext())
+            foreach (var _ in Entities.Query<Position, Vitals>())
                 Entities.Create<Npc>();
-
-            entities.Dispose();
         });
+#pragma warning restore READYM002
     }
 
     /// <summary>The widest loop, so no arity is left without a scope.</summary>
     [Fact]
-    public void A_delete_inside_a_six_shape_identity_loop_is_held()
+    public void A_delete_inside_a_six_shape_view_loop_is_held()
     {
         var adventurer = Spawn<Adventurer>();
         Relay.ResetCounters();
 
-        var entities = Entities.Query<Position, Vitals, Named, Speed, Wealth, Mood>().Identities();
-
-        while (entities.MoveNext())
+        foreach (var (position, _, _, _, _, _) in Entities.Query<Position, Vitals, Named, Speed, Wealth, Mood>())
         {
-            var (position, _, _, _, _, _) = entities.Current;
-
             Entities.Delete(position);
 
             Assert.Equal(0, Relay.DeleteCalls);
         }
 
-        entities.Dispose();
-
         Assert.Equal(1, Relay.DeleteCalls);
         Assert.False(adventurer.IsValid);
+    }
+
+    // -- the walk by entity: no query scope ---------------------------------------------------------
+
+    /// <summary>A walk by entity opens no query scope, so a delete in its body reaches the relay at once.</summary>
+    [Fact]
+    public void A_delete_inside_an_entity_walk_happens_at_once()
+    {
+        Spawn(3);
+        Relay.ResetCounters();
+
+        var deleted = 0;
+
+        foreach (var npc in Entities.Query<Npc>().Entities())
+        {
+            Assert.True(Entities.Delete(npc));
+            deleted++;
+
+            Assert.Equal(deleted, Relay.DeleteCalls);
+            Assert.False(npc.IsValid);
+        }
+
+        Assert.Equal(3, deleted);
+    }
+
+    /// <summary>
+    /// The ids are collected when the loop starts, so one deleted before the walk reaches it is skipped rather than
+    /// handed over dead.
+    /// </summary>
+    [Fact]
+    public void An_entity_walk_skips_an_entity_deleted_ahead_of_it()
+    {
+        var npcs = new[] { Spawn<Npc>(), Spawn<Npc>(), Spawn<Npc>() };
+        var visited = 0;
+
+        foreach (var npc in Entities.Query<Npc>().Entities())
+        {
+            visited++;
+
+            foreach (var other in npcs)
+                if (EntityHandle.Of(other) != EntityHandle.Of(npc))
+                    Entities.Delete(other);
+        }
+
+        Assert.Equal(1, visited);
+    }
+
+    /// <summary>Every shape of a tuple is the one entity, so a tuple is skipped whole.</summary>
+    [Fact]
+    public void A_multi_shape_entity_walk_skips_an_entity_deleted_ahead_of_it()
+    {
+        var npcs = new[] { Spawn<Npc>(), Spawn<Npc>(), Spawn<Npc>() };
+        var visited = 0;
+
+        foreach (var (position, vitals) in Entities.Query<Position, Vitals>().Entities())
+        {
+            visited++;
+
+            Assert.True(EntityHandle.Of(position).IsAlive());
+            Assert.True(EntityHandle.Of(vitals).IsAlive());
+
+            foreach (var other in npcs)
+                if (EntityHandle.Of(other) != EntityHandle.Of(position))
+                    Entities.Delete(other);
+        }
+
+        Assert.Equal(1, visited);
+    }
+
+    /// <summary>Creating inside a walk by entity is allowed, and the new entity is not visited.</summary>
+    [Fact]
+    public void Creating_inside_an_entity_walk_is_allowed_and_not_visited()
+    {
+        Spawn(2);
+
+        var visited = 0;
+
+        foreach (var _ in Entities.Query<Npc>().Entities())
+        {
+            visited++;
+            Entities.Create<Npc>();
+        }
+
+        Assert.Equal(2, visited);
+        Assert.Equal(4, CountIdentities(Entities.Query<Npc>()));
+    }
+
+    /// <summary>
+    /// A walk by entity inside a walk by view is still inside the view's scope: creating is refused there, and a delete
+    /// is held until the view loop ends.
+    /// </summary>
+    [Fact]
+    public void An_entity_walk_inside_a_view_loop_keeps_the_view_loops_rules()
+    {
+        Spawn(2);
+        Relay.ResetCounters();
+
+        foreach (var _ in Entities.Query<Position>())
+        {
+            foreach (var npc in Entities.Query<Npc>().Entities())
+            {
+                Assert.Throws<StructuralChangeInQueryException>(() => Entities.Create<Npc>());
+                Entities.Delete(npc);
+            }
+
+            Assert.Equal(0, Relay.DeleteCalls);
+        }
+
+        Assert.Equal(2, Relay.DeleteCalls);
+    }
+
+    /// <summary>A walk by view inside a walk by entity opens its scope as usual.</summary>
+    [Fact]
+    public void A_view_loop_inside_an_entity_walk_opens_its_scope()
+    {
+        Spawn(1);
+
+        foreach (var outer in Entities.Query<Npc>().Entities())
+        {
+            Assert.True(outer.IsValid);
+
+            foreach (var position in Entities.Query<Position>())
+            {
+                Assert.True(position.Handle.IsAlive());
+                Assert.Throws<StructuralChangeInQueryException>(() => Entities.Create<Npc>());
+            }
+
+            // The view loop closed its scope again.
+            Entities.Create<Npc>();
+        }
+
+        Assert.Equal(2, CountIdentities(Entities.Query<Npc>()));
     }
 }

@@ -16,7 +16,7 @@ internal static class ModSystems
 
     private static bool HasWorld(IEntities entities)
     {
-        foreach (var _ in entities.Query<World>())
+        foreach (var _ in entities.Query<World>().Entities())
             return true;
 
         return false;

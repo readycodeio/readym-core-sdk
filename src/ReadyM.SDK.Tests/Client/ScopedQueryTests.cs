@@ -35,7 +35,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(north))
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
             routes += guard.Route;
 
         Assert.Equal(30, routes);
@@ -51,7 +51,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(north))
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
             routes += guard.Route;
 
         Assert.Equal(5, routes);
@@ -68,7 +68,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
             count++;
 
         Assert.Equal(1, count);
@@ -86,7 +86,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var total = 0f;
 
-        foreach (var health in Entities.Query<Health>().InScope(north))
+        foreach (var health in Entities.Query<Health>().InScope(north).Entities())
             total += health.Hp;
 
         Assert.Equal(7f, total);
@@ -101,7 +101,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -113,7 +113,7 @@ public class ScopedQueryTests : ClientSdkTest
         var north = Area(1);
         var guard = Spawn<Guard>(north);
 
-        foreach (var found in Entities.Query<Guard>().InScope(north))
+        foreach (var found in Entities.Query<Guard>().InScope(north).Entities())
             found.Route = 7;
 
         Assert.Equal(7, guard.Route);
@@ -134,7 +134,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(found))
+        foreach (var guard in Entities.Query<Guard>().InScope(found).Entities())
             routes += guard.Route;
 
         Assert.Equal(8, routes);
@@ -150,7 +150,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var visited = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
         {
             visited++;
         }
@@ -233,7 +233,7 @@ public class ScopedQueryTests : ClientSdkTest
     {
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(area))
+        foreach (var _ in Entities.Query<Guard>().InScope(area).Entities())
             count++;
 
         return count;
@@ -251,7 +251,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var routes = 0;
 
-        foreach (var (health, patrol) in Entities.Query<Health, Patrol>().InScope(north))
+        foreach (var (health, patrol) in Entities.Query<Health, Patrol>().InScope(north).Entities())
         {
             routes += patrol.Route;
             _ = health.Hp;
@@ -270,7 +270,7 @@ public class ScopedQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var (_, _) in Entities.Query<Health, Patrol>().InScope(north))
+        foreach (var (_, _) in Entities.Query<Health, Patrol>().InScope(north).Entities())
             count++;
 
         Assert.Equal(1, count);
@@ -281,31 +281,28 @@ public class ScopedQueryTests : ClientSdkTest
     {
         var count = 0;
 
-        foreach (var (_, _) in Entities.Query<Health, Patrol>().InScope(default))
+        foreach (var (_, _) in Entities.Query<Health, Patrol>().InScope(default).Entities())
             count++;
 
         Assert.Equal(0, count);
     }
 
     /// <summary>
-    /// Deleting inside a scoped loop over several shapes is held until it ends, the same as any
-    /// other query, which is what says the loop opened a query scope and closed it again.
+    /// Deleting inside a scoped loop over several shapes happens at once: a scoped query is walked by
+    /// entity, which opens no query scope.
     /// </summary>
     [Fact]
-    public void A_delete_inside_a_scoped_multi_shape_query_is_held()
+    public void A_delete_inside_a_scoped_multi_shape_query_happens_at_once()
     {
         var north = Area(1);
         var first = Spawn<Guard>(north);
         var second = Spawn<Guard>(north);
         var visited = 0;
 
-        foreach (var (health, _) in Entities.Query<Health, Patrol>().InScope(north))
+        foreach (var (health, _) in Entities.Query<Health, Patrol>().InScope(north).Entities())
         {
             Assert.True(Entities.Delete(health));
-
-            // Still in the store: the loop is walking it, so the removal waits for the end.
-            Assert.False(Store.GetEntityByRawEntity(EntityHandle.Of(first).RawEntity).IsNull);
-            Assert.False(Store.GetEntityByRawEntity(EntityHandle.Of(second).RawEntity).IsNull);
+            Assert.True(Store.GetEntityByRawEntity(EntityHandle.Of(health).RawEntity).IsNull);
 
             visited++;
         }
@@ -313,5 +310,52 @@ public class ScopedQueryTests : ClientSdkTest
         Assert.Equal(2, visited);
         Assert.True(Store.GetEntityByRawEntity(EntityHandle.Of(first).RawEntity).IsNull);
         Assert.True(Store.GetEntityByRawEntity(EntityHandle.Of(second).RawEntity).IsNull);
+    }
+
+    /// <summary>One deleted before the walk reaches it is skipped, not handed over dead.</summary>
+    [Fact]
+    public void A_scoped_walk_skips_an_entity_deleted_ahead_of_it()
+    {
+        var north = Area(1);
+        var guards = new[] { Spawn<Guard>(north), Spawn<Guard>(north), Spawn<Guard>(north) };
+        var visited = 0;
+
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
+        {
+            visited++;
+
+            foreach (var other in guards)
+                if (EntityHandle.Of(other) != EntityHandle.Of(guard))
+                    Entities.Delete(other);
+        }
+
+        Assert.Equal(1, visited);
+    }
+
+    /// <summary>Creating in a scope inside a scoped walk is allowed, and the new entity is not visited.</summary>
+    [Fact]
+    public void Creating_inside_a_scoped_walk_is_allowed_and_not_visited()
+    {
+        var north = Area(1);
+
+        Spawn<Guard>(north);
+        Spawn<Guard>(north);
+
+        var visited = 0;
+
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
+        {
+            visited++;
+            Entities.Create<Guard>(north);
+        }
+
+        Assert.Equal(2, visited);
+
+        var total = 0;
+
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
+            total++;
+
+        Assert.Equal(4, total);
     }
 }
