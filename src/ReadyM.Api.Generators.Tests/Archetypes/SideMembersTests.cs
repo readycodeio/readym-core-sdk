@@ -269,8 +269,9 @@ public class SideMembersTests(ITestOutputHelper output)
         AssertCompiles(client);
     }
 
+    /// <summary>Each shape gets one class, which holds its guesses and its walk by view; a view gets none of its own.</summary>
     [Fact]
-    public void Only_a_shape_with_something_to_guess_at_gets_a_class()
+    public void Each_shape_gets_one_class()
     {
         var shared = Image(Shared());
         var client = Project("Mod.Client", "Client", Calls, references: [shared], server: false);
@@ -296,9 +297,12 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Contains(Errors(server), error => error.Contains("CS1061") && error.Contains("PredictHexPower"));
     }
 
-    /// <summary>No shape has a member only the server has yet, so the emitter has nothing for the server to generate.</summary>
+    /// <summary>
+    /// The server's one kind of member is the walk by view, on its own query type: every shape with a view has it, and
+    /// a shape without one (a target without views) has nothing on the server.
+    /// </summary>
     [Fact]
-    public void The_server_side_has_no_members_for_any_shape()
+    public void The_server_side_has_only_the_walk_by_view()
     {
         var run = Shared();
         var shapes = run.OutputCompilation.GetSymbolsWithName(
@@ -309,12 +313,18 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Equal(3, shapes.Count);
 
-        Assert.False(SideMemberEmitter.ServerHasKinds);
+        Assert.True(SideMemberEmitter.ServerHasKinds);
 
         foreach (var shape in shapes)
         {
-            Assert.Empty(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape)));
-            Assert.Null(SideMemberEmitter.Server(DeclarationModel.For(shape), views: true));
+            var walk = Assert.Single(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), viewed: true));
+
+            Assert.Equal(SideMemberKind.Walk, walk.Kind);
+            Assert.Equal(SideReceiver.Query, walk.Receives);
+            Assert.Equal($"global::ReadyM.SDK.Server.Entities.EntityQuery<global::Mod.{shape.Name}>", walk.ReceiverType);
+
+            Assert.Empty(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), viewed: false));
+            Assert.Null(SideMemberEmitter.Server(DeclarationModel.For(shape), views: false, viewed: false));
         }
     }
 
@@ -376,7 +386,7 @@ public class SideMembersTests(ITestOutputHelper output)
         var run = Project("Mod.Own", kind, Shapes + OwnCalls);
 
         Assert.Equal(3, Members(run, "ClientMembers").Length);
-        Assert.Empty(Members(run, "ServerMembers"));
+        Assert.Equal(kind == "Both" ? 3 : 0, Members(run, "ServerMembers").Length);
         AssertCompiles(run);
     }
 
@@ -395,7 +405,8 @@ public class SideMembersTests(ITestOutputHelper output)
         var run = Project("Mod.Own", kind, Shapes, client: false, server: false);
 
         Assert.Empty(Members(run, "ClientMembers"));
-        Assert.Empty(Members(run, "ServerMembers"));
+        Assert.Equal(kind.StartsWith("Server", StringComparison.Ordinal) ? 3 : 0, Members(run, "ServerMembers").Length);
+        Assert.All(Members(run, "ServerMembers"), text => Assert.DoesNotContain("Predict", text));
 
         foreach (var surface in new[] { "Mod.Curse", "Mod.Victim", "Mod.Hex", "Mod.VictimView", "Mod.HexOnVictim" })
             Assert.DoesNotContain(MembersOf(run.OutputCompilation, surface), name => name.StartsWith("Predict", StringComparison.Ordinal));
@@ -603,24 +614,28 @@ public class SideMembersTests(ITestOutputHelper output)
         AssertCompiles(run);
     }
 
-    /// <summary>Once per assembly and side, however many of its shapes have client members.</summary>
+    /// <summary>Once per assembly and side, however many of its shapes have members of that side.</summary>
     [Fact]
-    public void A_companion_that_is_not_referenced_is_reported_once()
+    public void A_companion_that_is_not_referenced_is_reported_once_per_side()
     {
         var shared = Image(Shared());
         var run = Project("Mod.Other", "Both", "namespace Mod; public static class Nothing { }", references: [shared]);
 
-        Assert.Single(Reported(run), d => d.Id == "READYM059");
+        Assert.Single(Reported(run), d => d.Id == "READYM059" && d.GetMessage().Contains("its client companion"));
+        Assert.Single(Reported(run), d => d.Id == "READYM059" && d.GetMessage().Contains("its server companion"));
     }
 
-    /// <summary>The companion would generate nothing, so there is nothing missing.</summary>
+    /// <summary>
+    /// With nothing to guess, a shape still has its walk by view, which the companion generates: without it the walk is
+    /// missing, so it is reported.
+    /// </summary>
     [Fact]
-    public void A_companion_that_is_not_referenced_is_not_reported_when_the_shapes_have_no_client_members()
+    public void A_companion_that_is_not_referenced_is_reported_when_the_shapes_have_nothing_to_guess()
     {
         var shared = Image(Shared(shapes: Shapes.Replace("[Predictable]", string.Empty)));
         var run = Project("Mod.Other", "Client", "namespace Mod; public static class Nothing { }", references: [shared], server: false);
 
-        Assert.Empty(Reported(run));
+        Assert.Equal("READYM059", Assert.Single(Reported(run)).Id);
     }
 
     [Fact]
@@ -639,9 +654,8 @@ public class SideMembersTests(ITestOutputHelper output)
         var shared = Image(Shared(clientCompanion: "Mod.Server"));
         var run = Project("Mod.Server", "Server", "namespace Mod; public static class Nothing { }", references: [shared], client: false);
 
-        var error = Assert.Single(Reported(run));
+        var error = Assert.Single(Reported(run), d => d.Id == "READYM061");
 
-        Assert.Equal("READYM061", error.Id);
         Assert.Equal(DiagnosticSeverity.Error, error.Severity);
         Assert.Equal(
             "'Mod.Common' names this project its client companion, but this project has no client side (SdkRuntime is "
@@ -723,6 +737,145 @@ public class SideMembersTests(ITestOutputHelper output)
 
         Assert.Equal(client, SdkRuntime.HasClient(parsed));
         Assert.Equal(server, SdkRuntime.HasServer(parsed));
+    }
+
+    // -- the walk by view --------------------------------------------------------------------------------------------
+
+    /// <summary>A loop over a shared shape's query, in a project for each side, as a mod writes it.</summary>
+    private const string Loops =
+        """
+        namespace Mod
+        {
+            public static class Loops
+            {
+                public static float Views(ReadyM.SDK.{Half}.Entities.IEntities entities)
+                {
+                    var sum = 0f;
+
+                    foreach (var curse in entities.Query<Curse>())
+                        sum += curse.Turns;
+
+                    return sum;
+                }
+
+                public static System.Collections.Generic.List<Curse> Shapes(ReadyM.SDK.{Half}.Entities.IEntities entities)
+                {
+                    var kept = new System.Collections.Generic.List<Curse>();
+
+                    foreach (var curse in entities.Query<Curse>().Entities())
+                        kept.Add(curse);
+
+                    return kept;
+                }
+            }
+        }
+        """;
+
+    private static string LoopsFor(string half) => Loops.Replace("{Half}", half);
+
+    /// <summary>The foreach statements of a run's own source, in order.</summary>
+    private static ForEachStatementInfo[] Walks(SourceGeneratorTestHelper.GeneratorRunResult run, string file)
+    {
+        var tree = run.OutputCompilation.SyntaxTrees.Single(candidate => candidate.FilePath.EndsWith(file, StringComparison.Ordinal));
+        var model = run.OutputCompilation.GetSemanticModel(tree);
+
+        return [.. tree.GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax>()
+            .Select(loop => model.GetForEachStatementInfo(loop))];
+    }
+
+    /// <summary>
+    /// The companion of each side generates the walk of every shared shape, on its own half's query, in the class of the
+    /// shape's members: what a plain foreach binds.
+    /// </summary>
+    [Theory]
+    [InlineData("Mod.Client", "Client", "ClientMembers", "global::ReadyM.SDK.Client.Entities.EntityQuery")]
+    [InlineData("Mod.Serverside", "Server", "ServerMembers", "global::ReadyM.SDK.Server.Entities.EntityQuery")]
+    public void The_companion_generates_the_walk_of_each_shared_shape(string name, string kind, string members, string query)
+    {
+        var shared = Image(Shared());
+        var companion = Project(name, kind, "namespace Mod; public static class Nothing { }", references: [shared],
+            client: kind == "Client", server: kind == "Server");
+
+        foreach (var shape in new[] { "Curse", "Victim", "Hex" })
+        {
+            var text = Assert.Single(Members(companion, members), candidate => candidate.Contains($"class {shape}{members}"));
+
+            Assert.Contains($"extension({query}<global::Mod.{shape}> query)", text);
+            Assert.Contains($"public global::ReadyM.SDK.Chunks.ChunkQuery<global::Mod.{shape}View>.Enumerator GetEnumerator()", text);
+            Assert.Contains($"=> query.Chunks<global::Mod.{shape}View>();", text);
+        }
+
+        Assert.Empty(Reported(companion));
+        AssertCompiles(companion);
+    }
+
+    /// <summary>A sided project generates the walk of its own shapes, for each side it has.</summary>
+    [Theory]
+    [InlineData("Client", 1, 0)]
+    [InlineData("Server", 0, 1)]
+    [InlineData("Both", 1, 1)]
+    public void A_sided_project_generates_the_walk_of_its_own_shapes(string kind, int clients, int servers)
+    {
+        var run = Project("Mod.Own", kind, Shapes);
+        var text = Generated(run);
+
+        Assert.Equal(clients, Regex.Matches(text, @"extension\(global::ReadyM\.SDK\.Client\.Entities\.EntityQuery<global::Mod\.Curse> query\)").Count);
+        Assert.Equal(servers, Regex.Matches(text, @"extension\(global::ReadyM\.SDK\.Server\.Entities\.EntityQuery<global::Mod\.Curse> query\)").Count);
+        AssertCompiles(run);
+    }
+
+    /// <summary>
+    /// A plain loop over a shared shape's query binds the companion's walk and yields the view; <c>.Entities()</c> yields
+    /// the shape. In the companion itself, and in a second project of the side that only references it.
+    /// </summary>
+    [Theory]
+    [InlineData("Client")]
+    [InlineData("Server")]
+    public void A_plain_loop_over_a_shared_shape_yields_the_view_and_Entities_yields_the_shape(string half)
+    {
+        var shared = Image(Shared());
+        var companionName = half == "Client" ? "Mod.Client" : "Mod.Serverside";
+        var client = half == "Client";
+        var companion = Project(companionName, half, LoopsFor(half), references: [shared], client: client, server: !client);
+
+        AssertCompiles(companion);
+
+        var second = Project("Mod.Second", half, LoopsFor(half).Replace("class Loops", "class SecondLoops"), references: [shared, Image(companion)], client: client, server: !client);
+
+        AssertCompiles(second);
+        Assert.Empty(Members(second, client ? "ClientMembers" : "ServerMembers"));
+
+        foreach (var run in new[] { companion, second })
+        {
+            var walks = Walks(run, run.OutputCompilation.AssemblyName + ".cs");
+
+            Assert.Equal("CurseView", walks[0].ElementType?.Name);
+            Assert.Equal("GetEnumerator", walks[0].GetEnumeratorMethod?.Name);
+            Assert.Equal($"CurseView", walks[0].GetEnumeratorMethod?.ReturnType.ContainingType?.TypeArguments.Single().Name);
+            Assert.Equal("Curse", walks[1].ElementType?.Name);
+            Assert.Equal("EntityWalk", walks[1].GetEnumeratorMethod?.ContainingType.Name);
+        }
+    }
+
+    /// <summary>
+    /// A project for both sides that is named both companions generates each shared shape's walk once per side, and a
+    /// plain loop over either half's query binds exactly one of them.
+    /// </summary>
+    [Fact]
+    public void Nothing_is_generated_twice()
+    {
+        var shared = Image(Shared(clientCompanion: "Mod.Both", serverCompanion: "Mod.Both"));
+        var both = Project("Mod.Both", "Both", LoopsFor("Client") + LoopsFor("Server").Replace("class Loops", "class ServerLoops"), references: [shared]);
+
+        AssertCompiles(both);
+        Assert.Empty(Reported(both));
+
+        var text = Generated(both);
+
+        Assert.Equal(1, Regex.Matches(text, @"extension\(global::ReadyM\.SDK\.Client\.Entities\.EntityQuery<global::Mod\.Curse> query\)").Count);
+        Assert.Equal(1, Regex.Matches(text, @"extension\(global::ReadyM\.SDK\.Server\.Entities\.EntityQuery<global::Mod\.Curse> query\)").Count);
     }
 
     // -- the pipeline ----------------------------------------------------------------------------------------------

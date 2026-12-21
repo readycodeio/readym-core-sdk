@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Chunks;
@@ -7,10 +7,10 @@ using ReadyM.SDK.Entities;
 namespace ReadyM.SDK.Server.Entities;
 
 /// <summary>
-/// Every entity of a shape. How it is walked is decided for you: a shape whose components are all
-/// known at compile time is walked by chunk, and anything else by identity. The choice is made by
-/// overload resolution, so this type has no GetEnumerator of its own and a foreach binds one of the
-/// extensions instead.
+/// Every entity of a shape, walked one of two ways. A plain foreach walks it by view: the loop variable is the
+/// shape's view, through the <c>GetEnumerator</c> generated for the shape on this side. <see cref="Entities"/>
+/// walks it by entity: the loop variable is the shape. A plain foreach never yields the shape, and where no walk by
+/// view is there (a query over a type parameter) it does not compile.
 /// </summary>
 public readonly ref struct EntityQuery<T>
     where T : struct, IArchetypeQueryable
@@ -32,11 +32,28 @@ public readonly ref struct EntityQuery<T>
         where TView : IArchetypeChunkView<TView>, allows ref struct
         => new ChunkQuery<TView>(_api).GetEnumerator();
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    public IdentityEnumerator Identities() => new(_api, Components);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is the shape, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api);
 
     /// <summary>Narrows the query to the entities one scope holds.</summary>
     public ScopedQuery<T> InScope(Scope scope) => new(_api, scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly ServerEntityApi? _api;
+
+        internal EntityWalk(ServerEntityApi? api)
+        {
+            _api = api;
+        }
+
+        public IdentityEnumerator GetEnumerator() => new(_api, Components);
+    }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
@@ -57,10 +74,7 @@ public readonly ref struct EntityQuery<T>
                 return;
             }
 
-            // Collected before the scope opens, so a failure here cannot leave one open.
             _buffer = api.CollectMatching(components);
-
-            api.EnterQuery();
 
             _api = api;
             _index = -1;
@@ -68,15 +82,25 @@ public readonly ref struct EntityQuery<T>
 
         public readonly T Current => new() { Handle = new EntityHandle(_buffer![_index], _api!) };
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }

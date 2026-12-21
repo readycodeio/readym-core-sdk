@@ -1,6 +1,7 @@
-﻿using ReadyM.SDK.Exceptions;
+using ReadyM.SDK.Exceptions;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Server.Fixtures;
 
 namespace ReadyM.SDK.Tests.Server;
@@ -10,8 +11,8 @@ namespace ReadyM.SDK.Tests.Server;
 /// </summary>
 /// <remarks>
 /// The cost follows what the scope holds rather than what the world does, which is why the relay
-/// walks links instead of scanning archetypes. The result is a list of entities, so the loop walks
-/// identities: a scope's entities are scattered through their archetypes and form no chunks.
+/// walks links instead of scanning archetypes. The result is a list of entities, so the loop walks by
+/// entity (.Entities()): a scope's entities are scattered through their archetypes and form no chunks.
 /// </remarks>
 public class ServerScopedQueryTests : ServerSdkTest
 {
@@ -38,7 +39,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(north))
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
             routes += guard.Route;
 
         Assert.Equal(30, routes);
@@ -54,7 +55,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(north))
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
             routes += guard.Route;
 
         Assert.Equal(5, routes);
@@ -70,7 +71,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
             count++;
 
         Assert.Equal(1, count);
@@ -89,7 +90,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
             count++;
 
         Assert.Equal(4, count);
@@ -106,7 +107,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north))
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -118,7 +119,7 @@ public class ServerScopedQueryTests : ServerSdkTest
         var north = Area(1);
         var guard = Spawn<Guard>(north);
 
-        foreach (var found in Entities.Query<Guard>().InScope(north))
+        foreach (var found in Entities.Query<Guard>().InScope(north).Entities())
             found.Route = 7;
 
         Assert.Equal(7, Relay.Get<PatrolComponent>(IdentityOf(guard)).route);
@@ -137,15 +138,17 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var routes = 0;
 
-        foreach (var guard in Entities.Query<Guard>().InScope(found))
+        foreach (var guard in Entities.Query<Guard>().InScope(found).Entities())
             routes += guard.Route;
 
         Assert.Equal(8, routes);
     }
 
-    /// <summary>Deleting inside a scoped loop is held, the same as in any other query.</summary>
+    /// <summary>
+    /// A scoped query is walked by entity, which opens no query scope: a delete in the body happens at once.
+    /// </summary>
     [Fact]
-    public void A_delete_inside_a_scoped_query_is_held()
+    public void A_delete_inside_a_scoped_query_happens_at_once()
     {
         var north = Area(1);
 
@@ -153,14 +156,59 @@ public class ServerScopedQueryTests : ServerSdkTest
         Spawn<Guard>(north);
         Relay.ResetCounters();
 
-        foreach (var guard in Entities.Query<Guard>().InScope(north))
+        var deleted = 0;
+
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
         {
             Entities.Delete(guard);
+            deleted++;
 
-            Assert.Equal(0, Relay.DeleteCalls);
+            Assert.Equal(deleted, Relay.DeleteCalls);
+            Assert.False(guard.IsValid);
         }
 
-        Assert.Equal(2, Relay.DeleteCalls);
+        Assert.Equal(2, deleted);
+    }
+
+    /// <summary>One deleted before the walk reaches it is skipped, not handed over dead.</summary>
+    [Fact]
+    public void A_scoped_walk_skips_an_entity_deleted_ahead_of_it()
+    {
+        var north = Area(1);
+        var guards = new[] { Spawn<Guard>(north), Spawn<Guard>(north), Spawn<Guard>(north) };
+        var visited = 0;
+
+        foreach (var guard in Entities.Query<Guard>().InScope(north).Entities())
+        {
+            visited++;
+
+            foreach (var other in guards)
+                if (EntityHandle.Of(other) != EntityHandle.Of(guard))
+                    Entities.Delete(other);
+        }
+
+        Assert.Equal(1, visited);
+    }
+
+    /// <summary>Creating in a scope inside a scoped walk is allowed, and the new entity is not visited.</summary>
+    [Fact]
+    public void Creating_inside_a_scoped_walk_is_allowed_and_not_visited()
+    {
+        var north = Area(1);
+
+        Spawn<Guard>(north);
+        Spawn<Guard>(north);
+
+        var visited = 0;
+
+        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
+        {
+            visited++;
+            Entities.Create<Guard>(north);
+        }
+
+        Assert.Equal(2, visited);
+        Assert.Equal(4, CountIn(north));
     }
 
     // -- creating inside a scope -------------------------------------------------------------------
@@ -234,7 +282,7 @@ public class ServerScopedQueryTests : ServerSdkTest
     {
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(area))
+        foreach (var _ in Entities.Query<Guard>().InScope(area).Entities())
             count++;
 
         return count;
@@ -253,7 +301,7 @@ public class ServerScopedQueryTests : ServerSdkTest
         var routes = 0;
         var visited = 0;
 
-        foreach (var (position, patrol) in Entities.Query<Position, Patrol>().InScope(north))
+        foreach (var (position, patrol) in Entities.Query<Position, Patrol>().InScope(north).Entities())
         {
             routes += patrol.Route;
             _ = position.X;
@@ -283,7 +331,7 @@ public class ServerScopedQueryTests : ServerSdkTest
         var visited = 0;
 
         foreach (var (position, vitals, named, speed, wealth, mood)
-                 in Entities.Query<Position, Vitals, Named, Speed, Wealth, Mood>().InScope(north))
+                 in Entities.Query<Position, Vitals, Named, Speed, Wealth, Mood>().InScope(north).Entities())
         {
             Assert.Equal(1f, position.X);
             Assert.Equal(2, vitals.Hp);
@@ -308,7 +356,7 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var (_, _) in Entities.Query<Position, Patrol>().InScope(north))
+        foreach (var (_, _) in Entities.Query<Position, Patrol>().InScope(north).Entities())
             count++;
 
         Assert.Equal(1, count);
@@ -319,18 +367,18 @@ public class ServerScopedQueryTests : ServerSdkTest
     {
         var count = 0;
 
-        foreach (var (_, _) in Entities.Query<Position, Patrol>().InScope(default))
+        foreach (var (_, _) in Entities.Query<Position, Patrol>().InScope(default).Entities())
             count++;
 
         Assert.Equal(0, count);
     }
 
     /// <summary>
-    /// Deleting inside a scoped loop over several shapes is held until it ends, the same as any
-    /// other query, which is what says the loop opened a query scope and closed it again.
+    /// Deleting inside a scoped loop over several shapes happens at once: a scoped query is walked by
+    /// entity, which opens no query scope.
     /// </summary>
     [Fact]
-    public void A_delete_inside_a_scoped_multi_shape_query_is_held()
+    public void A_delete_inside_a_scoped_multi_shape_query_happens_at_once()
     {
         var north = Area(1);
 
@@ -340,17 +388,16 @@ public class ServerScopedQueryTests : ServerSdkTest
 
         var visited = 0;
 
-        foreach (var (position, _) in Entities.Query<Position, Patrol>().InScope(north))
+        foreach (var (position, _) in Entities.Query<Position, Patrol>().InScope(north).Entities())
         {
             Assert.True(Entities.Delete(position));
 
-            Assert.Equal(0, Relay.DeleteCalls);
-
             visited++;
+
+            Assert.Equal(visited, Relay.DeleteCalls);
         }
 
         Assert.Equal(2, visited);
-        Assert.Equal(2, Relay.DeleteCalls);
     }
 
     /// <summary>
@@ -375,19 +422,19 @@ public class ServerScopedQueryTests : ServerSdkTest
         Relay.SetDimension(IdentityOf(inMain), DimensionId.Main);
 
         var routes = new List<int>();
-        foreach (var guard in Entities.Query<Guard>().InDimension(instance))
+        foreach (var guard in Entities.Query<Guard>().InDimension(instance).Entities())
             routes.Add(guard.Route);
 
         Assert.Equal([10], routes);
 
         routes.Clear();
-        foreach (var guard in Entities.Query<Guard>().InDimension(DimensionId.Main))
+        foreach (var guard in Entities.Query<Guard>().InDimension(DimensionId.Main).Entities())
             routes.Add(guard.Route);
 
         Assert.Equal([20], routes);
 
         var areas = new List<int>();
-        foreach (var area in Entities.Query<TestArea>().InDimension(instance))
+        foreach (var area in Entities.Query<TestArea>().InDimension(instance).Entities())
             areas.Add(area.AreaId);
 
         Assert.Equal([1], areas);

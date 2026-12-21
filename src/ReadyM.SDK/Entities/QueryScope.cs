@@ -4,10 +4,15 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Entities;
 
-/// <summary>Collects entity deletions during a query, so they can be deferred to after the query ends.</summary>
+/// <summary>
+/// Collects entity deletions during a walk by view (a plain foreach over a query), so they can be deferred to after the
+/// loop ends.
+/// </summary>
 /// <remarks>
-/// Deleting entities inside a query works, with an attempt to reference a deleted entity throwing.
-/// Creating new entities is forbidden, since it may resize the underlying array, thus invalidating chunk pointers.
+/// Deleting entities inside a walk by view works, with an attempt to reference a deleted entity throwing. Creating new
+/// entities is refused, since it may resize the underlying array, thus invalidating the chunk the loop is reading.
+/// A walk by entity (<c>.Entities()</c>) does not open the scope, so neither rule applies to its body, unless it runs
+/// inside a walk by view, whose scope is still open.
 /// </remarks>
 internal struct QueryScope()
 {

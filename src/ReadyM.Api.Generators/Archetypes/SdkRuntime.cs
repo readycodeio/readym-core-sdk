@@ -75,8 +75,9 @@ internal static class SdkRuntime
             : null;
 
     /// <summary>
-    /// The query types a binding is emitted for: the client's for a client side, the server's for a server side, both for
-    /// <see cref="SdkSupportKind.Both"/>, and none for <see cref="SdkSupportKind.Common"/> and <see cref="SdkSupportKind.CommonHost"/>. Whether the project references
+    /// The query types a walk by view over several shapes is emitted for (see <c>ChunkCombinationGenerator</c>): the
+    /// client's for a client side, the server's for a server side, both for <see cref="SdkSupportKind.Both"/>, and none
+    /// for <see cref="SdkSupportKind.Common"/> and <see cref="SdkSupportKind.CommonHost"/>. Whether the project references
     /// that half is not asked: a side that states it is for the client, and does not reference it, gets a binding that
     /// does not compile, and that is the message.
     /// </summary>
@@ -88,11 +89,17 @@ internal static class SdkRuntime
         _ => [],
     };
 
+    /// <summary>The client half's query type, which a client's walk by view is a member of.</summary>
+    public const string ClientQuery = "global::ReadyM.SDK.Client.Entities.EntityQuery";
+
+    /// <summary>The server half's query type, which a server's walk by view is a member of.</summary>
+    public const string ServerQuery = "global::ReadyM.SDK.Server.Entities.EntityQuery";
+
     // Both halves have a query over one to six shapes, which is as many as a view is composed of (ChunkViews goes to
     // six). A binding for an arity a half did not have would not compile.
-    private static QueryTarget Client() => new("global::ReadyM.SDK.Client.Entities.EntityQuery", [1, 2, 3, 4, 5, 6]);
+    private static QueryTarget Client() => new(ClientQuery, [1, 2, 3, 4, 5, 6]);
 
-    private static QueryTarget Server() => new("global::ReadyM.SDK.Server.Entities.EntityQuery", [1, 2, 3, 4, 5, 6]);
+    private static QueryTarget Server() => new(ServerQuery, [1, 2, 3, 4, 5, 6]);
 
     /// <summary>One half's query type, and how many shapes it can be asked for.</summary>
     internal sealed class QueryTarget(string qualified, ImmutableArray<int> arities)

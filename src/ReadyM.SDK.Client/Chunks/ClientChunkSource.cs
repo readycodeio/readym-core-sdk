@@ -13,8 +13,9 @@ namespace ReadyM.SDK.Client.Chunks;
 /// </summary>
 /// <remarks>
 /// Friflo hands over entity ids rather than identities, so the buffer resolves a revision only for
-/// entities a loop actually asks about. Ids cannot go stale while a loop runs, since nothing
-/// structural may happen during one.
+/// entities a loop actually asks about. Ids cannot go stale while a walk by view runs, since its
+/// query scope refuses creates and defers deletes to the end of the loop. A walk by entity
+/// (<c>.Entities()</c>) holds no chunk, and is the loop whose body may change the world.
 /// </remarks>
 internal sealed class ClientChunkSource(EntityStore store, IEntityApi api) : IChunkSource
 {

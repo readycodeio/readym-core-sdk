@@ -86,7 +86,7 @@ public class ServerLifecycleTests : ServerSdkTest
         for (var i = 0; i < 10; i++)
             Entities.Create<Npc>().Hp = i;
 
-        var entities = Entities.Query<Npc>().Identities();
+        var entities = Entities.Query<Npc>().Entities().GetEnumerator();
         var doomed = new List<Npc>();
 
         while (entities.MoveNext())

@@ -68,7 +68,7 @@ public class ChunkQueryTests : ClientSdkTest
         var identities = new List<string>();
         var chunks = new List<string>();
 
-        var walk = Entities.Query<Monster>().Identities();
+        var walk = Entities.Query<Monster>().Entities().GetEnumerator();
 
         while (walk.MoveNext())
         {

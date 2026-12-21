@@ -7,8 +7,8 @@ using Xunit;
 namespace ReadyM.Api.Generators.Tests.Archetypes;
 
 /// <summary>
-/// A view is generated for every shape, whichever side the project is for. What follows the side is only the query
-/// binding, and a target whose runtime cannot carry a view gets none.
+/// A view is generated for every shape, whichever side the project is for. What follows the side is only the walk by
+/// view (a side member, generated in the project for the side), and a target whose runtime cannot carry a view gets none.
 /// </summary>
 public class UniversalViewTests(ITestOutputHelper output)
 {
@@ -57,7 +57,7 @@ public class UniversalViewTests(ITestOutputHelper output)
     private SourceGeneratorTestHelper.GeneratorRunResult Run(string? runtime = null, bool client = false, bool server = false)
         => SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator(), new ChunkCombinationGenerator()],
             output,
             Sdk,
             buildProperties: runtime is null ? null : new Dictionary<string, string> { ["build_property.SdkRuntime"] = runtime },
@@ -151,12 +151,12 @@ public class UniversalViewTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_shared_project_gets_no_query_binding()
+    public void A_shared_project_gets_no_walk_by_view()
     {
         var text = Generated(Run());
 
-        Assert.DoesNotContain("VitalsChunkQuery", text);
-        Assert.DoesNotContain("NpcChunkQuery", text);
+        Assert.DoesNotContain("ClientMembers", text);
+        Assert.DoesNotContain("ServerMembers", text);
         Assert.DoesNotContain("GetEnumerator", text);
     }
 
@@ -181,7 +181,7 @@ public class UniversalViewTests(ITestOutputHelper output)
         Assert.Contains("public int Faction", npc);
     }
 
-    // -- the binding follows the stated side, whatever is referenced ------------------------------------
+    // -- the walk by view follows the stated side, whatever is referenced --------------------------------
 
     [Theory]
     [InlineData("Client", ClientQuery, ServerQuery)]
@@ -206,15 +206,15 @@ public class UniversalViewTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Common_gets_no_binding_even_with_both_halves_referenced()
+    public void Common_gets_no_walk_even_with_both_halves_referenced()
     {
         var text = Generated(Run("Common", client: true, server: true));
 
         Assert.Contains("readonly ref struct NpcView", text);
-        Assert.DoesNotContain("NpcChunkQuery", text);
+        Assert.DoesNotContain("GetEnumerator", text);
     }
 
-    /// <summary>A binding for a half the project does not reference does not compile, which is the message.</summary>
+    /// <summary>A walk for a half the project does not reference does not compile, which is the message.</summary>
     [Fact]
     public void A_stated_host_without_its_half_gets_the_binding_and_it_does_not_compile()
     {

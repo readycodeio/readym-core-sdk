@@ -7,12 +7,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>
-/// Puts a query over several shapes on the chunk path.
+/// The walk by view of a query over several shapes: the <c>GetEnumerator</c> a plain foreach over it binds.
 /// </summary>
 /// <remarks>
-/// A single shape has one declaration to hang its binding off, and a combination has none, so this
-/// one is driven by use: it looks for the combinations a compilation actually queries and emits a
-/// binding for each. Bounded by what is written rather than by every pair that could be.
+/// A single shape has one declaration to hang its walk off (a side member, see <see cref="SideMemberEmitter"/>), and
+/// a combination has none, so this one is driven by use: it looks for the combinations a compilation actually queries
+/// with <c>.Query&lt;A, B&gt;()</c> and emits a walk for each. Bounded by what is written rather than by every pair that
+/// could be. A loop over a combination that is not queried that way in the compilation binds nothing and does not
+/// compile; <c>.Entities()</c> walks any query by entity.
 /// </remarks>
 [Generator]
 internal class ChunkCombinationGenerator : IIncrementalGenerator
@@ -64,7 +66,7 @@ internal class ChunkCombinationGenerator : IIncrementalGenerator
         foreach (var argument in name.TypeArgumentList.Arguments)
         {
             if (context.SemanticModel.GetSymbolInfo(argument, ct).Symbol is not INamedTypeSymbol shape
-                || !HasChunkView(shape))
+                || !HasChunkView(shape, context.SemanticModel.Compilation))
                 return null;
 
             shapes.Add(shape);
@@ -73,13 +75,15 @@ internal class ChunkCombinationGenerator : IIncrementalGenerator
         return new Combination(shapes.ToImmutable());
     }
 
-    /// <summary>Whether the generator emitted a view for this shape in whichever assembly declared it.</summary>
-    private static bool HasChunkView(INamedTypeSymbol shape)
-    {
-        return shape.GetAttributes().Any(attribute
-            => attribute.AttributeClass?.ToDisplayString() is ArchetypeNames.ArchetypeAttribute
-                or ArchetypeNames.MixinAttribute);
-    }
+    /// <summary>
+    /// Whether the generator emitted a view for this shape in whichever assembly declared it: this compilation's own
+    /// shapes have one (the target carries views, which is asked first), and a shape read from metadata has one when its
+    /// assembly does.
+    /// </summary>
+    private static bool HasChunkView(INamedTypeSymbol shape, Compilation compilation)
+        => SideMembersGenerator.IsShape(shape)
+           && (SymbolEqualityComparer.Default.Equals(shape.ContainingAssembly, compilation.Assembly)
+               || SideMembersGenerator.HasView(shape));
 
     /// <summary>The binding of a combination for each query the side is for, or null where the side has none.</summary>
     private static string? Emit(Combination combination, ImmutableArray<SdkRuntime.QueryTarget> queries)
