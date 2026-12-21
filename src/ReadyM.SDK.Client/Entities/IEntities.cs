@@ -1,4 +1,4 @@
-﻿using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Client.Entities;
@@ -7,8 +7,8 @@ namespace ReadyM.SDK.Client.Entities;
 public interface IEntities : IEntitiesBase
 {
     /// <summary>
-    /// Every entity of a shape. Walked by chunk when the shape and the runtime allow it, by identity
-    /// otherwise, which is decided when the loop is compiled rather than when it runs.
+    /// Every entity of a shape. A plain foreach walks it by view, and <c>.Entities()</c> walks it by entity: see
+    /// <see cref="EntityQuery{T}"/>.
     /// </summary>
     EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable;
 
@@ -17,7 +17,7 @@ public interface IEntities : IEntitiesBase
     /// chunk view of either. False when it was already gone.
     /// </summary>
     /// <remarks>
-    /// Inside a query the removal is held until the loop ends. The anti-constraint is the only part
+    /// Inside a walk by view the removal is held until the loop ends; inside a walk by entity alone it is immediate. The anti-constraint is the only part
     /// that differs by target, and a netstandard2.0 build has no chunk views to pass anyway.
     /// </remarks>
 #if NET

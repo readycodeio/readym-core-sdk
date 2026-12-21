@@ -1,4 +1,4 @@
-﻿using Friflo.Engine.ECS;
+using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Archetypes;
@@ -119,17 +119,17 @@ public abstract class ServerSdkTest : IDisposable
     protected static ComponentSet ComponentsOf<T>() where T : struct, IArchetypeQueryable => default(T).Components;
 
     /// <summary>
-    /// Counts by walking identities, whatever the shape supports.
+    /// Counts by walking by entity, whatever the shape is.
     /// </summary>
     /// <remarks>
-    /// T is a type parameter here, not a concrete shape, so the foreach binds the general extension
-    /// rather than a generated one. Which path a loop takes is decided where the shape is named.
+    /// T is a type parameter here, not a concrete shape, so the query has no walk by view: a plain
+    /// foreach over it does not compile, and the walk by entity is asked for by name.
     /// </remarks>
     protected int CountIdentities<T>(EntityQuery<T> query) where T : struct, IArchetypeQueryable
     {
         var count = 0;
 
-        foreach (var _ in query)
+        foreach (var _ in query.Entities())
             count++;
 
         return count;

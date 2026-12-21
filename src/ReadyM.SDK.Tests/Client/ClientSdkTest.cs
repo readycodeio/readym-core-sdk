@@ -1,4 +1,4 @@
-﻿using ReadyM.SDK.Client;
+using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using ReadyM.SDK.Archetypes.Core;
@@ -164,7 +164,7 @@ public abstract class ClientSdkTest : IDisposable
     protected int Count<T>(EntityQuery<T> query) where T : struct, IArchetypeQueryable
     {
         var count = 0;
-        foreach (var _ in query) count++;
+        foreach (var _ in query.Entities()) count++;
         return count;
     }
 

@@ -9,7 +9,16 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <IsPackable>false</IsPackable>
+        <!-- Names the project that generates what this project's shapes have on each side, the walk by view among
+             them. The one project that uses these shapes, ReadyM.SDK.Tests, is for both sides. -->
+        <SdkClientCompanion>ReadyM.SDK.Tests</SdkClientCompanion>
+        <SdkServerCompanion>ReadyM.SDK.Tests</SdkServerCompanion>
     </PropertyGroup>
+
+    <ItemGroup>
+        <CompilerVisibleProperty Include="SdkClientCompanion" />
+        <CompilerVisibleProperty Include="SdkServerCompanion" />
+    </ItemGroup>
 
     <!-- Deliberately no InternalsVisibleTo from the SDK: this stands in for a mod assembly, so it
          reaches declarations only through what the generators emit as public. -->

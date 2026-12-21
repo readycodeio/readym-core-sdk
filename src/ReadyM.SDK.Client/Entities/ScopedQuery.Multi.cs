@@ -1,11 +1,11 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Client.Entities;
 
 /// <summary>
-/// Every entity a scope holds that carries all 2 shapes. Walked by identity: a scope's entities
+/// Every entity a scope holds that carries all 2 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
 /// are scattered through the archetypes they belong to, so there are no chunks to hand back.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2>
@@ -24,7 +24,27 @@ public readonly struct ScopedQuery<T1, T2>
         _scope = scope;
     }
 
-    public Enumerator GetEnumerator() => new(_api?.Api, _scope);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api?.Api, _scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly IEntityApi? _api;
+        private readonly Scope _scope;
+
+        internal EntityWalk(IEntityApi? api, Scope scope)
+        {
+            _api = api;
+            _scope = scope;
+        }
+
+        public Enumerator GetEnumerator() => new(_api, _scope);
+    }
 
     /// <exclude />
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -48,8 +68,6 @@ public readonly struct ScopedQuery<T1, T2>
 
             _buffer = api.CollectInScope(scope.Handle.RawEntity, Components);
 
-            api.EnterQuery();
-
             _api = api;
             _index = -1;
         }
@@ -66,21 +84,31 @@ public readonly struct ScopedQuery<T1, T2>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 3 shapes. Walked by identity: a scope's entities
+/// Every entity a scope holds that carries all 3 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
 /// are scattered through the archetypes they belong to, so there are no chunks to hand back.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3>
@@ -100,7 +128,27 @@ public readonly struct ScopedQuery<T1, T2, T3>
         _scope = scope;
     }
 
-    public Enumerator GetEnumerator() => new(_api?.Api, _scope);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api?.Api, _scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly IEntityApi? _api;
+        private readonly Scope _scope;
+
+        internal EntityWalk(IEntityApi? api, Scope scope)
+        {
+            _api = api;
+            _scope = scope;
+        }
+
+        public Enumerator GetEnumerator() => new(_api, _scope);
+    }
 
     /// <exclude />
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -124,8 +172,6 @@ public readonly struct ScopedQuery<T1, T2, T3>
 
             _buffer = api.CollectInScope(scope.Handle.RawEntity, Components);
 
-            api.EnterQuery();
-
             _api = api;
             _index = -1;
         }
@@ -143,21 +189,31 @@ public readonly struct ScopedQuery<T1, T2, T3>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 4 shapes. Walked by identity: a scope's entities
+/// Every entity a scope holds that carries all 4 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
 /// are scattered through the archetypes they belong to, so there are no chunks to hand back.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4>
@@ -178,7 +234,27 @@ public readonly struct ScopedQuery<T1, T2, T3, T4>
         _scope = scope;
     }
 
-    public Enumerator GetEnumerator() => new(_api?.Api, _scope);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api?.Api, _scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly IEntityApi? _api;
+        private readonly Scope _scope;
+
+        internal EntityWalk(IEntityApi? api, Scope scope)
+        {
+            _api = api;
+            _scope = scope;
+        }
+
+        public Enumerator GetEnumerator() => new(_api, _scope);
+    }
 
     /// <exclude />
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -202,8 +278,6 @@ public readonly struct ScopedQuery<T1, T2, T3, T4>
 
             _buffer = api.CollectInScope(scope.Handle.RawEntity, Components);
 
-            api.EnterQuery();
-
             _api = api;
             _index = -1;
         }
@@ -222,21 +296,31 @@ public readonly struct ScopedQuery<T1, T2, T3, T4>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 5 shapes. Walked by identity: a scope's entities
+/// Every entity a scope holds that carries all 5 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
 /// are scattered through the archetypes they belong to, so there are no chunks to hand back.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
@@ -258,7 +342,27 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
         _scope = scope;
     }
 
-    public Enumerator GetEnumerator() => new(_api?.Api, _scope);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api?.Api, _scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly IEntityApi? _api;
+        private readonly Scope _scope;
+
+        internal EntityWalk(IEntityApi? api, Scope scope)
+        {
+            _api = api;
+            _scope = scope;
+        }
+
+        public Enumerator GetEnumerator() => new(_api, _scope);
+    }
 
     /// <exclude />
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -282,8 +386,6 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
 
             _buffer = api.CollectInScope(scope.Handle.RawEntity, Components);
 
-            api.EnterQuery();
-
             _api = api;
             _index = -1;
         }
@@ -303,21 +405,31 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 6 shapes. Walked by identity: a scope's entities
+/// Every entity a scope holds that carries all 6 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
 /// are scattered through the archetypes they belong to, so there are no chunks to hand back.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
@@ -340,7 +452,27 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
         _scope = scope;
     }
 
-    public Enumerator GetEnumerator() => new(_api?.Api, _scope);
+    /// <summary>
+    /// Walks the query by entity: the loop variable is a tuple of the shapes, which outlives the loop. The ids are collected when
+    /// the loop starts and the loop opens no query scope, so its body may create and delete entities: one created
+    /// in it is not visited, and one deleted before the walk reaches it is skipped.
+    /// </summary>
+    public EntityWalk Entities() => new(_api?.Api, _scope);
+
+    /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
+    public readonly struct EntityWalk
+    {
+        private readonly IEntityApi? _api;
+        private readonly Scope _scope;
+
+        internal EntityWalk(IEntityApi? api, Scope scope)
+        {
+            _api = api;
+            _scope = scope;
+        }
+
+        public Enumerator GetEnumerator() => new(_api, _scope);
+    }
 
     /// <exclude />
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -364,8 +496,6 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
 
             _buffer = api.CollectInScope(scope.Handle.RawEntity, Components);
 
-            api.EnterQuery();
-
             _api = api;
             _index = -1;
         }
@@ -386,15 +516,25 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
             }
         }
 
-        public bool MoveNext() => _buffer is not null && ++_index < _buffer.Count;
+        /// <summary>
+        /// The next entity still alive: the ids were collected when the loop started, so one deleted since, by the
+        /// body or by anything else, is skipped. Every shape of a tuple is the same entity, so one check covers them.
+        /// </summary>
+        public bool MoveNext()
+        {
+            if (_buffer is null)
+                return false;
+
+            while (++_index < _buffer.Count)
+                if (_api!.IsAlive(_buffer[_index]))
+                    return true;
+
+            return false;
+        }
 
         public readonly void Dispose()
         {
-            if (_buffer is null)
-                return;
-
-            _buffer.Return();
-            _api!.LeaveQuery();
+            _buffer?.Return();
         }
     }
 }

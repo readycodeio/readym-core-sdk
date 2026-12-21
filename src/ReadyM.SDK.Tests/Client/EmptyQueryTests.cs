@@ -1,4 +1,4 @@
-﻿using ReadyM.SDK.Client.Entities;
+using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -28,11 +28,11 @@ public class EmptyQueryTests : ClientSdkTest
     }
 
     [Fact]
-    public void A_default_query_walked_by_identity_visits_nothing()
+    public void A_default_query_walked_by_entity_visits_nothing()
     {
         SpawnMonster();
 
-        var entities = Nothing.Identities();
+        var entities = Nothing.Entities().GetEnumerator();
         var count = 0;
 
         while (entities.MoveNext())
@@ -61,7 +61,7 @@ public class EmptyQueryTests : ClientSdkTest
     {
         var count = 0;
 
-        foreach (var _ in NoScope)
+        foreach (var _ in NoScope.Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -76,7 +76,7 @@ public class EmptyQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(default))
+        foreach (var _ in Entities.Query<Guard>().InScope(default).Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -87,7 +87,7 @@ public class EmptyQueryTests : ClientSdkTest
     public void An_empty_query_leaves_no_scope_open()
     {
         foreach (var _ in Nothing) { }
-        foreach (var _ in NoScope) { }
+        foreach (var _ in NoScope.Entities()) { }
 
         var monster = SpawnMonster();
 
@@ -102,7 +102,7 @@ public class EmptyQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var (_, _) in NoScopeMulti)
+        foreach (var (_, _) in NoScopeMulti.Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -112,7 +112,7 @@ public class EmptyQueryTests : ClientSdkTest
     public void An_empty_multi_shape_scoped_query_leaves_no_scope_open()
     {
         foreach (var (_, _) in NothingMulti) { }
-        foreach (var (_, _) in NoScopeMulti) { }
+        foreach (var (_, _) in NoScopeMulti.Entities()) { }
 
         var monster = SpawnMonster();
 
@@ -133,10 +133,10 @@ public class EmptyQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var _ in default(EntityQuery<Guard>).InScope(area))
+        foreach (var _ in default(EntityQuery<Guard>).InScope(area).Entities())
             count++;
 
-        foreach (var (_, _) in default(EntityQuery<Health, Placement>).InScope(area))
+        foreach (var (_, _) in default(EntityQuery<Health, Placement>).InScope(area).Entities())
             count++;
 
         Assert.Equal(0, count);

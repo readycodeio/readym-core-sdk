@@ -19,6 +19,10 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// there where it works, and a call on the wrong side is a compile error. Nothing is generated for the shapes of an
 /// assembly the project merely references, so each side's members are generated once, by the one project the shared
 /// assembly names (see <see cref="SideCompanions"/>).
+/// <para>
+/// The walk by view is such a member on both sides: each half has its own query type, so the <c>GetEnumerator</c> a
+/// plain foreach binds is generated once per side, here, for every shape that has a view, and nowhere else.
+/// </para>
 /// </remarks>
 [Generator]
 internal sealed class SideMembersGenerator : IIncrementalGenerator
@@ -127,6 +131,13 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
             yield return type;
     }
 
+    /// <summary>
+    /// Whether a shape read from metadata has a view: its assembly was built for a target that carries views. A shape of
+    /// an assembly built only for netstandard2.0 has none, so there is no walk by view to generate for it.
+    /// </summary>
+    internal static bool HasView(INamedTypeSymbol shape)
+        => !shape.ContainingNamespace.GetTypeMembers(ArchetypeNames.ViewOf(shape)).IsEmpty;
+
     internal static bool IsShape(INamedTypeSymbol type)
         => type.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString()
             is ArchetypeNames.ArchetypeAttribute or ArchetypeNames.MixinAttribute);
@@ -182,14 +193,14 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
             if (!sided && models.Count > 0)
             {
                 declaration = SideCompanions.Declare(name, options);
-                Unnamed(problems, name, SideCompanions.Resolve(name, options), models);
+                Unnamed(problems, name, SideCompanions.Resolve(name, options), models, views);
             }
 
             if (sided && SideCompanions.Stated(options))
                 problems.Add(new Problem(CompanionStatedOutsideShared, kind.ToString()));
 
             foreach (var model in models)
-                Add(targets, model, views, client: true, server: true);
+                Add(targets, model, views, viewed: views, client: true, server: true);
 
             var referenced = compilation.SourceModule.ReferencedAssemblySymbols;
 
@@ -210,8 +221,11 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
                 // Only the side it is named for: the other side's members are its own companion's to generate.
                 if (client || server)
                 {
+                    // Only what this project can name: a shape of another assembly is generated for where it is public, or
+                    // where the assembly gives this one its internals.
                     foreach (var symbol in Shapes(assembly.GlobalNamespace))
-                        Add(targets, DeclarationModel.For(symbol), views, client, server);
+                        if (compilation.IsSymbolAccessibleWithin(symbol, compilation.Assembly))
+                            Add(targets, DeclarationModel.For(symbol), views, viewed: views && HasView(symbol), client, server);
                 }
 
                 Missing(problems, assembly, named, kind, referenced, client, server);
@@ -244,27 +258,31 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
             ImmutableArray<Problem>.Builder problems,
             string shared,
             SideCompanions.Names names,
-            List<DeclarationModel> models)
+            List<DeclarationModel> models,
+            bool viewed)
         {
             if (names.Client is null
                 && !names.ClientOff
                 && SideMemberEmitter.ClientHasKinds
-                && Example(models, client: true) is { } clientMember)
+                && Example(models, viewed, client: true) is { } clientMember)
                 problems.Add(new Problem(CompanionNotNamed, shared, "client", clientMember, SideCompanions.ClientSetting));
 
             if (names.Server is null
                 && !names.ServerOff
                 && SideMemberEmitter.ServerHasKinds
-                && Example(models, client: false) is { } serverMember)
+                && Example(models, viewed, client: false) is { } serverMember)
                 problems.Add(new Problem(CompanionNotNamed, shared, "server", serverMember, SideCompanions.ServerSetting));
         }
 
-        /// <summary>One member the shapes have on a side, as <c>Receiver.Member</c>, or null when they have none.</summary>
-        private static string? Example(List<DeclarationModel> models, bool client)
+        /// <summary>One member the shapes have on a side, as a message names it, or null when they have none.</summary>
+        /// <param name="viewed">Whether the shapes have views: whether the shared project's target carries them.</param>
+        private static string? Example(List<DeclarationModel> models, bool viewed, bool client)
             => models
                 .OrderBy(model => model.QualifiedName, StringComparer.Ordinal)
-                .SelectMany(model => client ? SideMemberEmitter.ClientMembers(model) : SideMemberEmitter.ServerMembers(model))
-                .Select(member => $"{member.Receiver.Name}.{member.Name}")
+                .SelectMany(model => client
+                    ? SideMemberEmitter.ClientMembers(model, viewed)
+                    : SideMemberEmitter.ServerMembers(model, viewed))
+                .Select(member => member.Display)
                 .FirstOrDefault();
 
         /// <summary>
@@ -287,7 +305,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
                 && named.Client is { } client
                 && !References(referenced, client)
                 && SideMemberEmitter.ClientHasKinds
-                && Shapes(shared.GlobalNamespace).Any(shape => !SideMemberEmitter.ClientMembers(DeclarationModel.For(shape)).IsEmpty))
+                && Shapes(shared.GlobalNamespace).Any(shape => !SideMemberEmitter.ClientMembers(DeclarationModel.For(shape), HasView(shape)).IsEmpty))
                 problems.Add(new Problem(CompanionNotReferenced, shared.Name, client, "client", SideCompanions.ClientSetting));
 
             if (SdkRuntime.HasServer(kind)
@@ -295,7 +313,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
                 && named.Server is { } server
                 && !References(referenced, server)
                 && SideMemberEmitter.ServerHasKinds
-                && Shapes(shared.GlobalNamespace).Any(shape => !SideMemberEmitter.ServerMembers(DeclarationModel.For(shape)).IsEmpty))
+                && Shapes(shared.GlobalNamespace).Any(shape => !SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), HasView(shape)).IsEmpty))
                 problems.Add(new Problem(CompanionNotReferenced, shared.Name, server, "server", SideCompanions.ServerSetting));
         }
 
@@ -303,10 +321,17 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
             => referenced.Any(assembly => SideCompanions.Matches(companion, assembly.Name));
 
         /// <summary>A shape's members of the sides asked for, as the text to add.</summary>
-        private static void Add(ImmutableArray<Target>.Builder targets, DeclarationModel model, bool views, bool client, bool server)
+        /// <param name="viewed">Whether the shape has a view, which its walk by view yields.</param>
+        private static void Add(
+            ImmutableArray<Target>.Builder targets,
+            DeclarationModel model,
+            bool views,
+            bool viewed,
+            bool client,
+            bool server)
         {
-            var clientText = client ? SideMemberEmitter.Client(model, views) : null;
-            var serverText = server ? SideMemberEmitter.Server(model, views) : null;
+            var clientText = client ? SideMemberEmitter.Client(model, views, viewed) : null;
+            var serverText = server ? SideMemberEmitter.Server(model, views, viewed) : null;
 
             if (clientText is not null || serverText is not null)
                 targets.Add(new Target(model.Symbol, clientText, serverText));

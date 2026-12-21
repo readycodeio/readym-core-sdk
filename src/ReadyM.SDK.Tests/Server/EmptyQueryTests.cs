@@ -8,7 +8,7 @@ namespace ReadyM.SDK.Tests.Server;
 /// </summary>
 /// <remarks>
 /// What this is for: an api hands out a query instead of a sequence, so the loop that walks it keeps
-/// the chunk path. A property that sometimes has nothing to look in needs a value meaning exactly
+/// the walk by view. A property that sometimes has nothing to look in needs a value meaning exactly
 /// that, and default is it.
 /// </remarks>
 public class EmptyQueryTests : ServerSdkTest
@@ -34,7 +34,7 @@ public class EmptyQueryTests : ServerSdkTest
         Assert.Equal(0, count);
     }
 
-    /// <summary>The chunk path is what a foreach over a shape with a view binds, so it needs the same.</summary>
+    /// <summary>The walk by view is what a plain foreach binds, so it needs the same.</summary>
     [Fact]
     public void A_default_query_crosses_nothing()
     {
@@ -47,7 +47,7 @@ public class EmptyQueryTests : ServerSdkTest
     }
 
     [Fact]
-    public void A_default_query_walked_by_identity_visits_nothing()
+    public void A_default_query_walked_by_entity_visits_nothing()
     {
         Spawn<Npc>();
 
@@ -72,7 +72,7 @@ public class EmptyQueryTests : ServerSdkTest
     {
         var count = 0;
 
-        foreach (var _ in NoScope)
+        foreach (var _ in NoScope.Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -91,7 +91,7 @@ public class EmptyQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(default))
+        foreach (var _ in Entities.Query<Guard>().InScope(default).Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -102,7 +102,7 @@ public class EmptyQueryTests : ServerSdkTest
     public void An_empty_query_leaves_no_scope_open()
     {
         foreach (var _ in Nothing) { }
-        foreach (var _ in NoScope) { }
+        foreach (var _ in NoScope.Entities()) { }
 
         var npc = Spawn<Npc>();
 
@@ -117,7 +117,7 @@ public class EmptyQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var (_, _) in NoScopeMulti)
+        foreach (var (_, _) in NoScopeMulti.Entities())
             count++;
 
         Assert.Equal(0, count);
@@ -127,7 +127,7 @@ public class EmptyQueryTests : ServerSdkTest
     public void An_empty_multi_shape_scoped_query_leaves_no_scope_open()
     {
         foreach (var (_, _) in NothingMulti) { }
-        foreach (var (_, _) in NoScopeMulti) { }
+        foreach (var (_, _) in NoScopeMulti.Entities()) { }
 
         Relay.ResetCounters();
 
@@ -150,10 +150,10 @@ public class EmptyQueryTests : ServerSdkTest
 
         var count = 0;
 
-        foreach (var _ in default(EntityQuery<Guard>).InScope(area))
+        foreach (var _ in default(EntityQuery<Guard>).InScope(area).Entities())
             count++;
 
-        foreach (var (_, _) in default(EntityQuery<Position, Vitals>).InScope(area))
+        foreach (var (_, _) in default(EntityQuery<Position, Vitals>).InScope(area).Entities())
             count++;
 
         Assert.Equal(0, count);

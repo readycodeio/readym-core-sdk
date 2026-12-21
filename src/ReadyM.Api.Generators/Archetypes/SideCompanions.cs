@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -154,6 +155,60 @@ internal static class SideCompanions
 
         return null;
     }
+
+    /// <summary>Whether a project has a side's members of a shape, and if not, why: see <see cref="ReachOf"/>.</summary>
+    public enum Reach
+    {
+        /// <summary>The members are generated here or in a companion this project references.</summary>
+        Here,
+
+        /// <summary>The project has no such side.</summary>
+        NoSide,
+
+        /// <summary>The shared assembly switched the side off: <c>None</c> was stated.</summary>
+        Off,
+
+        /// <summary>The shared assembly names no companion for the side.</summary>
+        NotNamed,
+
+        /// <summary>The shared assembly names a companion this project does not reference.</summary>
+        NotReferenced,
+    }
+
+    /// <summary>
+    /// Whether this project has the members of one side of the shapes an assembly declares, and if not, why, with the
+    /// companion's name for <see cref="Reach.NotReferenced"/>. A project for the side has the members of its own shapes,
+    /// and of a shared assembly's shapes when it is that assembly's companion for the side or references it.
+    /// </summary>
+    public static (Reach Reach, string? Companion) ReachOf(
+        Compilation compilation,
+        SdkSupportKind kind,
+        IAssemblySymbol declaring,
+        bool client)
+    {
+        if (!(client ? SdkRuntime.HasClient(kind) : SdkRuntime.HasServer(kind)))
+            return (Reach.NoSide, null);
+
+        if (SymbolEqualityComparer.Default.Equals(declaring, compilation.Assembly))
+            return (Reach.Here, null);
+
+        var named = Of(declaring);
+
+        if (client ? named is { ClientOff: true } : named is { ServerOff: true })
+            return (Reach.Off, null);
+
+        if ((client ? named?.Client : named?.Server) is not { } companion)
+            return (Reach.NotNamed, null);
+
+        if (Matches(companion, compilation.AssemblyName)
+            || compilation.SourceModule.ReferencedAssemblySymbols.Any(assembly => Matches(companion, assembly.Name)))
+            return (Reach.Here, companion);
+
+        return (Reach.NotReferenced, companion);
+    }
+
+    /// <summary>The build property that names a side's companion.</summary>
+    public static string SettingOf(bool client) => client ? ClientSetting : ServerSetting;
 
     private static void Argument(List<string> arguments, string side, string? name, bool off)
     {
