@@ -179,6 +179,32 @@ public sealed class GeneratorDriverTests
         Assert.Empty(sources);
     }
 
+    [Fact]
+    public void An_internal_interface_is_exported_with_an_internal_proxy_its_own_dispatch_and_a_schema_section_apart()
+    {
+        var (diagnostics, sources, errors) = Run("""
+            using ReadyM.Abi;
+            namespace Mods;
+            [SdkExport] public interface ILog { void Info(string message); }
+            [SdkExport] internal interface IEcs { int ComponentId(string name); }
+            """);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(errors);
+        var proxies = sources.Single(s => s.HintName == "SdkProxies.g.cs").SourceText.ToString();
+        Assert.Contains("internal sealed unsafe class IEcsProxy : global::Mods.IEcs", proxies);
+        Assert.Contains("public sealed unsafe class ILogProxy : global::Mods.ILog", proxies);
+        Assert.Contains("Contracts => new global::System.Type[] { typeof(global::Mods.IEcs), typeof(global::Mods.ILog) }", proxies);
+
+        var exports = sources.Single(s => s.HintName == "SdkExports.g.cs").SourceText.ToString();
+        Assert.Contains("RmDispatch> Build(global::Mods.ILog @log)", exports);
+        Assert.Contains("internal static global::System.Collections.Generic.Dictionary<ulong, global::ReadyM.Abi.RmDispatch> For(global::Mods.IEcs @ecs)", exports);
+
+        var schema = sources.Single(s => s.HintName == "SdkSchema.g.cs").SourceText.ToString().ReplaceLineEndings("\n");
+        Assert.Contains("return {\n  log = {", schema);
+        Assert.Contains("  __internal = {\n    ecs = {\n      component_id = { fn = 0x", schema);
+    }
+
     // The XML docs a compilation wrote, by member id, as the compiler reads them beside a referenced dll
     private sealed class XmlDocs(byte[] xml) : DocumentationProvider
     {

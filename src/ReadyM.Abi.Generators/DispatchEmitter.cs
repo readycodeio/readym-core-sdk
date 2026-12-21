@@ -20,7 +20,17 @@ internal static class DispatchEmitter
         sb.AppendLine("public static unsafe class SdkExports");
         sb.AppendLine("{");
         var parameters = string.Join(", ", models.Select(m => $"global::{m.FullName} @{m.ImplName}"));
-        sb.AppendLine($"    public static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> Build({parameters})");
+        var visible = models.Where(m => !m.Internal).ToList();
+        sb.AppendLine("    /// <summary>The rows of every public interface. An internal one's rows come from its own For.</summary>");
+        sb.AppendLine($"    public static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> Build({string.Join(", ", visible.Select(m => $"global::{m.FullName} @{m.ImplName}"))})");
+        sb.AppendLine("    {");
+        sb.AppendLine($"        var all = BuildAll({string.Join(", ", models.Select(m => m.Internal ? "null!" : $"@{m.ImplName}"))});");
+        foreach (var method in models.Where(m => m.Internal).SelectMany(m => m.Methods))
+            sb.AppendLine($"        all.Remove(SdkFn.{method.FnConst});");
+        sb.AppendLine("        return all;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine($"    private static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> BuildAll({parameters})");
         sb.AppendLine("    {");
         sb.AppendLine($"        var table = new global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch>();");
 
@@ -108,10 +118,10 @@ internal static class DispatchEmitter
             var mine = new HashSet<string>(model.Methods.Select(m => m.FnConst));
             sb.AppendLine();
             sb.AppendLine($"    /// <summary>The dispatch rows of {model.Name} alone, over one implementation.</summary>");
-            sb.AppendLine($"    public static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> For(global::{model.FullName} @{model.ImplName})");
+            sb.AppendLine($"    {(model.Internal ? "internal" : "public")} static global::System.Collections.Generic.Dictionary<ulong, {Abi}.RmDispatch> For(global::{model.FullName} @{model.ImplName})");
             sb.AppendLine("    {");
             var args = string.Join(", ", models.Select(m => m == model ? $"@{model.ImplName}" : "null!"));
-            sb.AppendLine($"        var all = Build({args});");
+            sb.AppendLine($"        var all = BuildAll({args});");
             sb.AppendLine($"        return global::System.Linq.Enumerable.ToDictionary(global::System.Linq.Enumerable.Where(all, row => {(mine.Count == 0 ? "false" : string.Join(" || ", mine.Select(c => $"row.Key == SdkFn.{c}")))}), row => row.Key, row => row.Value);");
             sb.AppendLine("    }");
         }

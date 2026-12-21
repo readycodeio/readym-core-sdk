@@ -103,7 +103,9 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             return new BuildResult(null, [.. diagnostics]);
 
         var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString();
-        var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]));
+        // An internal interface is for the mod-side SDKs alone: exported as any other, with nothing of it visible to a mod
+        var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]),
+            Internal: type.DeclaredAccessibility != Accessibility.Public);
         return new BuildResult(model, []);
     }
 

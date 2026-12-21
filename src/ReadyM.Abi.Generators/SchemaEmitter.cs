@@ -22,19 +22,32 @@ internal static class SchemaEmitter
         return sb.ToString();
     }
 
+    private static void Modules(StringBuilder lua, IEnumerable<ExportModel> models, string indent)
+    {
+        foreach (var model in models)
+        {
+            lua.AppendLine($"{indent}{model.Module} = {{");
+            foreach (var method in model.Methods)
+            {
+                var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p)}\""));
+                lua.AppendLine($"{indent}  {method.LuaName} = {{ fn = 0x{method.Fn:x16}, params = {{ {parameters} }}, ret = \"{KindText.Lua(method.Ret)}\" }},");
+            }
+
+            lua.AppendLine($"{indent}}},");
+        }
+    }
+
     public static string Emit(string ns, IReadOnlyList<ExportModel> models)
     {
         var lua = new StringBuilder();
         lua.AppendLine("return {");
-        foreach (var model in models)
-        {
-            lua.AppendLine($"  {model.Module} = {{");
-            foreach (var method in model.Methods)
-            {
-                var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p)}\""));
-                lua.AppendLine($"    {method.LuaName} = {{ fn = 0x{method.Fn:x16}, params = {{ {parameters} }}, ret = \"{KindText.Lua(method.Ret)}\" }},");
-            }
+        Modules(lua, models.Where(m => !m.Internal), "  ");
 
+        // What only a runtime's own code calls: kept out of readym, so no mod's Lua reaches it
+        if (models.Any(m => m.Internal))
+        {
+            lua.AppendLine("  __internal = {");
+            Modules(lua, models.Where(m => m.Internal), "    ");
             lua.AppendLine("  },");
         }
 

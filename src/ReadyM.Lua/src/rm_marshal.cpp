@@ -410,6 +410,12 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
             continue;
         }
 
+        if (std::strcmp(module, "__internal") == 0)
+        {
+            instance->internal_ref = luaL_ref(L, LUA_REGISTRYINDEX);   // never in readym: no mod's code reaches it
+            continue;
+        }
+
         int functionsIndex = lua_gettop(L);
         lua_newtable(L);
         int moduleIndex = lua_gettop(L);

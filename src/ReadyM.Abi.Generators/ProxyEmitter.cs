@@ -23,6 +23,9 @@ internal static class ProxyEmitter
         sb.AppendLine("/// <summary>The proxy for a contract type, so the C# runtime never reflects over proxy types.</summary>");
         sb.AppendLine("public static unsafe class SdkProxies");
         sb.AppendLine("{");
+        sb.AppendLine("    /// <summary>Every contract TryCreate answers, internal ones included, for a container that registers them all.</summary>");
+        sb.AppendLine($"    public static global::System.Type[] Contracts => new global::System.Type[] {{ {string.Join(", ", models.Select(m => $"typeof(global::{m.FullName})"))} }};");
+        sb.AppendLine();
         sb.AppendLine($"    public static bool TryCreate(global::System.Type contract, {Abi}.RmHostApi* host, nint caller, out object? proxy)");
         sb.AppendLine("    {");
         foreach (var model in models)
@@ -40,7 +43,7 @@ internal static class ProxyEmitter
     private static void EmitProxy(StringBuilder sb, ExportModel model)
     {
         sb.AppendLine($"/// <summary>{model.Name} through the host's invoke.</summary>");
-        sb.AppendLine($"public sealed unsafe class {model.Name}Proxy : global::{model.FullName}");
+        sb.AppendLine($"{(model.Internal ? "internal" : "public")} sealed unsafe class {model.Name}Proxy : global::{model.FullName}");
         sb.AppendLine("{");
         sb.AppendLine($"    private readonly {Abi}.RmHostApi* _host;");
         sb.AppendLine("    private readonly nint _caller;");

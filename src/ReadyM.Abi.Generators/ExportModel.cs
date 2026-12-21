@@ -25,7 +25,7 @@ internal enum Kind
 /// generator writes the interface too: a Lua file ("TestMod2.Counter in main.lua") or another mod ("OtherMod.IGreeter of
 /// OtherMod"); null for this assembly's own [SdkExport] one.
 /// </summary>
-internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null);
+internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null, bool Internal = false);
 
 /// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters, return and doc lines.</summary>
 internal sealed record ExportMethod(string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, Kind Ret, EquatableArray<string> Doc = default);

@@ -35,6 +35,7 @@ struct LuaModInstance
     const rm_host_api* host = nullptr; // borrowed, process lifetime
     int mod_ref = LUA_NOREF;          // registry ref to the table the entry file returned
     int provides_ref = LUA_NOREF;     // registry ref to the schema's __provides: contract name -> its consumer chunk
+    int internal_ref = LUA_NOREF;     // registry ref to the schema's __internal: host functions for the runtime's own code
     std::unordered_map<uint64_t, LuaExport> exports;
     std::string string_return;        // an export's string return, valid until the next one this part makes
     std::string id;
