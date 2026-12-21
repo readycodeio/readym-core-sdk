@@ -619,7 +619,7 @@ public class SideMembersTests(ITestOutputHelper output)
         Assert.Equal(DiagnosticSeverity.Error, error.Severity);
         Assert.Equal(
             "'Mod.Common' names 'Mod.Client' its client companion, which this project does not reference, so the members "
-            + "generated for the client of its shapes are missing here: reference 'Mod.Client', or set SdkClientCompanion in 'Mod.Common'",
+            + "generated on the client for its shapes are missing here: reference 'Mod.Client', or set SdkClientCompanion in 'Mod.Common'",
             error.GetMessage());
         AssertCompiles(run);
     }

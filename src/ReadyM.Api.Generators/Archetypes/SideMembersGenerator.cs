@@ -45,8 +45,8 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
     public static readonly DiagnosticDescriptor CompanionNotReferenced = new(
         "READYM059",
         "A referenced shared assembly names a companion this project does not reference",
-        "'{0}' names '{1}' its {2} companion, which this project does not reference, so the members generated for the {2} "
-        + "of its shapes are missing here: reference '{1}', or set {3} in '{0}'",
+        "'{0}' names '{1}' its {2} companion, which this project does not reference, so the members generated on the {2} "
+        + "for its shapes are missing here: reference '{1}', or set {3} in '{0}'",
         "ReadyM",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -67,7 +67,7 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
     public static readonly DiagnosticDescriptor CompanionNotNamed = new(
         "READYM062",
         "A shared project's shapes have side members and it names no companion for that side",
-        "'{0}' declares shapes with members generated for the {1}, such as {2}, and names no {1} companion to generate "
+        "'{0}' declares shapes with members generated on the {1}, such as {2}, and names no {1} companion to generate "
         + "them: set {3} to "
         + "the assembly name of its {1} project, or to None if it has none",
         "ReadyM",
@@ -86,8 +86,8 @@ internal sealed class SideMembersGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "A shape's side members are generated as a class named after the shape, in the shape's namespace. "
-            + "Two shapes of the same full name generated for in one project give two classes of the same full name, "
-            + "which do not compile. Both are still generated; this says which shapes and assemblies it is.");
+            + "A project that generates the side members of two shapes of the same full name gives them two classes of "
+            + "the same full name, which do not compile. Both are still generated; this says which shapes and assemblies it is.");
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {

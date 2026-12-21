@@ -103,13 +103,13 @@ public sealed class SideMemberUseAnalyzer : DiagnosticAnalyzer
 
         switch (SideCompanions.ReachOf(context.Compilation, kind, owner.Symbol, client: true))
         {
-            // The project generates the member or references the project that does: what is left is the namespace.
+            // The project generates the member or references the project that does: what is left is the namespace, said
+            // only when the class of the member is not already in scope here.
             case (SideCompanions.Reach.Here, _):
                 if (!context.Compilation.GetTypesByMetadataName(SideCompanions.MembersClassOf(owner.Symbol, client: true))
-                        .Any(type => context.Compilation.IsSymbolAccessibleWithin(type, context.Compilation.Assembly)))
+                        .Any(type => context.Compilation.IsSymbolAccessibleWithin(type, context.Compilation.Assembly))
+                    || SideCompanions.NotImported(model, node.SpanStart, owner.Symbol, client: true) is not { } ns)
                     break;
-
-                var ns = owner.Symbol.ContainingNamespace.ToDisplayString();
 
                 Report(context, location, $"{member} is generated in namespace '{ns}', which is not imported here: "
                     + $"add 'using {ns};'");
