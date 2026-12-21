@@ -23,14 +23,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
 {
     public struct NativeBinding
     {
-        public required IntPtr Query;                          // QueryDelegate
-        public required IntPtr GetComponentSlot;               // GetComponentSlotDelegate
-        public required IntPtr SetComponent;                   // SetComponentDelegate
-        public required IntPtr FindByIndex;                    // FindByIndexDelegate
-        public required IntPtr QueryInScope;                   // QueryInScopeDelegate
-        public required IntPtr QueryInDimension;               // QueryInDimensionDelegate
         public required IntPtr TryGetEntityScope;              // TryGetEntityScopeDelegate
-        public required IntPtr IsEntityAlive;                  // IsEntityAliveDelegate
         public required IntPtr IsOnWorldThread;                // IsOnWorldThreadDelegate
         public required IntPtr CreateLocalEntity;              // CreateLocalEntityDelegate
         public required IntPtr CreateLocalEntityInScope;       // CreateLocalEntityInScopeDelegate
@@ -43,14 +36,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         public required IntPtr MakeResidentOfCell;             // MakeResidentOfCellDelegate
     }
 
-    private QueryDelegate? _query;
-    private GetComponentSlotDelegate? _getComponentSlot;
-    private SetComponentDelegate? _setComponent;
-    private FindByIndexDelegate? _findByIndex;
-    private QueryInScopeDelegate? _queryInScope;
-    private QueryInDimensionDelegate? _queryInDimension;
     private TryGetEntityScopeDelegate? _tryGetEntityScope;
-    private IsEntityAliveDelegate? _isEntityAlive;
     private IsOnWorldThreadDelegate? _isOnWorldThread;
     private CreateLocalEntityDelegate? _createLocalEntity;
     private CreateLocalEntityInScopeDelegate? _createLocalEntityInScope;
@@ -66,6 +52,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     // A shape's archetype is the one under its name, which the twin answers from bind step 4b
     private readonly IArchetypeNames _names;
     private readonly ModAllComponentRegistry _registry;
+    private readonly ModUnifiedComponentQueryEngine _engine;
     private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly ComponentIndexes _indexes = new();
 
@@ -79,23 +66,18 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     public ServerEntityApi(
         IArchetypeNames names,
         ModAllComponentRegistry registry,
+        ModUnifiedComponentQueryEngine engine,
         DimensionApi dimensions)
     {
         _names = names;
         _registry = registry;
+        _engine = engine;
         _dimensions = dimensions;
     }
 
     public void Bind(NativeBinding binding)
     {
-        _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(binding.Query);
-        _getComponentSlot = Marshal.GetDelegateForFunctionPointer<GetComponentSlotDelegate>(binding.GetComponentSlot);
-        _setComponent = Marshal.GetDelegateForFunctionPointer<SetComponentDelegate>(binding.SetComponent);
-        _findByIndex = Marshal.GetDelegateForFunctionPointer<FindByIndexDelegate>(binding.FindByIndex);
-        _queryInScope = Marshal.GetDelegateForFunctionPointer<QueryInScopeDelegate>(binding.QueryInScope);
-        _queryInDimension = Marshal.GetDelegateForFunctionPointer<QueryInDimensionDelegate>(binding.QueryInDimension);
         _tryGetEntityScope = Marshal.GetDelegateForFunctionPointer<TryGetEntityScopeDelegate>(binding.TryGetEntityScope);
-        _isEntityAlive = Marshal.GetDelegateForFunctionPointer<IsEntityAliveDelegate>(binding.IsEntityAlive);
         _isOnWorldThread = Marshal.GetDelegateForFunctionPointer<IsOnWorldThreadDelegate>(binding.IsOnWorldThread);
         _createLocalEntity = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityDelegate>(binding.CreateLocalEntity);
         _createLocalEntityInScope = Marshal.GetDelegateForFunctionPointer<CreateLocalEntityInScopeDelegate>(binding.CreateLocalEntityInScope);
@@ -224,7 +206,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                Bound(_queryInScope)(componentIds, ids.Length, scope, CollectEntities);
+                _engine.QueryInScope(componentIds, ids.Length, scope, CollectEntities);
             }
         }
         finally
@@ -254,7 +236,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                Bound(_queryInDimension)(componentIds, ids.Length, dimension, CollectEntities);
+                _engine.QueryInDimension(componentIds, ids.Length, dimension, CollectEntities);
             }
         }
         finally
@@ -272,7 +254,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     };
 
     public bool IsAlive(RawEntity rawEntity)
-        => !_scope.IsPending(rawEntity) && Bound(_isEntityAlive)(rawEntity, MatchRevision) != 0;
+        => !_scope.IsPending(rawEntity) && _engine.IsEntityAlive(rawEntity, MatchRevision) != 0;
 
     public unsafe bool HasComponents(RawEntity rawEntity, ComponentSet components)
     {
@@ -285,7 +267,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         foreach (var componentId in ResolveIds(components))
         {
             ComponentSlot slot;
-            Bound(_getComponentSlot)(rawEntity, MatchRevision, componentId, &slot);
+            _engine.GetComponentSlot(rawEntity, MatchRevision, componentId, &slot);
 
             if (!slot.Found())
                 return false;
@@ -321,7 +303,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
             throw new InvalidEntityException($"Entity {rawEntity.Id} was deleted by the running query.");
 
         ComponentSlot slot;
-        Bound(_getComponentSlot)(rawEntity, MatchRevision, componentId, &slot);
+        _engine.GetComponentSlot(rawEntity, MatchRevision, componentId, &slot);
 
         if (slot.HeapSelf != IntPtr.Zero)
             return new ComponentRef(((IComponentArray)GCHandle.FromIntPtr(slot.HeapSelf).Target!).Components, slot.Index);
@@ -336,7 +318,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         var id = _registry.GetComponentId<TComponent>();
 
         ComponentSlot slot;
-        Bound(_getComponentSlot)(rawEntity, MatchRevision, id, &slot);
+        _engine.GetComponentSlot(rawEntity, MatchRevision, id, &slot);
 
         if (!slot.Found())
             throw Missing<TComponent>(rawEntity);
@@ -345,7 +327,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             var copy = component;
 
-            switch (Bound(_setComponent)(rawEntity, MatchRevision, id, &copy, Unsafe.SizeOf<TComponent>()))
+            switch (_engine.SetComponent(rawEntity, MatchRevision, id, &copy, Unsafe.SizeOf<TComponent>()))
             {
                 case IndexResult.NoIndex:
                     throw NoIndex<TComponent, TKey>();
@@ -381,7 +363,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         RawEntity found;
         var copy = key;
 
-        switch (Bound(_findByIndex)(id, &copy, Unsafe.SizeOf<TKey>(), &found))
+        switch (_engine.FindByIndex(id, &copy, Unsafe.SizeOf<TKey>(), &found))
         {
             case IndexResult.Done:
                 entity = found;
@@ -465,7 +447,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                Bound(_query)(componentIds, ids.Length, Collect);
+                _engine.Query(componentIds, ids.Length, Collect);
             }
         }
         finally
@@ -489,7 +471,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         {
             fixed (int* componentIds = ids)
             {
-                Bound(_query)(componentIds, ids.Length, CollectChunk);
+                _engine.Query(componentIds, ids.Length, CollectChunk);
             }
         }
         finally

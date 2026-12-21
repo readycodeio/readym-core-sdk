@@ -4,7 +4,7 @@ using ReadyM.Relay.Server.Sdk.Ecs;
 
 namespace ReadyM.Relay.Server.Sdk.ConflictResolution;
 
-internal class ChangeTrackingStore(EcsApi ecs) : IChangeTrackingStore
+internal class ChangeTrackingStore(ModUnifiedComponentQueryEngine ecs) : IChangeTrackingStore
 {
     public ref T GetChangeComponent<T>(int id)
         where T : struct, IComponent

@@ -4,7 +4,7 @@ using IComponent = Friflo.Engine.ECS.IComponent;
 
 namespace ReadyM.SDK.Server;
 
-internal sealed class EcsComponentsById(EcsApi ecs) : IComponentsById
+internal sealed class EcsComponentsById(ModUnifiedComponentQueryEngine ecs) : IComponentsById
 {
     public bool Has<T>(int entityId) where T : struct, IComponent => ecs.HasComponent<T>(entityId);
 

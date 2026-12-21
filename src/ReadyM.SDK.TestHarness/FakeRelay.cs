@@ -155,15 +155,8 @@ internal sealed class FakeRelay : IDisposable
 
     internal ServerEntityApi.NativeBinding EntityApiBinding => new()
     {
-        Query = Marshal.GetFunctionPointerForDelegate(_query),
-        GetComponentSlot = Marshal.GetFunctionPointerForDelegate(_getComponentSlot),
-        SetComponent = Marshal.GetFunctionPointerForDelegate(_setComponent),
-        FindByIndex = Marshal.GetFunctionPointerForDelegate(_findByIndex),
-        QueryInScope = Marshal.GetFunctionPointerForDelegate(_queryInScope),
-        QueryInDimension = Marshal.GetFunctionPointerForDelegate(_queryInDimension),
         TryGetEntityScope = Marshal.GetFunctionPointerForDelegate(_tryGetEntityScope),
         CreateLocalEntityInScope = Marshal.GetFunctionPointerForDelegate(_createLocalEntityInScope),
-        IsEntityAlive = Marshal.GetFunctionPointerForDelegate(_isEntityAlive),
         CreateLocalEntity = Marshal.GetFunctionPointerForDelegate(_createLocalEntity),
         DeleteNetworkedEntity = Marshal.GetFunctionPointerForDelegate(_deleteEntity),
         CreateNetworkedEntity = Marshal.GetFunctionPointerForDelegate(_createNetworked),
@@ -175,9 +168,15 @@ internal sealed class FakeRelay : IDisposable
         MakeResidentOfCell = Marshal.GetFunctionPointerForDelegate(_makeResidentOfCell)
     };
 
-    internal EcsApi.NativeBinding EcsApiBinding => new()
+    internal ModUnifiedComponentQueryEngine.NativeBinding QueryEngineBinding => new()
     {
+        Query = Marshal.GetFunctionPointerForDelegate(_query),
         GetComponentSlot = Marshal.GetFunctionPointerForDelegate(_getComponentSlot),
+        SetComponent = Marshal.GetFunctionPointerForDelegate(_setComponent),
+        FindByIndex = Marshal.GetFunctionPointerForDelegate(_findByIndex),
+        QueryInScope = Marshal.GetFunctionPointerForDelegate(_queryInScope),
+        QueryInDimension = Marshal.GetFunctionPointerForDelegate(_queryInDimension),
+        IsEntityAlive = Marshal.GetFunctionPointerForDelegate(_isEntityAlive),
     };
 
     internal ModAllComponentRegistry Components => _components;
@@ -516,10 +515,18 @@ internal sealed class FakeRelay : IDisposable
 
         var api = new ServerEntityApi(
             _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
-            _components, dimensions);
+            _components, CreateQueryEngine(), dimensions);
         api.Bind(EntityApiBinding);
 
         return api;
+    }
+
+    internal ModUnifiedComponentQueryEngine CreateQueryEngine()
+    {
+        var engine = new ModUnifiedComponentQueryEngine(_components);
+        engine.Bind(QueryEngineBinding);
+
+        return engine;
     }
 
     /// <summary>The container the assembly's archetype registrations are scanned into.</summary>
