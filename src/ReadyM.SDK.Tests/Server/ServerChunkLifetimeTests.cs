@@ -1,4 +1,4 @@
-using ReadyM.SDK.Entities;
+﻿using ReadyM.SDK.Entities;
 using ReadyM.SDK.Exceptions;
 using ReadyM.SDK.Tests.Server.Fixtures;
 

@@ -1,4 +1,4 @@
-using ReadyM.SDK.Client.Entities;
+﻿using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;

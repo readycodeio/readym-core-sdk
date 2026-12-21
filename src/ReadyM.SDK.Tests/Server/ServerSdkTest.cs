@@ -1,4 +1,4 @@
-using Friflo.Engine.ECS;
+﻿using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Archetypes;

@@ -1,4 +1,4 @@
-using ReadyM.SDK.Archetypes;
+﻿using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Client.Entities;
