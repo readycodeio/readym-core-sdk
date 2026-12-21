@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using ReadyM.Abi;
+using ReadyM.Abi.LuaContracts;
 
 namespace ReadyM.Abi.Runtime.Tests;
 
@@ -263,6 +264,170 @@ public sealed unsafe class LuaEcsTests : IDisposable
         Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
 
         Assert.Equal(["false\tTest.ModOwned/main.lua:8: this field's component is a mod's own, which Lua mods cannot read yet", "3\ttrue"], _host.Log.Lines);
+        _host.Destroy(runtime, instance);
+    }
+
+    // --- A shape a mod declares: the host stores it, and the rules are the host's -------------------------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Flag
+    {
+        public int Team;
+        public byte Captured;
+        public uint Label;
+        public double Weight;
+    }
+
+    private const string FlagDeclaration = """local Flag = readym.shape("Test.Flag", { team = "i32", captured = "bool", label = "string", weight = "f64" })""";
+
+    private Flag* _flags;
+
+    // What the relay hands a part whose mod declares Test.Flag: the shape as the server read it, laid out by the one rule
+    private nint FlagMod(RmRuntimeApi* runtime, string name, string lua)
+    {
+        var declared = LuaShapeParser.Parse(FlagDeclaration, out var errors).Single();
+        Assert.Empty(errors);
+        var stride = ShapeLayout.Of(declared, out var offsets);
+        Assert.Equal(sizeof(Flag), stride);
+        var (shape, data) = _host.Ecs.DeclareShape(declared.Name, stride);
+        _flags = (Flag*)data;
+        var fields = string.Join(", ", declared.Fields.Select((f, i) => $"{f.Name} = {{ 1, {offsets[i]}, \"{ShapeLayout.NameOf(f.Kind)}\" }}"));
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{}}, shapes = {{ [\"{declared.Name}\"] = {{ shape = {shape}, components = {{ {shape} }}, fields = {{ {fields} }} }} }} }} }}",
+        ]);
+
+        var path = Path.Combine(_root, name, "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, (FlagDeclaration + "\nlocal entities = readym.entities\n" + lua).Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test." + name, Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+        return instance;
+    }
+
+    [Fact]
+    public void A_mod_creates_entities_of_a_shape_it_declares_and_reads_and_writes_their_fields_in_the_hosts_memory()
+    {
+        var runtime = Runtime();
+        var instance = FlagMod(runtime, "Flags", """
+            local mod = {}
+            function mod.start()
+                local red = entities.create(Flag, { team = 1, label = "Red base", weight = 2.5 })
+                entities.create(Flag, { team = 2, label = "Blue base" })
+                entities.create(Flag)
+                print(red.team, red.captured, red.label, red.weight)
+                red.captured = true
+                red.label = "Red keep"
+                for flag in entities.query(Flag) do
+                    print(flag.team, flag.captured, flag.label, flag.weight)
+                    flag.weight = flag.team * 10
+                end
+                for _, weight, label in entities.query(Flag):select("weight", "label") do print(weight, label) end
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "1\tfalse\tRed base\t2.5",
+                "1\ttrue\tRed keep\t2.5", "2\tfalse\tBlue base\t0.0", "0\tfalse\t\t0.0",
+                "10.0\tRed keep", "20.0\tBlue base", "0.0\t",
+            ],
+            _host.Log.Lines);
+
+        // The same bytes, read as the struct the layout rule describes
+        Assert.Equal(3, _host.Ecs.CountOf("Test.Flag"));
+        Assert.Equal((1, (byte)1, "Red keep", 10.0), (_flags[0].Team, _flags[0].Captured, _host.Ecs.TextOf((int)_flags[0].Label), _flags[0].Weight));
+        Assert.Equal((2, (byte)0, "Blue base", 20.0), (_flags[1].Team, _flags[1].Captured, _host.Ecs.TextOf((int)_flags[1].Label), _flags[1].Weight));
+        Assert.Equal(0u, _flags[2].Label);   // the empty text
+        Assert.Equal(_host.Ecs.Intern("Red keep"), (int)_flags[0].Label);
+        Assert.Equal(0, _host.Ecs.OpenQueries);
+        _host.Destroy(runtime, instance);
+    }
+
+    [Fact]
+    public void A_delete_in_a_loop_waits_for_the_loops_end_a_create_in_a_loop_is_refused_and_both_rules_are_the_hosts()
+    {
+        var runtime = Runtime();
+        var instance = FlagMod(runtime, "Rules", """
+            local mod = {}
+            function mod.start()
+                for team = 1, 3 do entities.create(Flag, { team = team }) end
+            end
+            function mod.update()
+                local walked = 0
+                for flag in entities.query(Flag) do
+                    walked = walked + 1
+                    if flag.team == 1 then
+                        print(entities.delete(flag), entities.delete(flag), flag.team)   -- asked, asked already, still readable
+                        print(pcall(entities.create, Flag))
+                    end
+                end
+                local left = 0
+                for _ in entities.query(Flag) do left = left + 1 end
+                print(walked, left)
+            end
+            return mod
+            """);
+
+        _host.Phase(runtime, instance, RmPhase.Start);
+        _host.Ecs.Calls.Clear();
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Update));
+
+        Assert.Equal(
+            ["true\tfalse\t1", "false\tentities.create: InvalidOperationException: An entity cannot be created while a query is open: create it after the loop.", "3\t2"],
+            _host.Log.Lines);
+        Assert.Equal(["delete deferred", "delete applied"], _host.Ecs.Calls);
+        Assert.Equal(0, _host.Ecs.OpenQueries);
+        _host.Destroy(runtime, instance);
+    }
+
+    [Fact]
+    public void A_value_that_does_not_fit_its_field_is_refused_and_a_create_that_fails_leaves_no_entity_behind()
+    {
+        var runtime = Runtime();
+        var instance = FlagMod(runtime, "Strict", """
+            local mod = {}
+            local function try(f, ...) local ok, err = pcall(f, ...) print(ok, (tostring(err):gsub("^.-: ", "", 1))) end
+            function mod.start()
+                local flag = entities.create(Flag, { team = 7 })
+                try(function() flag.team = "seven" end)
+                try(function() flag.team = 1.5 end)
+                try(function() flag.team = 2^40 end)
+                try(function() flag.captured = 1 end)
+                try(function() flag.label = 5 end)
+                try(function() flag.weight = "heavy" end)
+                try(function() flag.nope = 1 end)
+                try(entities.create, Flag, { team = 1, nope = true })
+                try(entities.create, Flag, { team = "x" })
+                try(readym.shape, "Test.Unknown", {})
+                print(flag.team)
+                for _ in entities.query(Flag) do break end   -- left open here, closed when this call returns
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "false\tteam is an integer, got string",
+                "false\tteam is an integer, got a number with a fraction",
+                "false\tteam cannot hold 1099511627776: out of range",
+                "false\tcaptured is a boolean, got number",
+                "false\tlabel is a string, got number",
+                "false\tweight is a number, got string",
+                "false\tthis shape has no field 'nope'",
+                "false\tthis shape has no field 'nope'",   // from entities.create: the helper drops the prefix up to the first colon
+                "false\tteam is an integer, got string",
+                "false\tthe server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
+                "7",
+            ],
+            _host.Log.Lines);
+        Assert.Equal(1, _host.Ecs.CountOf("Test.Flag"));   // neither failed create left its entity
+        Assert.Equal(0, _host.Ecs.OpenQueries);
         _host.Destroy(runtime, instance);
     }
 }
