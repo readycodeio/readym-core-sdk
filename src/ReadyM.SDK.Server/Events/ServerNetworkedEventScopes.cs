@@ -15,7 +15,7 @@ internal sealed class ServerNetworkedEventScopes(IEntityApi api)
 
     /// <summary>The entity's dimension; the main one where the host keeps none.</summary>
     public DimensionId DimensionOf(EntityHandle entity)
-        => (api as ServerEntityApi)?.DimensionOf(entity.RawEntity) ?? DimensionId.Main;
+        => (api as ModServerEntityApi)?.DimensionOf(entity.RawEntity) ?? DimensionId.Main;
 
     /// <summary>The area the entity is in, directly or through its cell.</summary>
     public bool TryFindAreaOf(EntityHandle entity, out FullAreaId area)

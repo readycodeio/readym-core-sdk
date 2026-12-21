@@ -10,17 +10,17 @@ namespace ReadyM.SDK.Server.Entities;
 /// </summary>
 public readonly ref struct ScopedQuery<T> where T : struct, IArchetypeQueryable
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
     private readonly Scope _scope;
     private readonly DimensionId? _dimension;
 
-    internal ScopedQuery(ServerEntityApi? api, Scope scope)
+    internal ScopedQuery(ModServerEntityApi? api, Scope scope)
     {
         _api = api;
         _scope = scope;
     }
 
-    internal ScopedQuery(ServerEntityApi? api, DimensionId dimension)
+    internal ScopedQuery(ModServerEntityApi? api, DimensionId dimension)
     {
         _api = api;
         _dimension = dimension;
@@ -36,7 +36,7 @@ public readonly ref struct ScopedQuery<T> where T : struct, IArchetypeQueryable
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal Enumerator(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal Enumerator(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             // Nothing to look in, or no scope to look at: either way this matches nothing, so a
             // property can hand one out when there is no current scope.

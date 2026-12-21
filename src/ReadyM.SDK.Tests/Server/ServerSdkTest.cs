@@ -107,7 +107,7 @@ public abstract class ServerSdkTest : IDisposable
 
     private sealed class TestContainer : DependencyContainerBase;
 
-    internal ServerEntityApi Api { get; }
+    internal ModServerEntityApi Api { get; }
 
     protected IEntities Entities { get; }
 

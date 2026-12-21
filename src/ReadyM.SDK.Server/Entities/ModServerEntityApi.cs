@@ -19,7 +19,7 @@ using ReadyM.Native.LowLevel;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
+internal sealed class ModServerEntityApi : IServerEntityApi, IChunkSource
 {
     public struct NativeBinding
     {
@@ -63,7 +63,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     internal bool IsOnWorldThread => Bound(_isOnWorldThread)() != 0;
 
     /// <param name="dimensions">Asked for the dimension an entity is in.</param>
-    public ServerEntityApi(
+    public ModServerEntityApi(
         IArchetypeNames names,
         ModAllComponentRegistry registry,
         ModUnifiedComponentQueryEngine engine,
@@ -106,7 +106,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
         => member ?? (_bound ? throw new NotSupportedException("This server keeps no residents.") : throw NotBound());
 
     private static InvalidOperationException NotBound()
-        => new("ServerEntityApi is bound in BindServerEntityApi, and was called before it.");
+        => new("ModServerEntityApi is bound in BindModServerEntityApi, and was called before it.");
 
     public void MakeResident(RawEntity rawEntity, FullCellId cellId)
     {
@@ -486,7 +486,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     /// PROTECTS:  _collectingChunks, the buffer the static callback below appends to.
     /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
     /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
-    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    /// ATOMICITY: per thread ([ThreadStatic]): two ModServerEntityApi instances on two threads (parallel test classes,
     ///            each with its own fake relay) never see each other's buffer.
     /// ORDER:     no lock is taken.
     [ThreadStatic]
@@ -532,7 +532,7 @@ internal sealed class ServerEntityApi : IServerEntityApi, IChunkSource
     /// PROTECTS:  _collecting, the buffer the static callback below appends to.
     /// PRODUCER:  each query call on its caller's thread sets it, and restores the previous value when it returns.
     /// CONSUMER:  the static callback, which the relay calls back synchronously on that same thread.
-    /// ATOMICITY: per thread ([ThreadStatic]): two ServerEntityApi instances on two threads (parallel test classes,
+    /// ATOMICITY: per thread ([ThreadStatic]): two ModServerEntityApi instances on two threads (parallel test classes,
     ///            each with its own fake relay) never see each other's buffer.
     /// ORDER:     no lock is taken.
     [ThreadStatic]

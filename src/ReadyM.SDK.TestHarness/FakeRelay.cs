@@ -153,7 +153,7 @@ internal sealed class FakeRelay : IDisposable
         => (QueryCalls, SlotCalls, AliveCalls, CreateCalls, DeleteCalls, SetComponentCalls, FindByIndexCalls)
             = (0, 0, 0, 0, 0, 0, 0);
 
-    internal ServerEntityApi.NativeBinding EntityApiBinding => new()
+    internal ModServerEntityApi.NativeBinding EntityApiBinding => new()
     {
         TryGetEntityScope = Marshal.GetFunctionPointerForDelegate(_tryGetEntityScope),
         CreateLocalEntityInScope = Marshal.GetFunctionPointerForDelegate(_createLocalEntityInScope),
@@ -508,12 +508,12 @@ internal sealed class FakeRelay : IDisposable
     /// The v1 server api bound to this relay, wired the way the managed mod side wires it: over an "all" twin with no
     /// registrations whose id lookups are bound to this relay's.
     /// </summary>
-    internal ServerEntityApi CreateEntityApi()
+    internal ModServerEntityApi CreateEntityApi()
     {
         var dimensions = new DimensionApi();
         dimensions.Bind(DimensionBinding);
 
-        var api = new ServerEntityApi(
+        var api = new ModServerEntityApi(
             _shapes ?? throw new InvalidOperationException("Register the shapes before creating the entity api."),
             _components, CreateQueryEngine(), dimensions);
         api.Bind(EntityApiBinding);

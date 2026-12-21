@@ -7,10 +7,6 @@ using ReadyM.Relay.Server.Sdk.Ecs.Components;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs;
 
-/// <summary>
-/// The managed mod side's twin of UnifiedComponentQueryEngine: queries the world and reads and writes a component of an
-/// entity by id, whether the server or a mod owns its type.
-/// </summary>
 internal sealed class ModUnifiedComponentQueryEngine
 {
     public struct NativeBinding

@@ -7,7 +7,7 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal class ServerEntities(ServerEntityApi api) : IEntities
+internal class ServerEntities(ModServerEntityApi api) : IEntities
 {
     public EntityQuery<T> Query<T>()
         where T : struct, IArchetypeQueryable

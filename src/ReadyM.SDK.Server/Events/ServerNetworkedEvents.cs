@@ -40,7 +40,7 @@ internal sealed class ServerNetworkedEvents(IEnumerable<IServerNetworkedEventCoo
             : throw new InvalidOperationException($"{typeof(T).Name} is not a networked event any walked assembly declares.");
 
     private bool IsOnWorldThread()
-        => entityApi is ServerEntityApi server
+        => entityApi is ModServerEntityApi server
             ? server.IsOnWorldThread
             : throw new InvalidOperationException(
                 $"{entityApi.GetType().Name} cannot tell which thread the world runs on.");
