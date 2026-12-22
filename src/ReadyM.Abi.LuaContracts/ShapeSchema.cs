@@ -18,6 +18,13 @@ sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Lin
 
     /// <summary>The shape this one is built on: it holds what that one holds, and is matched by a query for it.</summary>
     public string? Base { get; init; }
+
+    /// <summary>
+    /// Null for an SDK 2.0 shape, which the server holds under its own name. For one bridged from the SDK before: the
+    /// full name of the server's component holding its own fields, or the empty text when it has none of its own and is
+    /// only the mixins it includes.
+    /// </summary>
+    public string? Stored { get; init; }
 }
 
 /// <summary>A mixin added to a shape by a mod that need not be the shape's: every entity of the shape holds it.</summary>
@@ -37,7 +44,11 @@ internal
 #else
 public
 #endif
-sealed record MixinSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
+sealed record MixinSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line)
+{
+    /// <summary>Null for an SDK 2.0 mixin. For one bridged from the SDK before: the full name of the server's component holding it.</summary>
+    public string? Stored { get; init; }
+}
 
 /// <summary>
 /// A mixin a shape includes. The prefix, in snake_case, goes before each of the mixin's fields as the shape shows
@@ -66,6 +77,13 @@ sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null)
     /// its own; only an integer, an enum or a string can. The host holds the index, so it is written through the host.
     /// </summary>
     public bool Indexed { get; init; }
+
+    /// <summary>
+    /// For a field of a shape that is not an SDK 2.0 one yet: where its value is today, as the path of the stored field
+    /// in the server's own component, through nested values. Only the host reads it. Such a field is read by SDK 2.0
+    /// mods and not written: a write would skip what makes it replicate.
+    /// </summary>
+    public string? Stored { get; init; }
 }
 
 /// <summary>What a public shape's field may hold: a blittable value, a boolean as one byte, or a string the host keeps.</summary>

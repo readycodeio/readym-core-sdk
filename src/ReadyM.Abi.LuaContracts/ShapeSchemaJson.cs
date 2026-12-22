@@ -16,6 +16,8 @@ namespace ReadyM.Abi.LuaContracts;
 ///   "shapes":  [ { "name": "TestMod3.Flag", "fields": [ { "name": "team", "kind": "TestMod3.Team" } ],
 ///                  "includes": [ { "mixin": "TestMod3.Guarded", "prefix": "" } ] } ] }
 /// </code>
+/// A shape or mixin bridged from the SDK before also says where it is stored today, and each of its fields in which
+/// stored field: <c>"stored": "Some.Component"</c> on it, <c>"stored": "_hp"</c> on a field.
 /// Each of the four lists may be left out, and so may a shape's includes. A member this version does not know is an error, never skipped: a file
 /// written for a later version would otherwise be half read.
 /// </summary>
@@ -41,14 +43,14 @@ static class ShapeSchemaJson
         }
 
         static string Fields(IEnumerable<ShapeField> fields) =>
-            string.Join(", ", fields.Select(f => $"{{ \"name\": \"{f.Name}\", \"kind\": \"{ShapeLayout.DeclaredKind(f)}\"{(f.Indexed ? ", \"index\": true" : "")} }}"));
+            string.Join(", ", fields.Select(f => $"{{ \"name\": \"{f.Name}\", \"kind\": \"{ShapeLayout.DeclaredKind(f)}\"{(f.Indexed ? ", \"index\": true" : "")}{(f.Stored is null ? "" : $", \"stored\": \"{f.Stored}\"")} }}"));
 
         List("structs", schema.Structs, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
         List("enums", schema.Enums, e =>
             $"{{ \"name\": \"{e.Name}\", \"values\": [{string.Join(", ", e.Values.Select(v => $"{{ \"name\": \"{v.Name}\", \"value\": {v.Value.ToString(CultureInfo.InvariantCulture)} }}"))}] }}");
-        List("mixins", schema.Mixins, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
+        List("mixins", schema.Mixins, s => $"{{ \"name\": \"{s.Name}\"{(s.Stored is null ? "" : $", \"stored\": \"{s.Stored}\"")}, \"fields\": [{Fields(s.Fields)}] }}");
         List("shapes", schema.Shapes, s =>
-            $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}]"
+            $"{{ \"name\": \"{s.Name}\"{(s.Stored is null ? "" : $", \"stored\": \"{s.Stored}\"")}, \"fields\": [{Fields(s.Fields)}]"
             + (s.Includes.Count == 0 ? "" : $", \"includes\": [{string.Join(", ", s.Includes.Select(i => $"{{ \"mixin\": \"{i.Mixin}\", \"prefix\": \"{i.Prefix}\" }}"))}]")
             + (s.Base is null ? "" : $", \"base\": \"{s.Base}\"") + " }");
         List("extends", schema.Extends, e => $"{{ \"shape\": \"{e.Shape}\", \"mixin\": \"{e.Mixin}\" }}");
@@ -114,11 +116,24 @@ static class ShapeSchemaJson
             var second = member.Key == "enums" ? "value" : "kind";
             foreach (var item in items)
             {
-                // A shape may name what it is built on, and carry its includes
+                // A shape may name what it is built on, and carry its includes; a bridged one, or a mixin, where it is stored
                 List<IncludeSchema>? includes = null;
                 string? built = null;
+                string? storedIn = null;
                 var item2 = item;
-                if (member.Key == "shapes" && item.Object is { } withBase && withBase.TryGetValue("base", out var based))
+                if (member.Key is "shapes" or "mixins" && item.Object is { } withStored && withStored.TryGetValue("stored", out var storedNode))
+                {
+                    if (storedNode.Text is not { } storedName)
+                    {
+                        problems.Add(new LuaContractError(storedNode.Line, "\"stored\" is the full name of a component, or the empty text"));
+                        continue;
+                    }
+
+                    storedIn = storedName;
+                    item2 = new MiniJson.Node(withStored.Where(m => m.Key != "stored").ToDictionary(m => m.Key, m => m.Value), item.Line);
+                }
+
+                if (member.Key == "shapes" && item2.Object is { } withBase && withBase.TryGetValue("base", out var based))
                 {
                     if (based.Text is not { } baseName || SchemaNames.DottedProblem("", baseName) is not null)
                     {
@@ -172,12 +187,16 @@ static class ShapeSchemaJson
 
                 var pairs = new List<(string Key, string Value, int Line)>();
                 var indexedFields = new HashSet<string>();
+                var storedFields = new Dictionary<string, string>();
                 var ok = true;
                 foreach (var entry in entries)
                 {
-                    // A field may say it is indexed
-                    var indexed = member.Key != "enums" && entry.Object is { Count: 3 } three && three.TryGetValue("index", out var flag) && flag.Value is true;
-                    var pair = Members(indexed ? new MiniJson.Node(entry.Object!.Where(m => m.Key != "index").ToDictionary(m => m.Key, m => m.Value), entry.Line) : entry, "name", second);
+                    // A field may say it is indexed, and a bridged one in which stored field it is
+                    var indexed = member.Key != "enums" && entry.Object is { } three && three.TryGetValue("index", out var flag) && flag.Value is true;
+                    var storedField = member.Key != "enums" && entry.Object is { } withPath && withPath.TryGetValue("stored", out var path) ? path.Text : null;
+                    var pair = Members(indexed || storedField is not null
+                        ? new MiniJson.Node(entry.Object!.Where(m => m.Key is not ("index" or "stored")).ToDictionary(m => m.Key, m => m.Value), entry.Line)
+                        : entry, "name", second);
                     var value = pair is null ? null
                         : member.Key != "enums" ? pair[1].Text
                         : pair[1].Value is double number && number == Math.Floor(number) ? number.ToString("0", CultureInfo.InvariantCulture) : null;
@@ -191,6 +210,8 @@ static class ShapeSchemaJson
                     pairs.Add((key, value, entry.Line));
                     if (indexed)
                         indexedFields.Add(key);
+                    if (storedField is not null)
+                        storedFields[key] = storedField;
                 }
 
                 if (!ok)
@@ -205,10 +226,11 @@ static class ShapeSchemaJson
                         structs.Add(new StructSchema(name, fields, item.Line));
                         break;
                     case "mixins" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
-                        mixins.Add(new MixinSchema(name, [.. fields.Select(f => f with { Indexed = indexedFields.Contains(f.Name) })], item.Line));
+                        mixins.Add(new MixinSchema(name, [.. fields.Select(f => f with { Indexed = indexedFields.Contains(f.Name), Stored = storedFields.TryGetValue(f.Name, out var at) ? at : null })], item.Line) { Stored = storedIn });
                         break;
                     case "shapes" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
-                        shapes.Add(new ShapeSchema(name, [.. fields.Select(f => f with { Indexed = indexedFields.Contains(f.Name) })], item.Line) { Includes = includes ?? [], Base = built });
+                        shapes.Add(new ShapeSchema(name, [.. fields.Select(f => f with { Indexed = indexedFields.Contains(f.Name), Stored = storedFields.TryGetValue(f.Name, out var at) ? at : null })], item.Line)
+                            { Includes = includes ?? [], Base = built, Stored = storedIn });
                         break;
                 }
             }

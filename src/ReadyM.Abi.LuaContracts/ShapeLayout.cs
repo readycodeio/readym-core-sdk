@@ -77,10 +77,11 @@ static class ShapeLayout
     /// </summary>
     public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types)
     {
-        var components = new List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)>
-        {
-            (shape.Name, shape.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(shape.Fields, f => f.Name))),
-        };
+        var components = new List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)>();
+
+        // A shape bridged from the SDK before, with nothing stored of its own, is only what it includes
+        if (shape.Stored != "")
+            components.Add((shape.Name, shape.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(shape.Fields, f => f.Name))));
 
         void Add((string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs) component)
         {

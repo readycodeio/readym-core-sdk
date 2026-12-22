@@ -382,4 +382,30 @@ public sealed class ShapeSchemaTests
         Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(strongbox, types));
         Assert.Equal(["Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(mine.Shapes.Single(s => s.Name == "Mod.Chest"), types));
     }
+
+    [Fact]
+    public void A_bridged_declaration_says_where_it_is_stored_and_a_shape_with_nothing_of_its_own_is_only_its_mixins()
+    {
+        var read = ShapeSchemaJson.Read("""
+            { "mixins": [ { "name": "Game.Vitals", "stored": "Some.VitalsComponent",
+                            "fields": [ { "name": "hp", "kind": "f32", "stored": "_hp" }, { "name": "base_id", "kind": "u32", "stored": "_baseId.FormId.<Value>k__BackingField" } ] } ],
+              "shapes": [ { "name": "Game.Door", "stored": "", "fields": [], "includes": [ { "mixin": "Game.Vitals", "prefix": "" } ] },
+                          { "name": "Game.Item", "stored": "Some.StackComponent", "fields": [ { "name": "count", "kind": "i32", "stored": "_count" } ] } ] }
+            """, out var errors);
+
+        Assert.Empty(errors);
+        Assert.Equal(("Some.VitalsComponent", "_hp", "_baseId.FormId.<Value>k__BackingField"), (read.Mixins[0].Stored, read.Mixins[0].Fields[0].Stored, read.Mixins[0].Fields[1].Stored));
+        Assert.Equal(("", "Some.StackComponent", "_count"), (read.Shapes[0].Stored, read.Shapes[1].Stored, read.Shapes[1].Fields[0].Stored));
+
+        var types = SchemaTypes.Resolve([read], out var problems);
+        Assert.Empty(problems);
+        Assert.Equal(["Game.Vitals"], ShapeLayout.ComponentsOf(read.Shapes[0], types).Select(c => c.Component));   // no component of its own
+        Assert.Equal(["Game.Item"], ShapeLayout.ComponentsOf(read.Shapes[1], types).Select(c => c.Component));
+
+        // And it is written as it was read
+        var again = ShapeSchemaJson.Read(ShapeSchemaJson.Write(read), out var againErrors);
+        Assert.Empty(againErrors);
+        Assert.Equal(read.Mixins[0].Fields, again.Mixins[0].Fields);
+        Assert.Equal((read.Shapes[0].Stored, read.Shapes[1].Stored, read.Mixins[0].Stored), (again.Shapes[0].Stored, again.Shapes[1].Stored, again.Mixins[0].Stored));
+    }
 }
