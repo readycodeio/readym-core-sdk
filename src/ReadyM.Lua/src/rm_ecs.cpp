@@ -1277,8 +1277,21 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
         }
         lua_pop(L, 1);
     }
+    // readym.enums: every enum by name, another mod's too, which this mod has no declaration to get it from
+    lua_pushvalue(L, enums);
+    lua_setfield(L, readymIndex, "enums");
     lua_pushcclosure(L, readym_enum, 1);
     lua_setfield(L, readymIndex, "enum");
+
+    // readym.structs: the same for structs, each as the function that makes a value of it
+    lua_newtable(L);
+    for (const auto& known : ecs->structs)
+    {
+        lua_pushlightuserdata(L, const_cast<RmStruct*>(&known));
+        lua_pushcclosure(L, struct_new, 1);
+        lua_setfield(L, -2, known.name.c_str());
+    }
+    lua_setfield(L, readymIndex, "structs");
     lua_setfield(L, readymIndex, "shapes");
 
     lua_newtable(L);   // readym.entities

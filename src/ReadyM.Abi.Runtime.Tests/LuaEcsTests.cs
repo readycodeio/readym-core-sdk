@@ -532,6 +532,8 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 for name, value in pairs(Team) do names[#names + 1] = name .. "=" .. value end
                 table.sort(names)
                 print(table.concat(names, ","))
+                -- By name, as a mod reaches another mod's: no declaration of its own to get them from
+                print(readym.enums["Test.Team"] == Team, readym.structs["Test.Vector3"]{ y = 2 } == Vector3{ y = 2 }, readym.enums["Test.Nope"])
             end
             return mod
             """);
@@ -545,6 +547,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 "-1.0 0.0 true false",
                 "-1.0 4.0 0.0",
                 "blue=2,red=1",
+                "true true nil",
             ],
             _host.Log.Lines);
 
