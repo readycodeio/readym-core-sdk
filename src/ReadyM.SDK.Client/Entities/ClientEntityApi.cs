@@ -9,6 +9,7 @@ using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Exceptions;
@@ -43,6 +44,7 @@ internal sealed class ClientEntityApi : IClientEntityApi
         ILogger<ClientEntityApi> logger,
         IArchetypeNames names,
         ArchetypeRegistry archetypes,
+        ShapeMappingRegistry shapeMappings,
         IMappingPolicyDirectory? policies = null,
         INetworkedEntityManager? networked = null,
         GuessedValueRegistry? guessedValues = null)
@@ -54,7 +56,10 @@ internal sealed class ClientEntityApi : IClientEntityApi
         _policies = policies;
         _networked = networked;
         _guessedValues = guessedValues;
+        ShapeMappings = shapeMappings;
     }
+
+    internal ShapeMappingRegistry ShapeMappings { get; }
 
     /// <summary>Each entity this api creates, whole; ClientEntityLifecycle runs its native inits and create handlers.</summary>
     internal event Action<EntityHandle, ComponentSet>? EntityCreated;

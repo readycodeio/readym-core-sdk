@@ -1,12 +1,9 @@
-﻿using Friflo.Engine.ECS;
-using ReadyM.Api.Multiplayer.ECS.Components;
-using ReadyM.Api.Idents;
-using ReadyM.Api.Mapping.Data;
-using ReadyM.SDK.Archetypes;
+﻿using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -23,16 +20,14 @@ public class ShapeMappingTests : ClientSdkTest
         public int Reading { get; set; }
     }
 
-    private static ShapeMappingRegistry Mapped()
+    private ShapeMappingRegistry Mapped()
     {
-        var registry = new ShapeMappingRegistry();
+        var registry = Container.Resolve<ShapeMappingRegistry>();
 
         ((IShapeMappingRegistry)registry).For<Telemetry, Dial>()
             .Map(Telemetry.Field.Ticks,
                  pull: (ref int ticks, Dial dial) => ticks = dial.Reading,
                  push: (ticks, dial) => dial.Reading = ticks);
-
-        SyncExtensions.Use(registry);
         return registry;
     }
 
@@ -51,9 +46,9 @@ public class ShapeMappingTests : ClientSdkTest
         public List<int> Ids { get; } = [];
     }
 
-    private static ShapeMappingRegistry MappedRoster()
+    private ShapeMappingRegistry MappedRoster()
     {
-        var registry = new ShapeMappingRegistry();
+        var registry = Container.Resolve<ShapeMappingRegistry>();
 
         ((IShapeMappingRegistry)registry).For<Roster, Squad>()
             .Map(
@@ -72,8 +67,6 @@ public class ShapeMappingTests : ClientSdkTest
                     for (var i = 0; i < members.Count; i++)
                         squad.Ids.Add(members.Get(i));
                 });
-
-        SyncExtensions.Use(registry);
         return registry;
     }
 
@@ -86,7 +79,7 @@ public class ShapeMappingTests : ClientSdkTest
         var rig = Entities.Create<Rig>();
         var squad = new Squad { Ids = { 3, 4 } };
 
-        Assert.True(AsRoster(rig, new Deciding(Api, ecsDrives: false)).Pull(Roster.Field.Members, squad));
+        Assert.True(AsRoster(rig, Deciding(ecsDrives: false)).Pull(Roster.Field.Members, squad));
 
         Assert.Equal(2, rig.MembersCount);
         Assert.Equal(3, rig.GetMembers(0));
@@ -103,7 +96,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         rig.AddMembers(9);
 
-        Assert.True(AsRoster(rig, new Deciding(Api, ecsDrives: true)).Push(Roster.Field.Members, squad));
+        Assert.True(AsRoster(rig, Deciding(ecsDrives: true)).Push(Roster.Field.Members, squad));
         Assert.Equal([9], squad.Ids);
     }
 
@@ -115,7 +108,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         var rig = Entities.Create<Rig>();
 
-        Assert.False(AsRoster(rig, new Deciding(Api, ecsDrives: true))
+        Assert.False(AsRoster(rig, Deciding(ecsDrives: true))
             .Pull(Roster.Field.Members, new Squad { Ids = { 1 } }));
 
         Assert.Equal(0, rig.MembersCount);
@@ -125,12 +118,10 @@ public class ShapeMappingTests : ClientSdkTest
     [Fact]
     public void A_pulled_index_value_moves_the_entity_in_the_index()
     {
-        var registry = new ShapeMappingRegistry();
+        var registry = Container.Resolve<ShapeMappingRegistry>();
 
         ((IShapeMappingRegistry)registry).For<Berth, Dial>()
             .Map(Berth.Field.Slot, (ref int slot, Dial dial) => slot = dial.Reading);
-
-        SyncExtensions.Use(registry);
 
         var docked = Entities.Create<Docked>();
 
@@ -151,7 +142,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         rig.Ticks = 7;
 
-        Assert.True(As(rig, new Deciding(Api, ecsDrives: true)).Push(Telemetry.Field.Ticks, dial));
+        Assert.True(As(rig, Deciding(ecsDrives: true)).Push(Telemetry.Field.Ticks, dial));
         Assert.Equal(7, dial.Reading);
     }
 
@@ -163,7 +154,7 @@ public class ShapeMappingTests : ClientSdkTest
         var rig = Entities.Create<Rig>();
         var dial = new Dial { Reading = 3 };
 
-        Assert.True(As(rig, new Deciding(Api, ecsDrives: false)).Pull(Telemetry.Field.Ticks, dial));
+        Assert.True(As(rig, Deciding(ecsDrives: false)).Pull(Telemetry.Field.Ticks, dial));
         Assert.Equal(3, rig.Ticks);
     }
 
@@ -176,8 +167,8 @@ public class ShapeMappingTests : ClientSdkTest
         var rig = Entities.Create<Rig>();
         var dial = new Dial { Reading = 3 };
 
-        Assert.False(As(rig, new Deciding(Api, ecsDrives: true)).Pull(Telemetry.Field.Ticks, dial));
-        Assert.False(As(rig, new Deciding(Api, ecsDrives: false)).Push(Telemetry.Field.Ticks, dial));
+        Assert.False(As(rig, Deciding(ecsDrives: true)).Pull(Telemetry.Field.Ticks, dial));
+        Assert.False(As(rig, Deciding(ecsDrives: false)).Push(Telemetry.Field.Ticks, dial));
         Assert.Equal(0, rig.Ticks);
         Assert.Equal(3, dial.Reading);
     }
@@ -193,7 +184,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         var rig = Entities.Create<Rig>();
         var dial = new Dial();
-        var driving = new Deciding(Api, ecsDrives: false);
+        var driving = Deciding(ecsDrives: false);
 
         As(rig, driving).Override(Telemetry.Field.Ticks, 42);
 
@@ -212,7 +203,7 @@ public class ShapeMappingTests : ClientSdkTest
         Mapped();
 
         var rig = Entities.Create<Rig>();
-        var driving = new Deciding(Api, ecsDrives: false);
+        var driving = Deciding(ecsDrives: false);
 
         As(rig, driving).Override(Telemetry.Field.Ticks, 42);
 
@@ -230,7 +221,7 @@ public class ShapeMappingTests : ClientSdkTest
         Mapped();
 
         var rig = Entities.Create<Rig>();
-        var driving = new Deciding(Api, ecsDrives: false);
+        var driving = Deciding(ecsDrives: false);
         var claimed = As(rig, driving);
 
         claimed.Override(Telemetry.Field.Ticks, 42);
@@ -248,14 +239,12 @@ public class ShapeMappingTests : ClientSdkTest
     // -- a value the game owns outright -------------------------------------------------------------
 
     /// <summary>A value the game owns: no push, which the shape's own Replication would also say.</summary>
-    private static void MappedFromGameOnly()
+    private void MappedFromGameOnly()
     {
-        var registry = new ShapeMappingRegistry();
+        var registry = Container.Resolve<ShapeMappingRegistry>();
 
         ((IShapeMappingRegistry)registry).For<Telemetry, Dial>()
             .Map(Telemetry.Field.Ticks, (ref int ticks, Dial dial) => ticks = dial.Reading);
-
-        SyncExtensions.Use(registry);
     }
 
     [Fact]
@@ -265,7 +254,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         var rig = Entities.Create<Rig>();
 
-        Assert.True(As(rig, new Deciding(Api, ecsDrives: false)).Pull(Telemetry.Field.Ticks, new Dial { Reading = 4 }));
+        Assert.True(As(rig, Deciding(ecsDrives: false)).Pull(Telemetry.Field.Ticks, new Dial { Reading = 4 }));
         Assert.Equal(4, rig.Ticks);
     }
 
@@ -277,7 +266,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         var rig = Entities.Create<Rig>();
 
-        Assert.False(As(rig, new Deciding(Api, ecsDrives: true)).Push(Telemetry.Field.Ticks, new Dial()));
+        Assert.False(As(rig, Deciding(ecsDrives: true)).Push(Telemetry.Field.Ticks, new Dial()));
     }
 
     [Fact]
@@ -287,7 +276,7 @@ public class ShapeMappingTests : ClientSdkTest
 
         var rig = Entities.Create<Rig>();
 
-        Assert.False(As(rig, new Deciding(Api, ecsDrives: true)).Push(Telemetry.Field.Ticks, "not a dial"));
+        Assert.False(As(rig, Deciding(ecsDrives: true)).Push(Telemetry.Field.Ticks, "not a dial"));
     }
 
     // -- a correspondence that spans the shape's values ---------------------------------------------
@@ -300,9 +289,9 @@ public class ShapeMappingTests : ClientSdkTest
         public float Load { get; set; }
     }
 
-    private static void MappedWhole()
+    private void MappedWhole()
     {
-        var registry = new ShapeMappingRegistry();
+        var registry = Container.Resolve<ShapeMappingRegistry>();
 
         ((IShapeMappingRegistry)registry).For<Telemetry, Panel>()
             .Map(Telemetry.Field.All,
@@ -316,8 +305,6 @@ public class ShapeMappingTests : ClientSdkTest
                      panel.Ticks = telemetry.Ticks;
                      panel.Load = telemetry.Load;
                  });
-
-        SyncExtensions.Use(registry);
     }
 
     private static Telemetry AsTelemetry(Rig rig, IEntityApi api)
@@ -334,7 +321,7 @@ public class ShapeMappingTests : ClientSdkTest
         rig.Ticks = 5;
         rig.Load = 0.5f;
 
-        Assert.True(AsTelemetry(rig, new Deciding(Api, ecsDrives: true)).Push(Telemetry.Field.All, panel));
+        Assert.True(AsTelemetry(rig, Deciding(ecsDrives: true)).Push(Telemetry.Field.All, panel));
         Assert.Equal(5, panel.Ticks);
         Assert.Equal(0.5f, panel.Load);
     }
@@ -347,7 +334,7 @@ public class ShapeMappingTests : ClientSdkTest
         var rig = Entities.Create<Rig>();
         var panel = new Panel { Ticks = 9, Load = 1.5f };
 
-        Assert.True(AsTelemetry(rig, new Deciding(Api, ecsDrives: false)).Pull(Telemetry.Field.All, panel));
+        Assert.True(AsTelemetry(rig, Deciding(ecsDrives: false)).Pull(Telemetry.Field.All, panel));
         Assert.Equal(9, rig.Ticks);
         Assert.Equal(1.5f, rig.Load);
     }
@@ -359,7 +346,7 @@ public class ShapeMappingTests : ClientSdkTest
         MappedWhole();
 
         var rig = Entities.Create<Rig>();
-        var driving = new Deciding(Api, ecsDrives: false);
+        var driving = Deciding(ecsDrives: false);
 
         AsTelemetry(rig, driving).Override(Telemetry.Field.Ticks, 42);
 
@@ -371,70 +358,13 @@ public class ShapeMappingTests : ClientSdkTest
         Assert.False(AsTelemetry(rig, driving).Push(Telemetry.Field.All, new Panel()));
     }
 
-    /// <summary>Answers the direction questions itself, standing in for the policies a client would hold.</summary>
-    private sealed class Deciding(IClientEntityApi inner, bool ecsDrives) : IClientEntityApi
-    {
-        // The ownership policy in miniature: the side that does not drive the value from the game
-        // is the side whose ECS is authoritative, and only the other may report or claim it.
-        public bool Allows(RawEntity rawEntity, Type component, WriteKind kind) => !ecsDrives;
-
-        /// <summary>
-        /// Only the direction questions are answered here. The write rule itself is the client's,
-        /// so a test cannot quietly diverge from it.
-        /// </summary>
-        public bool Write<TComponent, TValue>(
-            RawEntity rawEntity,
-            ref TComponent component,
-            Field<TComponent, TValue> field,
-            TValue value,
-            WriteKind kind)
-            where TComponent : struct, IComponent
-            => inner.Write(rawEntity, ref component, field, value, kind);
-
-        public void Predict<TComponent, TValue>(
-            RawEntity rawEntity, Field<TComponent, TValue> field, TValue value, string member)
-            where TComponent : struct, INetworkedComponent
-            => inner.Predict(rawEntity, field, value, member);
-
-        public bool Mirrors<TComponent, TValue>(
-            RawEntity rawEntity,
-            in TComponent component,
-            Field<TComponent, TValue> field)
-            where TComponent : struct, IComponent
-            => !ecsDrives && !field.WasSetFromApi(component);
-
-        public bool ShouldApplyToGame(RawEntity rawEntity, Type component) => ecsDrives;
-
-        public int ComponentIdOf(Type type) => inner.ComponentIdOf(type);
-
-        public ComponentRef Locate(RawEntity rawEntity, int componentId) => inner.Locate(rawEntity, componentId);
-
-        public void ReplaceIndexed<TComponent, TKey>(RawEntity rawEntity, TComponent component)
-            where TComponent : struct, IIndexedComponent<TKey>
-            => inner.ReplaceIndexed<TComponent, TKey>(rawEntity, component);
-
-        public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components)
-            => inner.CollectInScope(scope, components);
-
-        public bool TryGetScope(RawEntity entity, out RawEntity scope)
-            => inner.TryGetScope(entity, out scope);
-
-        public bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity)
-            where TComponent : struct, IIndexedComponent<TKey>
-            => inner.TryFindByIndex<TComponent, TKey>(key, out entity);
-
-        public bool IsAlive(RawEntity rawEntity) => inner.IsAlive(rawEntity);
-
-        public bool HasComponents(RawEntity rawEntity, ComponentSet components)
-            => inner.HasComponents(rawEntity, components);
-
-        public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
-            => inner.Create(shape, components, scope, owner);
-
-        public bool Delete(RawEntity rawEntity) => inner.Delete(rawEntity);
-
-        public void EnterQuery() => inner.EnterQuery();
-
-        public void LeaveQuery() => inner.LeaveQuery();
-    }
+    /// <summary>A client api over the same world whose component policy decides the direction, as a client's policies would.</summary>
+    private ClientEntityApi Deciding(bool ecsDrives)
+        => new(
+            Store,
+            new FailOnErrorLogger<ClientEntityApi>(),
+            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(),
+            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(),
+            Container.Resolve<ShapeMappingRegistry>(),
+            new Directory(new Policy { GameCopiesIn = !ecsDrives, SetsFromApi = !ecsDrives }));
 }
