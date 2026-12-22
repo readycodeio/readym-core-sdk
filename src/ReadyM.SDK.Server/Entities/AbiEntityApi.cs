@@ -26,7 +26,7 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
     private readonly Dictionary<Type, int> _idByType = new();
     private readonly Dictionary<Type, int> _shapeIdByType = new();
 
-    // FixMe(2026-12-21-lua-poc-milestone-7): the texts are kept by identifier for good, which holds only while the host
+    // FixMe(2026-12-22-lua-poc-milestone-7c): the texts are kept by identifier for good, which holds only while the host
     // never frees a string. When it does, an identifier can come to mean another text, and this cache follows the host.
     private readonly List<string?> _texts = [];
 
