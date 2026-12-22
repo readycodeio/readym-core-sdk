@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Text;
+using ReadyM.Api.Saves.Json;
 
 namespace ReadyM.Api.Saves.Database;
 
@@ -23,6 +24,13 @@ public sealed class RowBuffer
     private int _utf8Length;
     private bool[] _nulls;      // Count x columns
     private int _openColumn = -1;   // next column of the row being written; -1 when no row is open
+    private OpenColumnKind _writing = OpenColumnKind.None;   // a column of _openColumn held open by BeginJson / ScalarColumn
+    private OpenColumnKind _reading = OpenColumnKind.None;
+    private int _readingColumn;
+    private JsonSaveWriter? _jsonWriter;
+    private JsonSaveReader? _jsonReader;
+    private RowScalarColumnWriter? _scalarWriter;
+    private RowScalarColumnReader? _scalarReader;
 
     /// <summary>Creates an empty buffer for the table's rows.</summary>
     public RowBuffer(TableDescriptor table)
@@ -77,6 +85,8 @@ public sealed class RowBuffer
         Count = 0;
         _utf8Length = 0;
         _openColumn = -1;
+        _writing = OpenColumnKind.None;
+        _reading = OpenColumnKind.None;
     }
 
     /// <summary>Whether the value is NULL.</summary>
@@ -172,6 +182,100 @@ public sealed class RowBuffer
         _openColumn++;
     }
 
+    internal ISaveWriter BeginJson()
+    {
+        var column = CheckNextColumn();
+        if (_columns[column].Type != SaveColumnType.Json)
+            throw new InvalidOperationException($"Column '{_columns[column].Name}' of '{Table.Name}' is {_columns[column].Type}, not Json.");
+
+        _jsonWriter ??= new JsonSaveWriter();
+        _jsonWriter.Reset();
+        _writing = OpenColumnKind.Json;
+        return _jsonWriter;
+    }
+
+    internal void EndJson()
+    {
+        if (_writing != OpenColumnKind.Json)
+            throw new InvalidOperationException($"No JSON column of '{Table.Name}' is open.");
+
+        var name = _columns[_openColumn].Name;
+        if (_jsonWriter!.Depth != 0)
+            throw new InvalidOperationException($"Column '{name}' of '{Table.Name}': the JSON value is not closed.");
+        var json = _jsonWriter.Written;
+        if (json.Length == 0)
+            throw new InvalidOperationException($"Column '{name}' of '{Table.Name}': no JSON value was written.");
+
+        _writing = OpenColumnKind.None;
+        WriteUtf8(SaveColumnType.Json, json);
+    }
+
+    internal ISaveWriter BeginScalarColumn()
+    {
+        var column = CheckNextColumn();
+        CheckHoldsScalars(column);
+        _scalarWriter ??= new RowScalarColumnWriter(this);
+        _scalarWriter.Start(_columns[column]);
+        _writing = OpenColumnKind.Scalar;
+        return _scalarWriter;
+    }
+
+    internal void EndScalarColumn()
+    {
+        if (_writing != OpenColumnKind.Scalar)
+            throw new InvalidOperationException($"No scalar column of '{Table.Name}' is open.");
+
+        _writing = OpenColumnKind.None;
+        _scalarWriter!.WriteToColumn();
+    }
+
+    internal ISaveReader BeginJsonRead(int row, int column)
+    {
+        CheckReadColumn(column);
+        CheckValue(row, column, _columns[column].Type == SaveColumnType.Json, "Json");
+
+        var slot = row * _slotsPerRow + _firstSlot[column];
+        _jsonReader?.Dispose();
+        _jsonReader = new JsonSaveReader(new ReadOnlyMemory<byte>(_utf8, (int)_slots[slot], (int)_slots[slot + 1]));
+        _reading = OpenColumnKind.Json;
+        _readingColumn = column;
+        return _jsonReader;
+    }
+
+    internal void EndJsonRead()
+    {
+        if (_reading != OpenColumnKind.Json)
+            throw new InvalidOperationException($"No JSON column of '{Table.Name}' is open.");
+        _reading = OpenColumnKind.None;
+    }
+
+    internal ISaveReader BeginScalarColumnRead(int row, int column)
+    {
+        CheckReadColumn(column);
+        CheckHoldsScalars(column);
+        CheckValue(row, column, true, _columns[column].Type.ToString());
+
+        _scalarReader ??= new RowScalarColumnReader(this);
+        _scalarReader.Start(row, column, _columns[column]);
+        _reading = OpenColumnKind.Scalar;
+        _readingColumn = column;
+        return _scalarReader;
+    }
+
+    internal void EndScalarColumnRead()
+    {
+        if (_reading != OpenColumnKind.Scalar)
+            throw new InvalidOperationException($"No scalar column of '{Table.Name}' is open.");
+        _scalarReader!.CheckRead();
+        _reading = OpenColumnKind.None;
+    }
+
+    internal string GetText(int row, int column)
+    {
+        var slot = row * _slotsPerRow + _firstSlot[column];
+        return ReadText(slot);
+    }
+
     internal void EndRow()
     {
         if (_openColumn != _columns.Length)
@@ -252,6 +356,8 @@ public sealed class RowBuffer
     {
         if (_openColumn == -1)
             throw new InvalidOperationException($"No row of '{Table.Name}' is open.");
+        if (_writing != OpenColumnKind.None)
+            throw OpenColumn(_openColumn, _writing);
         if (_openColumn == _columns.Length)
             throw new InvalidOperationException($"Table '{Table.Name}' has {_columns.Length} columns; the row is full.");
         return _openColumn;
@@ -259,8 +365,23 @@ public sealed class RowBuffer
 
     private void CheckReadColumn(int column)
     {
+        if (_reading != OpenColumnKind.None)
+            throw OpenColumn(_readingColumn, _reading);
         if (column >= _columns.Length)
             throw new InvalidOperationException($"Table '{Table.Name}' has {_columns.Length} columns; the row is read to the end.");
+    }
+
+    private InvalidOperationException OpenColumn(int column, OpenColumnKind kind) => kind switch
+    {
+        OpenColumnKind.Json => new($"Column '{_columns[column].Name}' of '{Table.Name}' is open as JSON until EndJson."),
+        OpenColumnKind.Scalar => new($"Column '{_columns[column].Name}' of '{Table.Name}' is open as a scalar column until EndScalarColumn."),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No column is open."),
+    };
+
+    private void CheckHoldsScalars(int column)
+    {
+        if (_columns[column].Type is SaveColumnType.Guid or SaveColumnType.Json)
+            throw new InvalidOperationException($"Column '{_columns[column].Name}' of '{Table.Name}' is {_columns[column].Type}, which holds no scalar.");
     }
 
     private int ReserveUtf8(int length)
@@ -293,6 +414,13 @@ public sealed class RowBuffer
             throw new InvalidOperationException($"Column '{descriptor.Name}' of '{Table.Name}' is {descriptor.Type}, not {expected}.");
         if (_nulls[row * _columns.Length + column])
             throw new InvalidOperationException($"Column '{descriptor.Name}' of '{Table.Name}' is NULL in row {row}.");
+    }
+
+    private enum OpenColumnKind
+    {
+        None = 1,
+        Json = 2,
+        Scalar = 3,
     }
 
     private static bool IsInteger(SaveColumnType type)

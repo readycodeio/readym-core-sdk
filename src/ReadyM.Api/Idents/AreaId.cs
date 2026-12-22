@@ -9,6 +9,10 @@ namespace ReadyM.Api.Idents;
 /// <summary>
 /// Identifies an area: a part of the game world behind a loading screen, such as a whole map or a single interior.
 /// </summary>
+// TODO: give AreaId its own save code (ISaveSerializable writing its one string, Invalid as empty) and
+// [SaveColumn(SaveColumnType.Text)], so the save generator maps an AreaId field to one text column. Then
+// SpawnerStateComponent and SpawnPointComponent can drop their hand-written save and row code and derive it; their
+// table and columns stay the same, their JSON save gains a version.
 [DeriveJsonSerializable]
 public partial struct AreaId : INetSerializable, IEquatable<AreaId>
 {

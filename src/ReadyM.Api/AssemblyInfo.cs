@@ -2,6 +2,9 @@
 
 [assembly: InternalsVisibleTo("ReadyM.Client.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Tests")]
+// The generator tests compile generated code under this name; it uses the SDK's internal save extensions, as a
+// component's own assembly does.
+[assembly: InternalsVisibleTo("ReadyM.Api.Generators.Tests.Dynamic")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.Tests.Benchmarks")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Multiplayer")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server")]

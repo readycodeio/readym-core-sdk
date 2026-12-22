@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Friflo.Engine.ECS;
 
@@ -12,6 +13,9 @@ public interface ISaveLoadContext
 
     /// <summary>Reads and resolves entity reference to the loaded entity (default when empty or unresolved).</summary>
     Entity ReadEntityRef(ISaveReader reader);
+
+    /// <summary>The loaded entity of the PersistentId <paramref name="id"/>, as ReadEntityRef resolves it; default when unresolved.</summary>
+    Entity ResolveEntityRef(Guid id);
 
     /// <summary>Names dimensions across runs; null where no dimension is saved (metadata, tests).</summary>
     IDimensionSaveNames? DimensionNames { get; }

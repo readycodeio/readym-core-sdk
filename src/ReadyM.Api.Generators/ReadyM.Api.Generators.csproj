@@ -28,6 +28,11 @@
         <CompilerVisibleProperty Include="GeneratedCppEnabled" />
     </ItemGroup>
     <ItemGroup>
+        <!-- The naming rule of real database names: the SDK's file, so names fixed at build time match the runtime's. -->
+        <Compile Include="..\ReadyM.Api\Saves\Database\DatabaseNameHelper.cs" Link="Saves\DatabaseNameHelper.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
         <AdditionalFiles Include="AnalyzerReleases.Shipped.md"/>
         <AdditionalFiles Include="AnalyzerReleases.Unshipped.md"/>
     </ItemGroup>

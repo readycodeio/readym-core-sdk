@@ -1,5 +1,6 @@
 ﻿using ReadyM.Api.Idents;
 using ReadyM.Api.Saves;
+using ReadyM.Api.Saves.Database;
 
 namespace ReadyM.Api.Multiplayer.ECS.Components;
 
@@ -36,13 +37,40 @@ internal struct OriginComponent : ISavableComponent
     public readonly string SaveName => "Origin";
     public readonly ushort SaveVersion => 1;
 
+    private static readonly TableDescriptor SaveTableDescriptor = new(
+        DatabaseNameHelper.ComponentTable("Origin"),
+        [new ColumnDescriptor(DatabaseNameHelper.EntityIdColumn, SaveColumnType.Int64, false)],
+        [
+            new ColumnDescriptor(DatabaseNameHelper.Column("DimensionKind"), SaveColumnType.Int16, false),
+            new ColumnDescriptor(DatabaseNameHelper.Column("DimensionName"), SaveColumnType.Text, true),
+        ]);
+
+    public readonly TableDescriptor SaveTable => SaveTableDescriptor;
+
+    public readonly void WriteRow(ref RowWriter row, ISaveWriteContext context)
+    {
+        var kind = Saved(context, out var name);
+        row.Int16((byte)kind);
+        if (kind == SavedKind.Persistent)
+            row.Text(name!);
+        else
+            row.Null();
+    }
+
+    public void ReadRow(ref RowReader row, ISaveLoadContext context)
+    {
+        var kind = (SavedKind)checked((byte)row.Int16());
+        string? name = null;
+        if (row.IsNull())
+            row.Null();
+        else
+            name = row.Text();
+        Restore(kind, name, context);
+    }
+
     public readonly void WriteSave(ISaveWriter writer, ISaveWriteContext context)
     {
-        string? name = null;
-        var kind = !Dimension.IsValid ? SavedKind.None
-            : Dimension.IsMain ? SavedKind.Main
-            : context.DimensionNames?.TryGetPersistentName(Dimension, out name) == true ? SavedKind.Persistent
-            : SavedKind.Temporary;
+        var kind = Saved(context, out var name);
 
         writer.BeginObject();
         writer.Name(KindKey);
@@ -64,6 +92,21 @@ internal struct OriginComponent : ISavableComponent
         var name = kind == SavedKind.Persistent && reader.TryName(NameKey) ? reader.ReadString() : null;
         reader.EndObject();
 
+        Restore(kind, name, context);
+    }
+
+    // How the origin is saved, the same in a JSON save and in a row; name only for a persistent dimension.
+    private readonly SavedKind Saved(ISaveWriteContext context, out string? name)
+    {
+        name = null;
+        return !Dimension.IsValid ? SavedKind.None
+            : Dimension.IsMain ? SavedKind.Main
+            : context.DimensionNames?.TryGetPersistentName(Dimension, out name) == true ? SavedKind.Persistent
+            : SavedKind.Temporary;
+    }
+
+    private void Restore(SavedKind kind, string? name, ISaveLoadContext context)
+    {
         Dimension = kind switch
         {
             SavedKind.Main => DimensionId.Main,

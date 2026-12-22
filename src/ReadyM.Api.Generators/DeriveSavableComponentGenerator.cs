@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
@@ -7,6 +8,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using ReadyM.Api.Generators.Derive.CSharp;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
+using ReadyM.Api.Generators.Saves;
+using ReadyM.Api.Generators.Saves.Columns;
+using ReadyM.Api.Saves.Database;
 
 namespace ReadyM.Api.Generators;
 
@@ -18,12 +22,33 @@ namespace ReadyM.Api.Generators;
 [SuppressMessage("MicrosoftCodeAnalysisDesign", "RS1032:Define diagnostic message correctly")]
 internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
 {
+    private const string Database = "global::ReadyM.Api.Saves.Database";
+
+    private static readonly DiagnosticDescriptor UnmappedField = new(
+        id: "DSC002",
+        title: "Saved field has no column",
+        messageFormat: "Field '{0}' of '{1}' has type '{2}', which maps to no column: {3}.",
+        category: "Generator",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor SharedColumn = new(
+        id: "DSC003",
+        title: "Two saved fields on one column",
+        messageFormat: "Fields '{0}' and '{1}' of '{2}' both map to column '{3}'.",
+        category: "Generator",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var codeProvider = context.SyntaxProvider.CreateSyntaxProvider(Predicate, Transform);
 
         context.RegisterSourceOutput(codeProvider, (spc, result) =>
         {
+            foreach (var diagnostic in result.Diagnostics)
+                spc.ReportDiagnostic(diagnostic);
+
             if (result.Exception is not null)
             {
                 spc.ReportDiagnostic(Diagnostic.Create(
@@ -66,26 +91,28 @@ internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
 
     private TransformResult Transform(GeneratorSyntaxContext context, CancellationToken ct)
     {
+        var diagnostics = new List<Diagnostic>();
         try
         {
             if (ct.IsCancellationRequested)
-                return default;
+                return TransformResult.Cancelled;
 
             var symbol = DeriveUtils.GetTargetSymbol(context, ct);
             var model = DeriveComponentUtils.GetTargetModel(false, symbol, context);
             var isComponent = AttributeUtils.HasAttribute(symbol, "DeriveSavableComponentAttribute");
-            var code = GenerateSavableComponent(model, isComponent);
+            var code = GenerateSavableComponent(model, isComponent, diagnostics);
             var name = DeriveUtils.GetGeneratedFileName(symbol);
 
-            return TransformResult.Success(name, code);
+            return TransformResult.Success(name, code, diagnostics.ToArray());
         }
         catch (Exception ex)
         {
-            return TransformResult.FatalError(ex);
+            // The field diagnostics found before the failure still name what is wrong.
+            return TransformResult.FatalError(ex, diagnostics.ToArray());
         }
     }
 
-    private string GenerateSavableComponent(DeriveTargetModel model, bool isComponent)
+    private string GenerateSavableComponent(DeriveTargetModel model, bool isComponent, List<Diagnostic> diagnostics)
     {
         var info = model.Source;
         var contract = isComponent ? "ISavableComponent" : "ISaveSerializable";
@@ -115,6 +142,14 @@ partial struct {{info.Name}} : {{contract}}
     public readonly ushort SaveVersion => {{ResolveSaveVersion(info.Symbol)}};
 
 """);
+        }
+
+        if (isComponent)
+        {
+            var plans = PlanColumns(model, diagnostics);
+            EmitSaveTable(sb, ResolveSaveName(info.Symbol), plans);
+            EmitWriteRow(sb, plans, classState);
+            EmitReadRow(sb, plans, classState);
         }
 
         EmitWriteSave(sb, model, classState);
@@ -213,6 +248,93 @@ partial struct {{info.Name}} : {{contract}}
 """);
     }
 
+    // One plan per saved field; a field with none, or two fields on one column, is an error at the field.
+    private static List<SaveColumnPlan> PlanColumns(DeriveTargetModel model, List<Diagnostic> diagnostics)
+    {
+        var plans = new List<SaveColumnPlan>();
+        var owners = new Dictionary<string, string>(StringComparer.Ordinal) { [DatabaseNameHelper.EntityIdColumn] = "entity_id (the key)" };
+        foreach (var member in model.Members.Where(ShouldSerialize))
+        {
+            var type = member.Source.Type;
+            var map = SaveColumnRegistry.Visitor.TryGetImpl(type, false, out var mapping)
+                ? mapping.Map(type, SaveKey(member.Source.Name))
+                : SaveColumnMap.Refused(SaveColumnRegistry.NoMappingReason);
+            if (map.Refusal is { } reason)
+            {
+                diagnostics.Add(Diagnostic.Create(UnmappedField, member.Source.Symbol.Locations.FirstOrDefault(),
+                    member.Source.Name, model.Source.Name, type.ToDisplayString(), reason));
+                continue;
+            }
+
+            foreach (var column in map.Columns)
+            {
+                if (owners.TryGetValue(column.Name, out var owner))
+                {
+                    diagnostics.Add(Diagnostic.Create(SharedColumn, member.Source.Symbol.Locations.FirstOrDefault(),
+                        owner, member.Source.Name, model.Source.Name, column.Name));
+                    continue;
+                }
+                owners.Add(column.Name, member.Source.Name);
+            }
+            plans.Add(new SaveColumnPlan(member, mapping!, map.Columns));
+        }
+
+        return plans;
+    }
+
+    private static void EmitSaveTable(StringBuilder sb, string saveName, List<SaveColumnPlan> plans)
+    {
+        var values = plans.SelectMany(p => p.Columns)
+            .Select(c => $"new(\"{c.Name}\", {Database}.SaveColumnType.{c.Type}, {(c.Nullable ? "true" : "false")})");
+        sb.AppendLine($$"""
+    private static readonly {{Database}}.TableDescriptor SaveTableDescriptor = new(
+        "{{DatabaseNameHelper.ComponentTable(saveName)}}",
+        new {{Database}}.ColumnDescriptor[] { new("{{DatabaseNameHelper.EntityIdColumn}}", {{Database}}.SaveColumnType.Int64, false) },
+        new {{Database}}.ColumnDescriptor[] { {{string.Join(", ", values)}} });
+
+    /// <exclude />
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    public readonly {{Database}}.TableDescriptor SaveTable => SaveTableDescriptor;
+
+""");
+    }
+
+    private void EmitWriteRow(StringBuilder sb, List<SaveColumnPlan> plans, CSharpClassState classState)
+    {
+        sb.AppendLine($$"""
+    /// <exclude />
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    public void WriteRow(ref {{Database}}.RowWriter row, ISaveWriteContext context)
+    {
+""");
+        var methodState = new CSharpMethodState(classState);
+        foreach (var plan in plans)
+            plan.Mapping.EmitWrite(new SaveRowEmitContext(sb, methodState, plan));
+
+        sb.AppendLine("""
+    }
+
+""");
+    }
+
+    private void EmitReadRow(StringBuilder sb, List<SaveColumnPlan> plans, CSharpClassState classState)
+    {
+        sb.AppendLine($$"""
+    /// <exclude />
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    public void ReadRow(ref {{Database}}.RowReader row, ISaveLoadContext context)
+    {
+""");
+        var methodState = new CSharpMethodState(classState);
+        foreach (var plan in plans)
+            plan.Mapping.EmitRead(new SaveRowEmitContext(sb, methodState, plan));
+
+        sb.AppendLine("""
+    }
+
+""");
+    }
+
     private static bool ShouldSerialize(DeriveMemberModel member)
         => !IsIgnored(member);
 
@@ -249,15 +371,17 @@ partial struct {{info.Name}} : {{contract}}
         return 1;
     }
 
-    private struct TransformResult(string genName, string genCode, Exception? exception)
+    private struct TransformResult(string genName, string genCode, Diagnostic[] diagnostics, Exception? exception)
     {
         public string GenName { get; } = genName;
         public string GenCode { get; } = genCode;
+        public Diagnostic[] Diagnostics { get; } = diagnostics;
         public Exception? Exception { get; } = exception;
 
-        public static TransformResult Success(string genName, string genCode)
-            => new(genName, genCode, null);
-        public static TransformResult FatalError(Exception? exception = null)
-            => new(string.Empty, string.Empty, exception);
+        public static TransformResult Success(string genName, string genCode, Diagnostic[] diagnostics)
+            => new(genName, genCode, diagnostics, null);
+        public static TransformResult FatalError(Exception exception, Diagnostic[] diagnostics)
+            => new(string.Empty, string.Empty, diagnostics, exception);
+        public static TransformResult Cancelled => new(string.Empty, string.Empty, [], null);
     }
 }

@@ -60,6 +60,28 @@ public ref struct RowReader
         _column++;
     }
 
+    /// <summary>A reader of the next column, a Json one that is not NULL; any other read before <see cref="EndJson"/> throws.</summary>
+    public ISaveReader BeginJson()
+    {
+        var reader = _rows.BeginJsonRead(_row, _column);
+        _column++;
+        return reader;
+    }
+
+    /// <summary>Ends the column of <see cref="BeginJson"/>.</summary>
+    public void EndJson() => _rows.EndJsonRead();
+
+    /// <summary>A reader of exactly one scalar from the next column, converted from the column's type.</summary>
+    public ISaveReader ScalarColumn()
+    {
+        var reader = _rows.BeginScalarColumnRead(_row, _column);
+        _column++;
+        return reader;
+    }
+
+    /// <summary>Ends the column of <see cref="ScalarColumn"/>; throws unless one value was read.</summary>
+    public void EndScalarColumn() => _rows.EndScalarColumnRead();
+
     private int Next(SaveColumnType type)
     {
         var slot = _rows.ReadSlot(_row, _column, type);

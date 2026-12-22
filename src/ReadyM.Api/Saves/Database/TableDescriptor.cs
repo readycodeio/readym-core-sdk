@@ -53,7 +53,7 @@ public sealed class TableDescriptor
     public IReadOnlyList<ColumnDescriptor> Columns { get; }
 
     /// <summary>The longest name every database takes as it is; longer save names are hashed below it.</summary>
-    public const int MaxNameLength = 63;
+    public const int MaxNameLength = DatabaseNameHelper.MaxLength;
 
     internal static void CheckName(string name, string what)
     {

@@ -231,6 +231,10 @@ internal static class SerializationHelper
         return false;
     }
 
+    /// <summary>Whether the type is the ECS entity, which is saved as a reference.</summary>
+    internal static bool IsEntity(ITypeSymbol type)
+        => type.Name == "Entity" && type.ContainingNamespace?.ToDisplayString() == "Friflo.Engine.ECS";
+
     internal static bool IsNativeString(
         ITypeSymbol type,
         [NotNullWhen(true)] out int? size)

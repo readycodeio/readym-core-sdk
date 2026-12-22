@@ -49,4 +49,22 @@ public ref struct RowWriter
 
     /// <summary>Ends the row; throws unless every column was written.</summary>
     public void End() => _rows.EndRow();
+
+    /// <summary>
+    /// A JSON writer for the next column, a Json one; <see cref="EndJson"/> stores what it holds. Any other write before
+    /// then throws.
+    /// </summary>
+    public ISaveWriter BeginJson() => _rows.BeginJson();
+
+    /// <summary>Stores what the writer of <see cref="BeginJson"/> holds into the column.</summary>
+    public void EndJson() => _rows.EndJson();
+
+    /// <summary>
+    /// A writer that takes exactly one scalar into the next column, converted to the column's type; a value that does
+    /// not fit, a second value or any structure throws.
+    /// </summary>
+    public ISaveWriter ScalarColumn() => _rows.BeginScalarColumn();
+
+    /// <summary>Ends the column of <see cref="ScalarColumn"/>; throws unless one value was written.</summary>
+    public void EndScalarColumn() => _rows.EndScalarColumn();
 }
