@@ -50,6 +50,7 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<ClientEntityLifecycle>();
         _container.RegisterSingleton<ServiceSwitchboard>();
         _container.RegisterMapping<IServices, ServiceSwitchboard>();
+        _container.RegisterSingleton<ModSystemGate>();
         _container.RegisterSingleton<ModSystemUpdates>();
 
         // The shapes' archetypes, as a game's ArchetypeRegistry holds them
@@ -86,8 +87,8 @@ public abstract class ClientSdkTest : IDisposable
         if (_frames is null)
         {
             Entities.Create<World>();
-            ModSystems.Refresh(Entities);
             _frames = new SystemRoot(Store);
+            _frames.Add(Container.Resolve<ModSystemGate>());
             _frames.Add(Container.Resolve<ModSystemUpdates>());
         }
 

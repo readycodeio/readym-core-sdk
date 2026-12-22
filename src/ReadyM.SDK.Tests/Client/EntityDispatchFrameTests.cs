@@ -30,8 +30,8 @@ public class EntityDispatchFrameTests : ClientSdkTest
         var seen = new List<int>();
 
         Entities.Create<World>();
-        ModSystems.Refresh(Entities);
         var root = new SystemRoot(Store);
+        root.Add(Container.Resolve<ModSystemGate>());
         root.Add(Container.Resolve<ModSystemUpdates>());
         root.Add(new Reader(spawner, seen));
 
