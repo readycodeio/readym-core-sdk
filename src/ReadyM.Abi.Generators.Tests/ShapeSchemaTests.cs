@@ -351,7 +351,7 @@ public sealed class ShapeSchemaTests
     }
 
     [Fact]
-    public void A_shape_built_on_another_holds_what_it_holds_and_extensions_are_held_without_being_shown()
+    public void A_shape_built_on_another_holds_what_it_holds_and_what_extends_a_shape_shows_on_it()
     {
         var mine = LuaSchemaParser.Parse("""
             readym.mixin("Mod.Guarded", { guards = "i32" })
@@ -359,6 +359,9 @@ public sealed class ShapeSchemaTests
             readym.shape("Mod.Chest", { "Mod.Guarded", gold = "i32" })
             readym.shape("Mod.Strongbox", { "Mod.Guarded", plating = "i32" }, { base = "Mod.Chest" })
             readym.extend("Mod.Chest", "Mod.Trapped")
+            readym.mixin("Mod.Hoard", { gold = "i64", weight = "f32" })
+            readym.extend("Mod.Chest", "Mod.Hoard")              -- gold: the chest shows one already
+            readym.extend("Mod.Strongbox", "Mod.Hoard", "hoard") -- under a prefix it fits
             readym.shape("Mod.Loop", { x = "i32" }, { base = "Mod.Loop" })
             readym.shape("Mod.Orphan", { x = "i32" }, { base = "Mod.Nowhere" })
             readym.shape("Mod.Floaty", { x = "f32" }, { index = "x" })
@@ -373,13 +376,15 @@ public sealed class ShapeSchemaTests
                 "Shape Mod.Loop is built on itself",
                 "Shape Mod.Orphan is built on Mod.Nowhere, a shape nothing here declares",
                 "Mod.Trapped extends Mod.Nowhere, a shape nothing here declares",
+                "Mod.Hoard extends Mod.Chest, which shows a field gold already: extend it with a prefix",
             ],
             problems.Select(p => p.Message));
         var strongbox = mine.Shapes.Single(s => s.Name == "Mod.Strongbox");
-        Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded"], ShapeLayout.ComponentsOf(strongbox, types).Select(c => c.Component));
-        Assert.Equal(["plating", "gold", "guards"], ShapeLayout.ComponentsOf(strongbox, types).SelectMany(c => c.ShownAs));
-        // What extends the chest is held by a strongbox too, and shown by neither
-        Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(strongbox, types));
+        // What extends the chest shows on the chest, and on the strongbox built on it; the strongbox's own extension
+        // under its prefix
+        Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded", "Mod.Trapped", "Mod.Hoard"], ShapeLayout.ComponentsOf(strongbox, types).Select(c => c.Component));
+        Assert.Equal(["plating", "gold", "guards", "damage", "hoard_gold", "hoard_weight"], ShapeLayout.ComponentsOf(strongbox, types).SelectMany(c => c.ShownAs));
+        Assert.Equal(["gold", "guards", "damage"], ShapeLayout.ComponentsOf(mine.Shapes.Single(s => s.Name == "Mod.Chest"), types).SelectMany(c => c.ShownAs));
         Assert.Equal(["Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(mine.Shapes.Single(s => s.Name == "Mod.Chest"), types));
     }
 

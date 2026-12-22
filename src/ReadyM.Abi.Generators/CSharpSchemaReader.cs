@@ -72,7 +72,7 @@ internal static class CSharpSchemaReader
                 continue;
 
             if (which == Attributes + "ExtendsAttribute" && mixin)
-                extends.Add(new ExtendSchema(target, name, 0));
+                extends.Add(new ExtendSchema(target, name, 0, Names.Snake(other.ConstructorArguments.Length > 1 ? other.ConstructorArguments[1].Value as string ?? "" : "")));
             else if (which == Attributes + "IncludeArchetypeAttribute" && !mixin)
                 built = target;
             else

@@ -53,7 +53,7 @@ static class ShapeSchemaJson
             $"{{ \"name\": \"{s.Name}\"{(s.Stored is null ? "" : $", \"stored\": \"{s.Stored}\"")}, \"fields\": [{Fields(s.Fields)}]"
             + (s.Includes.Count == 0 ? "" : $", \"includes\": [{string.Join(", ", s.Includes.Select(i => $"{{ \"mixin\": \"{i.Mixin}\", \"prefix\": \"{i.Prefix}\" }}"))}]")
             + (s.Base is null ? "" : $", \"base\": \"{s.Base}\"") + " }");
-        List("extends", schema.Extends, e => $"{{ \"shape\": \"{e.Shape}\", \"mixin\": \"{e.Mixin}\" }}");
+        List("extends", schema.Extends, e => $"{{ \"shape\": \"{e.Shape}\", \"mixin\": \"{e.Mixin}\"{(e.Prefix.Length == 0 ? "" : $", \"prefix\": \"{e.Prefix}\"")} }}");
 
         return sb.Append(lists == 0 ? "}" : "\n}").ToString();
     }
@@ -89,11 +89,15 @@ static class ShapeSchemaJson
             {
                 foreach (var entry in member.Value.Array ?? [])
                 {
-                    if (Members(entry, "shape", "mixin") is { } pair && pair[0].Text is { } shape && pair[1].Text is { } mixin
+                    // A prefix is a third member, when the extension gives one
+                    var prefix = entry.Object is { Count: 3 } prefixed && prefixed.TryGetValue("prefix", out var given) ? given.Text : "";
+                    var bare = prefix is { Length: > 0 } ? new MiniJson.Node(entry.Object!.Where(m => m.Key != "prefix").ToDictionary(m => m.Key, m => m.Value), entry.Line) : entry;
+                    if (prefix is not null && SchemaNames.PrefixProblem(prefix) is null
+                        && Members(bare, "shape", "mixin") is { } pair && pair[0].Text is { } shape && pair[1].Text is { } mixin
                         && SchemaNames.DottedProblem("", shape) is null && SchemaNames.DottedProblem("", mixin) is null)
-                        extends.Add(new ExtendSchema(shape, mixin, entry.Line));
+                        extends.Add(new ExtendSchema(shape, mixin, entry.Line, prefix));
                     else
-                        problems.Add(new LuaContractError(entry.Line, "One of the \"extends\" is not { \"shape\": a dotted name, \"mixin\": a dotted name }"));
+                        problems.Add(new LuaContractError(entry.Line, "One of the \"extends\" is not { \"shape\": a dotted name, \"mixin\": a dotted name }, with a \"prefix\" in snake_case if it gives one"));
                 }
 
                 continue;

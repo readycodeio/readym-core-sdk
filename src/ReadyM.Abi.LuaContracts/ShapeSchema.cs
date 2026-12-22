@@ -27,13 +27,16 @@ sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Lin
     public string? Stored { get; init; }
 }
 
-/// <summary>A mixin added to a shape by a mod that need not be the shape's: every entity of the shape holds it.</summary>
+/// <summary>
+/// A mixin added to a shape by a mod that need not be the shape's: every entity of the shape holds it, and the shape
+/// shows its fields as it shows those of a mixin it includes, under the prefix when there is one.
+/// </summary>
 #if RM_GENERATOR
 internal
 #else
 public
 #endif
-sealed record ExtendSchema(string Shape, string Mixin, int Line);
+sealed record ExtendSchema(string Shape, string Mixin, int Line, string Prefix = "");
 
 /// <summary>
 /// A mixin: fields under a dotted name, as a shape's, with no entity of its own. One component, named as the mixin,

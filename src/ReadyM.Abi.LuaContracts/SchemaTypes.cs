@@ -44,7 +44,7 @@ sealed class SchemaTypes
     public ShapeSchema? Shape(string? name) => name is not null && _shapes.TryGetValue(name, out var found) ? found : null;
 
     /// <summary>The mixins mods added to the shape itself, each once, in the order they were read.</summary>
-    public IEnumerable<string> ExtendersOf(string shape) => _extends.Where(e => e.Shape == shape).Select(e => e.Mixin).Distinct();
+    public IEnumerable<ExtendSchema> ExtensionsOf(string shape) => _extends.Where(e => e.Shape == shape).GroupBy(e => e.Mixin).Select(g => g.First());
 
     /// <summary>
     /// The types of all the sets together. A problem names the declaration it is in: a type name declared twice, a field
@@ -169,14 +169,17 @@ sealed class SchemaTypes
         }
 
         // An extension names a shape and a mixin; one that names neither is its own problem, under the shape's name
+        var pending = new List<ExtendSchema>();
         foreach (var extend in all.SelectMany(s => s.Extends))
         {
             if (types.Shape(extend.Shape) is null)
                 found.Add((extend.Mixin, $"{extend.Mixin} extends {extend.Shape}, a shape nothing here declares"));
             else if (types.Mixin(extend.Mixin) is null)
                 found.Add((extend.Shape, $"{extend.Shape} is extended with {extend.Mixin}, a mixin nothing here declares"));
+            else if (unusable.Contains(extend.Shape) || unusable.Contains(extend.Mixin))
+                found.Add((extend.Mixin, $"{extend.Mixin} extends {extend.Shape}, and one of the two cannot be used"));
             else
-                types._extends.Add(extend);
+                pending.Add(extend);
         }
 
         // Includes: each names a mixin that can be used, and nothing the shape shows has two meanings
@@ -195,6 +198,23 @@ sealed class SchemaTypes
                 else if (mixin.Fields.FirstOrDefault(f => !shown.Add(Shown(include, f))) is { } clash)
                     found.Add((shape.Name, $"Shape {shape.Name} would show two fields as {Shown(include, clash)}: include {include.Mixin} with a prefix"));
             }
+        }
+
+        // What extends a shape shows on it. One whose field would take a name the shape shows already is refused, so that
+        // a shape is never changed by who extends it: the one extending is told to give a prefix
+        foreach (var extend in pending)
+        {
+            var shape = types.Shape(extend.Shape)!;
+            var mixin = types.Mixin(extend.Mixin)!;
+            if (shape.Includes.Any(i => types.Mixin(i.Mixin) is null || unusable.Contains(i.Mixin)) || unusable.Contains(shape.Name))
+                continue;
+
+            var shown = new HashSet<string>(ShapeLayout.ComponentsOf(shape, types).SelectMany(c => c.ShownAs), StringComparer.Ordinal);
+            var as_ = new IncludeSchema(extend.Mixin, extend.Prefix);
+            if (mixin.Fields.FirstOrDefault(f => shown.Contains(Shown(as_, f))) is { } clash)
+                found.Add((extend.Mixin, $"{extend.Mixin} extends {extend.Shape}, which shows a field {Shown(as_, clash)} already: extend it with a prefix"));
+            else
+                types._extends.Add(extend);
         }
 
         return types;

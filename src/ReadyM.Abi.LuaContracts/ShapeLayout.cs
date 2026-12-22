@@ -72,8 +72,8 @@ static class ShapeLayout
     /// <summary>
     /// The components a shape shows fields of: its own first, under the shape's name, which every shape has even with
     /// no field so that it is told apart from another holding the same mixins; then those of the shape it is built on,
-    /// that shape's own among them; then each included mixin under the mixin's name. Each field with the name the
-    /// shape shows it by. A component reached twice is held once.
+    /// that shape's own among them; then each included mixin under the mixin's name; then each mixin a mod added to
+    /// the shape. Each field with the name the shape shows it by. A component reached twice is held once.
     /// </summary>
     public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types)
     {
@@ -102,27 +102,18 @@ static class ShapeLayout
             Add((mixin.Name, mixin.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(mixin.Fields, f => SchemaTypes.Shown(include, f)))));
         }
 
+        foreach (var extend in types.ExtensionsOf(shape.Name))
+        {
+            if (types.Mixin(extend.Mixin) is { } added)
+                Add((added.Name, added.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(added.Fields, f => SchemaTypes.Shown(new IncludeSchema(added.Name, extend.Prefix), f)))));
+        }
+
         return components;
     }
 
-    /// <summary>
-    /// Every component an entity of the shape holds: what it shows, and the mixins other mods added to it or to a shape
-    /// it is built on, which it holds without showing. This is what the server registers the shape as.
-    /// </summary>
-    public static List<string> HeldBy(ShapeSchema shape, SchemaTypes types)
-    {
-        var held = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(ComponentsOf(shape, types), c => c.Component));
-        for (var at = shape; at is not null; at = types.Shape(at.Base))
-        {
-            foreach (var mixin in types.ExtendersOf(at.Name))
-            {
-                if (!held.Contains(mixin))
-                    held.Add(mixin);
-            }
-        }
-
-        return held;
-    }
+    /// <summary>Every component an entity of the shape holds, by name: what the server registers the shape as.</summary>
+    public static List<string> HeldBy(ShapeSchema shape, SchemaTypes types) =>
+        System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(ComponentsOf(shape, types), c => c.Component));
 
     /// <summary>A field's size and alignment. The types must have resolved: a struct nobody declares has no size.</summary>
     public static int SizeOf(ShapeField field, SchemaTypes types, out int alignment)

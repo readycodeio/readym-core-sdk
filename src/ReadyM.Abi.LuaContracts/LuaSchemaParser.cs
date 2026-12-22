@@ -23,7 +23,7 @@ namespace ReadyM.Abi.LuaContracts;
 /// enum, which may be declared anywhere: later in the file, or by another mod. In a shape's table a name with no field
 /// name before it is a mixin the shape includes. A shape or mixin may state options in a third table, also a literal:
 /// <c>{ index = { "number", "label" }, base = "Other.Shape" }</c>. <c>readym.extend("Other.Shape", "My.Mixin")</c> adds
-/// a mixin to a shape, another mod's included.
+/// a mixin to a shape, another mod's included, and a third text is the prefix its fields show under on that shape.
 /// </summary>
 #if RM_GENERATOR
 internal
@@ -34,7 +34,7 @@ static class LuaSchemaParser
 {
     private static readonly Regex Call = new(@"\breadym\s*\.\s*(shape|mixin|struct|enum)\s*\(\s*([""'])([^""'\n]*)\2\s*,\s*");
 
-    private static readonly Regex Extend = new(@"\breadym\s*\.\s*extend\s*\(\s*([""'])([^""'\n]*)\1\s*,\s*([""'])([^""'\n]*)\3\s*\)");
+    private static readonly Regex Extend = new(@"\breadym\s*\.\s*extend\s*\(\s*([""'])([^""'\n]*)\1\s*,\s*([""'])([^""'\n]*)\3\s*(?:,\s*([""'])([^""'\n]*)\5\s*)?\)");
     private static readonly Regex IndexOption = new(@"\bindex\s*=\s*(?:\{([^{}]*)\}|([""'][^""'\n]*[""']))");
     private static readonly Regex BaseOption = new(@"\bbase\s*=\s*([""'])([^""'\n]*)\1");
     private static readonly Regex Quoted = new(@"([""'])([^""'\n]*)\1");
@@ -195,9 +195,11 @@ static class LuaSchemaParser
 
             var line = 1 + text.Take(extend.Index).Count(c => c == '\n');
             if (SchemaNames.DottedProblem("", extend.Groups[2].Value) is not null || SchemaNames.DottedProblem("", extend.Groups[4].Value) is not null)
-                problems.Add(new LuaContractError(line, "readym.extend takes a shape's dotted name, then a mixin's"));
+                problems.Add(new LuaContractError(line, "readym.extend takes a shape's dotted name, then a mixin's, then a prefix if it gives one"));
+            else if (SchemaNames.PrefixProblem(extend.Groups[6].Value) is { } prefixProblem)
+                problems.Add(new LuaContractError(line, $"readym.extend: {prefixProblem}"));
             else
-                extends.Add(new ExtendSchema(extend.Groups[2].Value, extend.Groups[4].Value, line));
+                extends.Add(new ExtendSchema(extend.Groups[2].Value, extend.Groups[4].Value, line, extend.Groups[6].Value));
         }
 
         return new SchemaSet(shapes, structs, enums) { Mixins = mixins, Extends = extends };
