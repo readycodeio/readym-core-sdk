@@ -76,8 +76,6 @@ internal sealed class AbiEntities : IEntities
     public void EndResidency(in EntityHandle handle) => _api.EndResidency(handle.RawEntity);
     public bool IsResident(in EntityHandle handle) => _api.IsResident(handle.RawEntity);
 
-    // FixMe(2026-12-22-lua-poc-milestone-8): a cell named by its id is a struct of inline texts, which the host ABI cannot
-    // carry. It comes with the kinds the services need.
-    public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
-    public void MakeResident(in EntityHandle handle, FullCellId cellId) => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
+    public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => _api.MakeResident(shape.Handle.RawEntity, cellId);
+    public void MakeResident(in EntityHandle handle, FullCellId cellId) => _api.MakeResident(handle.RawEntity, cellId);
 }

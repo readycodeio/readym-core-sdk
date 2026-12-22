@@ -234,6 +234,9 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     internal void MakeResident(RawEntity entity) => ecs.MakeResident(Bits(entity));
 
+    internal void MakeResident(RawEntity entity, FullCellId cell)
+        => ecs.MakeResidentIn(Bits(entity), cell.AreaId.ToManaged(), cell.CellId.ToManaged(), cell.Dimension.Value);
+
     internal void EndResidency(RawEntity entity) => ecs.EndResidency(Bits(entity));
 
     internal bool IsResident(RawEntity entity) => ecs.IsResident(Bits(entity));

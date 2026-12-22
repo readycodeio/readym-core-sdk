@@ -101,6 +101,12 @@ internal interface IEcs
     /// <summary>Makes an entity in a cell a resident: it stays on the server when its cell leaves memory.</summary>
     void MakeResident(long entity);
 
+    /// <summary>
+    /// Makes the entity a resident of the cell of that id, which need not be the one it is in. The id as its three
+    /// parts: this assembly knows none of the server's id types.
+    /// </summary>
+    void MakeResidentIn(long entity, string area, string cell, int dimension);
+
     void EndResidency(long entity);
 
     bool IsResident(long entity);

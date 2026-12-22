@@ -422,6 +422,8 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     public void QueryInDimension(int dimension, long componentIds, int count, Action<long, int> entities) => throw new NotSupportedException("The fake host has no dimensions.");
     public long ScopeOf(long entity) => 0;
     public void MakeResident(long entity) => throw new InvalidOperationException("The entity is not in a cell, or is a resident already.");
+
+    public void MakeResidentIn(long entity, string area, string cell, int dimension) => throw new InvalidOperationException("The entity could not be made a resident of that cell.");
     public void EndResidency(long entity) => throw new InvalidOperationException("The entity is not a resident, or its cell is not in memory.");
     public bool IsResident(long entity) => false;
 
