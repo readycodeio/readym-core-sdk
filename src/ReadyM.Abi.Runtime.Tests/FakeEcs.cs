@@ -118,6 +118,9 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
 
     public int ShapeSize(string component) => _declared.TryGetValue(Named(component), out var found) ? ShapeLayout.Of(found.Fields, found.Types, out _, out _) : -1;
 
+    // Every string of a fake shape is the identifier of text the host keeps
+    public int StringForm(string component, string field) => 0;
+
     public int FieldOffset(string component, string field)
     {
         if (!_declared.TryGetValue(component, out var found))

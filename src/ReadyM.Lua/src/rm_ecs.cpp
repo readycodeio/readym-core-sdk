@@ -29,6 +29,7 @@ namespace
         bool read_only;           // held in a component of the SDK before: a write would skip what makes it replicate
         const rm_write_recipe* recipe;   // how the host says such a field is written, when it can be; the host's memory
         uint16_t times_column;    // the column of its component's times, from 1; 0 when the times are no column
+        int32_t bias;             // what the stored number is kept shifted by: the value is the stored number less it
     };
 
     // A struct of several fields, as a component nests one. fields_ref: Lua table, field name -> RmField* (light)
@@ -70,6 +71,7 @@ namespace
         uint32_t offset;
         uint8_t kind;
         const RmStruct* nested;
+        int32_t bias;
     };
 }
 
@@ -124,6 +126,7 @@ namespace
         uint8_t kind;
         const RmStruct* nested;
         bool indexed;
+        int32_t bias;
     };
 
     // A struct field of the current row: follows its query's cursor. User value: the query, kept alive
@@ -157,6 +160,7 @@ namespace
         static const struct { const char* name; uint8_t kind; } kinds[] = {
             { "bool", K_BOOL }, { "i8", K_I8 }, { "u8", K_U8 }, { "i16", K_I16 }, { "u16", K_U16 }, { "i32", K_I32 }, { "u32", K_U32 },
             { "i64", K_I64 }, { "u64", K_U64 }, { "f32", K_F32 }, { "f64", K_F64 }, { "str256", K_STR256 }, { "string", K_STRING },
+            { "str64", K_STR256 },   // the shorter inline string is laid out as the longer: its length, its width, its bytes
         };
         for (const auto& k : kinds)
             if (std::strcmp(text, k.name) == 0)
@@ -271,12 +275,20 @@ namespace
     }
 
     // A field of a shape, of any kind but a struct
-    void push_field(lua_State* L, RmEcs* ecs, uint8_t kind, const uint8_t* p)
+    void push_field(lua_State* L, RmEcs* ecs, uint8_t kind, const uint8_t* p, int32_t bias = 0)
     {
         if (kind == K_STRING)
             push_string(L, ecs, read<uint32_t>(p));
         else
             push_scalar(L, kind, p);
+
+        // A number kept shifted, as a dimension's id is, reads as the value it stands for
+        if (bias != 0 && lua_isinteger(L, -1))
+        {
+            lua_Integer stored = lua_tointeger(L, -1);
+            lua_pop(L, 1);
+            lua_pushinteger(L, stored - bias);
+        }
     }
 
     template <typename T> void store(uint8_t* p, T value) { std::memcpy(p, &value, sizeof(T)); }
@@ -416,6 +428,9 @@ namespace
             lua_pop(L, 1);
             lua_geti(L, -1, at + 4);
             field.times_column = static_cast<uint16_t>(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+            lua_getfield(L, -1, "bias");
+            field.bias = static_cast<int32_t>(lua_tointeger(L, -1));
             lua_pop(L, 1);
 
             fields.push_back(field);
@@ -617,7 +632,7 @@ namespace
             if (field.kind == K_STRUCT)
                 push_struct_value(L, field.nested, p, true);   // a loop variable must outlive the step
             else
-                push_field(L, query->ecs, field.kind, p);
+                push_field(L, query->ecs, field.kind, p, field.bias);
         }
         return 1 + static_cast<int>(query->selected.size());
     }
@@ -656,7 +671,7 @@ namespace
     void push_field_ref(lua_State* L, const RmShape* shape, uint16_t column, uint32_t offset, const RmField* field)
     {
         auto* ref = static_cast<RmFieldRef*>(lua_newuserdatauv(L, sizeof(RmFieldRef), 0));
-        *ref = { shape, column, offset + field->offset, field->kind, field->nested, field->indexed };
+        *ref = { shape, column, offset + field->offset, field->kind, field->nested, field->indexed, field->bias };
         luaL_setmetatable(L, FieldMeta);
     }
 
@@ -698,7 +713,7 @@ namespace
                 return luaL_error(L, "select takes fields, not %s: write the field as a member of its shape, such as Flag.label", luaL_typename(L, i));
             if (ref->shape != query->shape)
                 return luaL_error(L, "select: a field of another shape than the one queried");
-            query->selected.push_back({ ref->column, ref->offset, ref->kind, ref->nested });
+            query->selected.push_back({ ref->column, ref->offset, ref->kind, ref->nested, ref->bias });
         }
         lua_pushvalue(L, 1);
         return 1;
@@ -715,7 +730,7 @@ namespace
                 push_subview(L, 1, query, field->column, field->offset, field->nested);
             }
             else
-                push_field(L, query->ecs, field->kind, row_address(L, query, field->column, field->offset));
+                push_field(L, query->ecs, field->kind, row_address(L, query, field->column, field->offset), field->bias);
             return 1;
         }
 
@@ -769,7 +784,7 @@ namespace
         if (const RmField* field = find_field(L, type->fields_ref, 2))
         {
             if (field->kind != K_STRUCT)
-                push_field(L, type->ecs, field->kind, bytes + field->offset);
+                push_field(L, type->ecs, field->kind, bytes + field->offset, field->bias);
             else if (auto* view = static_cast<RmSubView*>(luaL_testudata(L, 1, SubViewMeta)))
             {
                 lua_getiuservalue(L, 1, 1);
@@ -913,7 +928,7 @@ namespace
             if (field->kind == K_STRUCT)
                 push_struct_value(L, field->nested, p, true);   // no row to view: a kept entity's struct is a copy
             else
-                push_field(L, entity->ecs, field->kind, p);
+                push_field(L, entity->ecs, field->kind, p, field->bias);
             return 1;
         }
 

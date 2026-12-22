@@ -158,6 +158,7 @@ static class ShapeLayout
             return "enum " + field.Type;
 
         var inner = types.Struct(field.Type) ?? throw new InvalidOperationException($"Field {field.Name} is a {field.Type}, which was never resolved");
+        // A bridged struct's parts are found by name when a mod binds, so where they are stored is no part of this
         return "struct " + inner.Name + "{" + string.Join(",", System.Linq.Enumerable.Select(inner.Fields, f => f.Name + ":" + Describe(f, types))) + "}";
     }
 }

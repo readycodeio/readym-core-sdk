@@ -38,8 +38,17 @@ internal interface IEcs
     /// </summary>
     int ShapeSize(string component);
 
-    /// <summary>Where a declared component's field sits in it, by the field's declared name; -1 when it has no such field.</summary>
+    /// <summary>
+    /// Where a declared component's field sits in it, by the field's declared name; -1 when it has no such field. A
+    /// part of a bridged struct is asked for by its path, such as full_cell_id.cell_id.
+    /// </summary>
     int FieldOffset(string component, string field);
+
+    /// <summary>
+    /// How a string field is stored today: 0 as the identifier of text the host keeps, 256 or 64 as text lying inline
+    /// in the component, in a buffer of that size. A mod asks when it binds, and reads the form it is told.
+    /// </summary>
+    int StringForm(string component, string field);
 
     /// <summary>
     /// What the field's bytes mean, as one number: its kind, and for a struct its whole definition. A mod built against

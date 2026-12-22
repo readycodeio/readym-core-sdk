@@ -87,6 +87,9 @@ sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null)
     /// mods and not written: a write would skip what makes it replicate.
     /// </summary>
     public string? Stored { get; init; }
+
+    /// <summary>What the stored number is kept shifted by: the field's value is the stored number less this. A bridged field's only.</summary>
+    public int Bias { get; init; }
 }
 
 /// <summary>What a public shape's field may hold: a blittable value, a boolean as one byte, or a string the host keeps.</summary>
@@ -122,7 +125,15 @@ internal
 #else
 public
 #endif
-sealed record StructSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
+sealed record StructSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line)
+{
+    /// <summary>
+    /// The full name of the server's own type the struct is stored as, when it is bridged from the SDK before: its
+    /// parts are where that type has them, each by its stored path, and it is as large as that type. Null for a struct
+    /// laid out by the one rule. A bridged struct is a field of bridged shapes only.
+    /// </summary>
+    public string? Stored { get; init; }
+}
 
 /// <summary>An enum a field may hold: named whole numbers, stored as a 32-bit integer.</summary>
 #if RM_GENERATOR
@@ -153,6 +164,9 @@ sealed record SchemaSet(IReadOnlyList<ShapeSchema> Shapes, IReadOnlyList<StructS
     public IReadOnlyList<MixinSchema> Mixins { get; init; } = [];
 
     public IReadOnlyList<ExtendSchema> Extends { get; init; } = [];
+
+    /// <summary>The host's own schema, which alone declares names under ReadyM. Said by the file; believed of the host's file only.</summary>
+    public bool Core { get; init; }
 
     public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0 && Mixins.Count == 0 && Extends.Count == 0;
 }

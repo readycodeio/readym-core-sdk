@@ -1,0 +1,14 @@
+{
+  "core": true,
+  "structs": [
+    { "name": "ReadyM.FullAreaId", "stored": "ReadyM.Api.Idents.FullAreaId", "fields": [{ "name": "area", "kind": "string", "stored": "_area._id" }, { "name": "dimension", "kind": "i32", "stored": "_dimension._stored", "bias": 2 }] },
+    { "name": "ReadyM.FullCellId", "stored": "ReadyM.Api.Idents.FullCellId", "fields": [{ "name": "area_id", "kind": "string", "stored": "_areaId._id" }, { "name": "cell_id", "kind": "string", "stored": "_cellId._id" }, { "name": "dimension", "kind": "i32", "stored": "_dimension._stored", "bias": 2 }] }
+  ],
+  "shapes": [
+    { "name": "ReadyM.Area", "stored": "ReadyM.Api.Multiplayer.ECS.Components.AreaScopeComponent", "fields": [{ "name": "full_area_id", "kind": "ReadyM.FullAreaId", "stored": "_fullAreaId" }, { "name": "master_client", "kind": "u16", "stored": "_masterClient._id.<Value>k__BackingField" }] },
+    { "name": "ReadyM.Cell", "stored": "ReadyM.Api.Multiplayer.ECS.Components.CellScopeComponent", "fields": [{ "name": "full_cell_id", "kind": "ReadyM.FullCellId", "stored": "_fullCellId" }, { "name": "master_client", "kind": "u16", "stored": "_masterClient._id.<Value>k__BackingField" }] },
+    { "name": "ReadyM.Dimension", "stored": "ReadyM.Api.Multiplayer.ECS.Components.DimensionScopeComponent", "fields": [{ "name": "id", "kind": "i32", "stored": "_id._stored", "bias": 2 }] },
+    { "name": "ReadyM.Player", "stored": "ReadyM.Api.Multiplayer.ECS.Components.PlayerScopeComponent", "fields": [{ "name": "player_id", "kind": "u16", "stored": "_playerId._id.<Value>k__BackingField" }] },
+    { "name": "ReadyM.World", "stored": "", "fields": [] }
+  ]
+}

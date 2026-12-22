@@ -61,7 +61,7 @@ sealed class SchemaTypes
         foreach (var core in CoreSchema.Types.Structs)
             types._structs.Add(core.Name, core);
 
-        foreach (var name in all.SelectMany(s => s.Shapes.Select(d => d.Name).Concat(s.Structs.Select(d => d.Name)).Concat(s.Enums.Select(d => d.Name)).Concat(s.Mixins.Select(d => d.Name)))
+        foreach (var name in all.Where(s => !s.Core).SelectMany(s => s.Shapes.Select(d => d.Name).Concat(s.Structs.Select(d => d.Name)).Concat(s.Enums.Select(d => d.Name)).Concat(s.Mixins.Select(d => d.Name)))
                      .Where(n => n.StartsWith(CoreSchema.Prefix, StringComparison.Ordinal)).Distinct())
             found.Add((name, $"{name}: names under ReadyM are the core's"));
         var unusable = new HashSet<string>(StringComparer.Ordinal);   // what has no layout; a name declared twice keeps its first
@@ -78,7 +78,7 @@ sealed class SchemaTypes
 
             foreach (var declared in set.Structs)
             {
-                if (declared.Name.StartsWith(CoreSchema.Prefix, StringComparison.Ordinal))
+                if (declared.Name.StartsWith(CoreSchema.Prefix, StringComparison.Ordinal) && !set.Core)
                     continue;
 
                 if (types._structs.ContainsKey(declared.Name) || types._enums.ContainsKey(declared.Name))
@@ -117,6 +117,18 @@ sealed class SchemaTypes
             foreach (var field in fields.Where(f => f.Kind == ShapeKind.Named && types.Struct(f.Type) is null && types.Enum(f.Type) is null))
             {
                 found.Add((owner, $"{what} {owner}: field {field.Name} is a {field.Type}, a type nothing here declares"));
+                unusable.Add(owner);
+            }
+        }
+
+        // A struct stored in the server's own type has no layout of the one rule: only what is stored there too holds it
+        foreach (var (owner, what, fields) in all.SelectMany(s => s.Structs.Where(d => d.Stored is null).Select(d => (d.Name, "Struct", d.Fields))
+                     .Concat(s.Mixins.Where(d => d.Stored is null).Select(d => (d.Name, "Mixin", d.Fields)))
+                     .Concat(s.Shapes.Where(d => d.Stored is null).Select(d => (d.Name, "Shape", d.Fields)))))
+        {
+            foreach (var field in fields.Where(f => f.Kind == ShapeKind.Named && types.Struct(f.Type) is { Stored: not null }))
+            {
+                found.Add((owner, $"{what} {owner}: field {field.Name} is a {field.Type}, which is stored in the server's own type and can be held only by what is stored there too"));
                 unusable.Add(owner);
             }
         }
