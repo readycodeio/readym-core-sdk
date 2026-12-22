@@ -72,7 +72,7 @@ public sealed class AbiModFactory : IAbiModFactory
     private static void BindShapes(Type entry, IReadOnlyDictionary<Type, object> proxies)
     {
         var bind = entry.Assembly.GetTypes().FirstOrDefault(t => t is { Name: "SdkShapes", IsAbstract: true, IsSealed: true })
-            ?.GetMethod("Bind", BindingFlags.Static | BindingFlags.Public, [typeof(Func<string, int>), typeof(Func<string, string, long, int>)]);
+            ?.GetMethod("Bind", BindingFlags.Static | BindingFlags.Public, [typeof(Func<string, int>), typeof(Func<string, string, long, int>), typeof(Func<string, string, long>)]);
         if (bind is null)
             return;
 
@@ -100,7 +100,8 @@ public sealed class AbiModFactory : IAbiModFactory
 
         try
         {
-            bind.Invoke(null, [(Func<string, int>)Size, (Func<string, string, long, int>)Field]);
+            // A field's write recipe, where it has one: 0 leaves the field read only
+            bind.Invoke(null, [(Func<string, int>)Size, (Func<string, string, long, int>)Field, (Func<string, string, long>)ecs.WriteRecipe]);
         }
         catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException refused)
         {

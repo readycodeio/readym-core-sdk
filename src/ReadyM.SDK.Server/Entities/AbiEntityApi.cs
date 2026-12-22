@@ -51,6 +51,8 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     internal void WriteIndexed(RawEntity entity, Type component, int offset, long key) => ecs.WriteIndexed(Bits(entity), ComponentIdOf(component), offset, key);
 
+    internal void Write(RawEntity entity, Type component, nint recipe, void* value) => ecs.Write(Bits(entity), ComponentIdOf(component), recipe, (long)value);
+
     internal bool TryFind(Type component, int offset, long key, out EntityHandle found)
     {
         var entity = ecs.Find(ComponentIdOf(component), offset, key);

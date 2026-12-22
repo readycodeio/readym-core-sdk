@@ -107,7 +107,16 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         return chunk.Data[Array.IndexOf(chunk.Ids, _ids[component])];
     }
 
-    public int ShapeSize(string component) => _declared.TryGetValue(component, out var found) ? ShapeLayout.Of(found.Fields, found.Types, out _, out _) : -1;
+    // A bridged component's times, asked for by its name and "#times": the component given for it, or itself when none is
+    private readonly Dictionary<string, string> _timesOf = [];
+
+    /// <summary>Says which component holds a component's times, as a networked component of the SDK before has one.</summary>
+    public void TimesOf(string component, string times) => _timesOf[component] = times;
+
+    private string Named(string component) =>
+        component.EndsWith("#times", StringComparison.Ordinal) ? _timesOf.GetValueOrDefault(component[..^6], component[..^6]) : component;
+
+    public int ShapeSize(string component) => _declared.TryGetValue(Named(component), out var found) ? ShapeLayout.Of(found.Fields, found.Types, out _, out _) : -1;
 
     public int FieldOffset(string component, string field)
     {
@@ -147,7 +156,7 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
 
     public void Kill(long entity) => _dead.Add(entity);
 
-    public int ComponentId(string typeFullName) => _ids.GetValueOrDefault(typeFullName, -1);
+    public int ComponentId(string typeFullName) => _ids.GetValueOrDefault(Named(typeFullName), -1);
 
     public int ShapeId(string name) => _ids.GetValueOrDefault(name, -1);
 

@@ -104,13 +104,21 @@ internal static class ShapeEmitter
         sb.AppendLine("        /// time. A component that only gained fields since still fits; the server refuses a field that is gone or");
         sb.AppendLine("        /// has another type.");
         sb.AppendLine("        /// </summary>");
-        sb.AppendLine("        public static void Bind(global::System.Func<string, int> size, global::System.Func<string, string, long, int> field)");
+        sb.AppendLine("        public static void Bind(global::System.Func<string, int> size, global::System.Func<string, string, long, int> field, global::System.Func<string, string, long> recipe)");
         sb.AppendLine("        {");
         foreach (var (name, fields) in components)
         {
             sb.AppendLine($"            {Type(name)}Layout.Size = size(\"{name}\");");
             foreach (var field in fields)
+            {
                 sb.AppendLine($"            {Type(name)}Layout.{LayoutMember(field.Name)} = field(\"{name}\", \"{field.Name}\", {ShapeLayout.TypeHash(field, types).ToString(CultureInfo.InvariantCulture)}L);");
+                // A field of a component of the SDK before is written by the recipe the host has for it, when it has one
+                if (field.Stored is not null)
+                    sb.AppendLine($"            {Type(name)}Layout.{LayoutMember(field.Name)}Write = (nint)recipe(\"{name}\", \"{field.Name}\");");
+            }
+
+            if (fields.Any(f => f.Stored is not null))
+                sb.AppendLine($"            {Type(name)}Layout.TimesSize = size(\"{name}#times\");");
         }
 
         sb.AppendLine("        }");
@@ -180,9 +188,27 @@ internal static class ShapeEmitter
         sb.AppendLine("    {");
         sb.AppendLine("        public static int Size;");
         foreach (var field in fields)
+        {
             sb.AppendLine($"        public static int {LayoutMember(field.Name)};");
+            if (field.Stored is not null)
+                sb.AppendLine($"        public static nint {LayoutMember(field.Name)}Write;");
+        }
+
+        if (fields.Any(f => f.Stored is not null))
+            sb.AppendLine("        public static int TimesSize;");
         sb.AppendLine("    }");
         sb.AppendLine();
+
+        if (fields.Any(f => f.Stored is not null))
+        {
+            sb.AppendLine($"    /// <summary>The component holding the times of {name}'s writes, which a write in place stamps. Named, as the component itself is.</summary>");
+            sb.AppendLine($"    {Hidden}");
+            sb.AppendLine($"    [{Entities}.DeclaredShape(\"{name}#times\")]");
+            sb.AppendLine($"    public struct {type}_TimesData : global::Friflo.Engine.ECS.IComponent");
+            sb.AppendLine("    {");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+        }
     }
 
     // The struct an author uses for a shape or a mixin, and its row view
@@ -194,14 +220,16 @@ internal static class ShapeEmitter
         var self = Type(declaration);
         var kind = mixin ? "mixin" : "shape";
         var contract = mixin ? $"{Sdk}.Archetypes.IArchetypeMixin" : $"{Sdk}.Archetypes.IArchetype";
-        var sets = string.Join(", ", held.Select(h => $"{Set}.Of<{Type(h.Component)}Data>()"));
+        // A component of the SDK before brings the component of its times: a row view writes a field's time there
+        var timed = held.Where(h => h.Fields.Any(f => f.Stored is not null && Shown(f))).Select(h => h.Component).ToList();
+        var sets = string.Join(", ", held.Select(h => $"{Set}.Of<{Type(h.Component)}Data>()").Concat(timed.Select(t => $"{Set}.Of<{Type(t)}_TimesData>()")));
 
         sb.AppendLine($"    /// <summary>The {kind} {declaration}. Its fields are read and written in the host's memory.</summary>");
         sb.AppendLine($"    [{Entities}.DeclaredShape(\"{declaration}\")]");
         // A declaration of this project is the author's partial struct: this is its other half
         sb.AppendLine(here ? $"    partial struct {name} : {contract}" : $"    public readonly struct {name} : {contract}");
         sb.AppendLine("    {");
-        sb.AppendLine($"        internal static readonly {Set} Set = {(mixin ? sets : $"{Set}.Archetype(false, {sets})")};");
+        sb.AppendLine($"        internal static readonly {Set} Set = {(!mixin ? $"{Set}.Archetype(false, {sets})" : timed.Count > 0 ? $"{Set}.Combine({sets})" : sets)};");
         sb.AppendLine();
         sb.AppendLine($"        private readonly {Handle} _handle;");
         sb.AppendLine();
@@ -256,15 +284,16 @@ internal static class ShapeEmitter
         sb.AppendLine($"    /// <summary>One row of a chunk of {declaration}: what a foreach over a query yields. Keep() it to hold the entity past the loop.</summary>");
         sb.AppendLine($"    public readonly ref struct {view} : {Sdk}.Chunks.IArchetypeChunkView<{view}>");
         sb.AppendLine("    {");
-        for (var i = 0; i < held.Count; i++)
+        var slots = held.Count + timed.Count;
+        for (var i = 0; i < slots; i++)
             sb.AppendLine($"        private readonly {Sdk}.Chunks.ComponentChunk _chunk{i};");
         sb.AppendLine("        private readonly ref readonly global::Friflo.Engine.ECS.RawEntity _entities;");
         sb.AppendLine($"        private readonly {Handle} _prototype;");
         sb.AppendLine("        private readonly int _index;");
         sb.AppendLine();
-        sb.AppendLine($"        private {view}({string.Join(", ", held.Select((_, i) => $"{Sdk}.Chunks.ComponentChunk chunk{i}"))}, ref readonly global::Friflo.Engine.ECS.RawEntity entities, {Handle} prototype, int index)");
+        sb.AppendLine($"        private {view}({string.Join(", ", Enumerable.Range(0, slots).Select(i => $"{Sdk}.Chunks.ComponentChunk chunk{i}"))}, ref readonly global::Friflo.Engine.ECS.RawEntity entities, {Handle} prototype, int index)");
         sb.AppendLine("        {");
-        for (var i = 0; i < held.Count; i++)
+        for (var i = 0; i < slots; i++)
             sb.AppendLine($"            _chunk{i} = chunk{i};");
         sb.AppendLine("            _entities = ref entities;");
         sb.AppendLine("            _prototype = prototype;");
@@ -272,7 +301,7 @@ internal static class ShapeEmitter
         sb.AppendLine("        }");
         sb.AppendLine();
         sb.AppendLine($"        {Hidden}");
-        sb.AppendLine($"        public static int SlotCount => {held.Count};");
+        sb.AppendLine($"        public static int SlotCount => {slots};");
         sb.AppendLine();
         sb.AppendLine($"        {Hidden}");
         sb.AppendLine($"        public static {Set} Components => {self}.Set;");
@@ -282,11 +311,11 @@ internal static class ShapeEmitter
         sb.AppendLine($"            global::System.ReadOnlySpan<{Sdk}.Chunks.ChunkSlot> slots,");
         sb.AppendLine("            global::System.ReadOnlySpan<global::Friflo.Engine.ECS.RawEntity> entities,");
         sb.AppendLine($"            {Handle} prototype)");
-        sb.AppendLine($"            => new({string.Join(", ", held.Select((_, i) => $"new {Sdk}.Chunks.ComponentChunk(slots[{i}])"))}, in global::System.Runtime.InteropServices.MemoryMarshal.GetReference(entities), prototype, 0);");
+        sb.AppendLine($"            => new({string.Join(", ", Enumerable.Range(0, slots).Select(i => $"new {Sdk}.Chunks.ComponentChunk(slots[{i}])"))}, in global::System.Runtime.InteropServices.MemoryMarshal.GetReference(entities), prototype, 0);");
         sb.AppendLine();
         sb.AppendLine($"        {Hidden}");
         sb.AppendLine("        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
-        sb.AppendLine($"        public {view} At(int index) => new({string.Join(", ", held.Select((_, i) => $"_chunk{i}"))}, in _entities, _prototype, index);");
+        sb.AppendLine($"        public {view} At(int index) => new({string.Join(", ", Enumerable.Range(0, slots).Select(i => $"_chunk{i}"))}, in _entities, _prototype, index);");
         sb.AppendLine();
         sb.AppendLine($"        {Hidden}");
         sb.AppendLine($"        public {Handle} Handle");
@@ -305,6 +334,9 @@ internal static class ShapeEmitter
         {
             var component = Type(held[i].Component);
             sb.AppendLine($"        private ref byte __Row{i} => ref {Unsafe}.As<{component}Data, byte>(ref _chunk{i}.As<{component}Data>(_index * {component}Layout.Size));");
+            var times = timed.IndexOf(held[i].Component);
+            if (times >= 0)
+                sb.AppendLine($"        private ref byte __Times{i} => ref {Unsafe}.As<{component}_TimesData, byte>(ref _chunk{held.Count + times}.As<{component}_TimesData>(_index * {component}Layout.TimesSize));");
         }
 
         // The view is written whole, whoever declared the shape: no part of it is the author's
@@ -350,11 +382,21 @@ internal static class ShapeEmitter
 
                 if (field.Stored is not null)
                 {
-                    // Held in a component of the SDK before: read, and not written, which would skip what makes it replicate
+                    // Held in a component of the SDK before: read in place, and written by the recipe the host bound for
+                    // it, in place from a row view and through the host from a handle. A field the host gave no recipe
+                    // for refuses the write
                     var storedType = field.Kind == ShapeKind.Bool ? "bool" : StoredType(field, types);
+                    var crossing = field.Kind == ShapeKind.Bool ? "value ? (byte)1 : (byte)0" : "value";
+                    var recipe = $"{Type(component.Component)}Layout.{LayoutMember(field.Name)}Write";
+                    sb.AppendLine($"        public {storedType} {member}");
+                    sb.AppendLine("        {");
                     sb.AppendLine(field.Kind == ShapeKind.Bool
-                        ? $"        public bool {member} => {Unsafe}.Add(ref __Row{row}, {offset}) != 0;"
-                        : $"        public {storedType} {member} => {Unsafe}.As<byte, {storedType}>({at});");
+                        ? $"            get => {Unsafe}.Add(ref __Row{row}, {offset}) != 0;"
+                        : $"            get => {Unsafe}.As<byte, {storedType}>({at});");
+                    sb.AppendLine(handle == "_handle"
+                        ? $"            set => {Entities}.DeclaredShapeAccess.Write(_handle, typeof({Type(component.Component)}Data), {recipe}, {crossing});"
+                        : $"            set => {Entities}.DeclaredShapeAccess.Write(ref __Row{row}, ref __Times{row}, {recipe}, {crossing});");
+                    sb.AppendLine("        }");
                     continue;
                 }
 

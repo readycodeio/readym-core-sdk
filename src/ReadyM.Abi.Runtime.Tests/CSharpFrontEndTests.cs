@@ -448,7 +448,11 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
                         log.Info($"npc {(int)npc.Hp} dead {npc.IsDead}, as its mixin {(int)npc.As<Game.Vitals>().Hp}");
 
                     var vitals = typeof(Game.Vitals);
-                    log.Info($"hp can be written: {vitals.GetProperty("Hp")!.CanWrite}; an inline string has a member: {vitals.GetProperty("Nickname") is not null}");
+                    log.Info($"an inline string has a member: {vitals.GetProperty("Nickname") is not null}");
+                    foreach (var npc in entities.Query<Game.Npc>())
+                    {
+                        try { npc.Hp = 1; } catch (System.NotSupportedException e) { log.Info(e.Message); }
+                    }
                 }
 
                 public void Update() { }
@@ -469,7 +473,86 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
         Assert.True(instance != 0, $"{code}: {message}");
         Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
 
-        Assert.Equal(["npc 42 dead True, as its mixin 42", "hp can be written: False; an inline string has a member: False"], _host.Log.Lines);
+        Assert.Equal(
+            [
+                "npc 42 dead True, as its mixin 42",
+                "an inline string has a member: False",
+                // This server gave the field no write recipe, so it stays read only
+                "This field is held in a component of the SDK before and has no write recipe on this server: SDK 2.0 mods read it and cannot write it yet.",
+            ],
+            _host.Log.Lines);
+        _host.Destroy(_cs, instance);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LockRow
+    {
+        public byte Dirty, Api;
+        public int Level;
+        public byte IsLocked;
+    }
+
+    [Fact]
+    public void A_bridged_field_with_a_write_recipe_is_written_in_place_from_a_row_and_through_the_host_from_a_handle()
+    {
+        const string bridge = """
+            { "mixins": [ { "name": "Game.Lock", "stored": "Some.LockComponent",
+                            "fields": [ { "name": "masks", "kind": "u16", "stored": "_masks" }, { "name": "level", "kind": "i32", "stored": "_level" },
+                                        { "name": "is_locked", "kind": "bool", "stored": "_isLocked" } ] },
+                          { "name": "Game.LockTimes", "stored": "Some.LockComponent+ChangeComponent",
+                            "fields": [ { "name": "level_at", "kind": "u32", "stored": "LevelLastChanged" }, { "name": "is_locked_at", "kind": "u32", "stored": "IsLockedLastChanged" } ] } ],
+              "shapes": [ { "name": "Game.Door", "stored": "", "fields": [],
+                            "includes": [ { "mixin": "Game.Lock", "prefix": "" }, { "mixin": "Game.LockTimes", "prefix": "" } ] } ] }
+            """;
+        var (folder, _, _, _) = Build("Writers", """
+            using ReadyM.Abi.Server;
+            using ReadyM.SDK.Server.Entities;
+
+            public sealed class WriterMod(ILog log, IEntities entities) : IAbiMod
+            {
+                private Game.Door _kept;
+
+                public void Start()
+                {
+                    foreach (var door in entities.Query<Game.Door>())
+                    {
+                        door.Level = 40;            // in place: the value, both bits, the time
+                        _kept = door.Keep();
+                    }
+                }
+
+                public void Update()
+                {
+                    _kept.IsLocked = true;          // by its handle: through the host, by the same recipe
+                    log.Info($"{_kept.Level} {_kept.IsLocked}");
+                }
+            }
+            """, listed: [("/mods/Game/server/v1-schema.json", bridge)]);
+
+        Serve(Read(bridge));
+        // As the relay: the lock's times are in the component after it, and its fields have recipes
+        _host.Ecs.TimesOf("Game.Lock", "Game.LockTimes");
+        var times = _host.Ecs.ComponentId("Game.LockTimes");
+        _host.Ecs.AllowWrite("Game.Lock", "level", new RmWriteRecipe { ValueOffset = 4, ValueSize = 4, MaskSize = 1, Bit = 0, DirtyOffset = 0, ApiOffset = 1, TimeComponent = times, TimeOffset = 0 });
+        _host.Ecs.AllowWrite("Game.Lock", "is_locked", new RmWriteRecipe { ValueOffset = 8, ValueSize = 1, MaskSize = 1, Bit = 1, DirtyOffset = 0, ApiOffset = 1, TimeComponent = times, TimeOffset = 4 });
+        _host.Ecs.Create(_host.Ecs.ShapeId("Game.Lock"));
+        var row = (LockRow*)_host.Ecs.ColumnOf("Game.Lock", "Game.Lock");
+        var stamped = (uint*)_host.Ecs.ColumnOf("Game.Lock", "Game.LockTimes");
+        _host.Ecs.Clock = 500;
+
+        var (instance, code, message) = _host.Create(_cs, "Test.Writers", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+
+        Assert.Equal((40, (byte)1, (byte)1, 500u, 0u), (row->Level, row->Dirty, row->Api, stamped[0], stamped[1]));
+        Assert.Equal(0, _host.Ecs.HostWrites);          // in place: the host was not called
+
+        _host.Ecs.Clock = 501;
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Update));
+
+        Assert.Equal(((byte)1, (byte)3, (byte)3, 501u), (row->IsLocked, row->Dirty, row->Api, stamped[1]));
+        Assert.Equal(1, _host.Ecs.HostWrites);
+        Assert.Equal(["40 True"], _host.Log.Lines);
         _host.Destroy(_cs, instance);
     }
 }

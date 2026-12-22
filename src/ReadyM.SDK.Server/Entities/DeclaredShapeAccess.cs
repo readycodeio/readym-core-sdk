@@ -10,8 +10,33 @@ namespace ReadyM.SDK.Server.Entities;
 /// lookup, and the handle of an entity a handler is told of. Through the mod's own entities, as <see cref="HostString"/>.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public static class DeclaredShapeAccess
+public static unsafe class DeclaredShapeAccess
 {
+    private static NotSupportedException ReadOnly() =>
+        new("This field is held in a component of the SDK before and has no write recipe on this server: SDK 2.0 mods read it and cannot write it yet.");
+
+    /// <summary>
+    /// Writes a field in place, by the recipe the host gave for it when the mod loaded: the value, its bits and its
+    /// time, with no call to the host. <paramref name="row"/> is the row of the field's component and
+    /// <paramref name="times"/> the row of that component's times, both in the server's memory.
+    /// </summary>
+    public static void Write<T>(ref byte row, ref byte times, nint recipe, T value) where T : unmanaged
+    {
+        if (recipe == 0)
+            throw ReadOnly();
+
+        global::ReadyM.Abi.RmWriteRecipe.Apply((global::ReadyM.Abi.RmWriteRecipe*)recipe, (byte*)Unsafe.AsPointer(ref row), (byte*)Unsafe.AsPointer(ref times), (byte*)&value);
+    }
+
+    /// <summary>Writes a field of an entity held by its handle: one call to the host, which applies the same recipe.</summary>
+    public static void Write<T>(in EntityHandle handle, Type component, nint recipe, T value) where T : unmanaged
+    {
+        if (recipe == 0)
+            throw ReadOnly();
+
+        Api.Write(handle.RawEntity, component, recipe, &value);
+    }
+
     private static AbiEntityApi Api => AbiEntityApi.Current
         ?? throw new InvalidOperationException("A declared shape is reached through the mod's IEntities, which nothing in this mod has asked for yet.");
 
