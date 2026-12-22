@@ -430,4 +430,170 @@ public sealed unsafe class LuaEcsTests : IDisposable
         Assert.Equal(0, _host.Ecs.OpenQueries);
         _host.Destroy(runtime, instance);
     }
+
+    // --- Structs and enums a mod declares -----------------------------------------------------------------------------
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Vector3
+    {
+        public float X, Y, Z;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Marker
+    {
+        public uint Name;
+        public Vector3 At;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Banner
+    {
+        public int Team;
+        public Vector3 Position;
+        public Marker Marker;
+    }
+
+    private const string BannerDeclarations = """
+        local Vector3 = readym.struct("Test.Vector3", { x = "f32", y = "f32", z = "f32" })
+        local Marker = readym.struct("Test.Marker", { name = "string", at = "Test.Vector3" })
+        local Team = readym.enum("Test.Team", { red = 1, blue = 2 })
+        local Banner = readym.shape("Test.Banner", { team = "Test.Team", position = "Test.Vector3", marker = "Test.Marker" })
+        local entities = readym.entities
+        """;
+
+    private Banner* _banners;
+
+    // What the relay hands a part: every declared struct, enum and shape, laid out by the one rule
+    private nint BannerMod(RmRuntimeApi* runtime, string name, string lua)
+    {
+        var declared = LuaSchemaParser.Parse(BannerDeclarations, out var errors);
+        Assert.Empty(errors);
+        var types = SchemaTypes.Resolve([declared], out var problems);
+        Assert.Empty(problems);
+
+        static string Fields(IReadOnlyList<ShapeField> fields, int[] offsets, SchemaTypes types, string column) =>
+            string.Join(", ", fields.Select((f, i) => $"{f.Name} = {{ {column}{offsets[i]}, \"{ShapeLayout.RuntimeKind(f, types)}\" }}"));
+
+        var structs = string.Join(", ", types.Structs.Select(t =>
+        {
+            var size = ShapeLayout.Of(t.Fields, types, out var offsets, out _);
+            return $"[\"{t.Name}\"] = {{ size = {size}, fields = {{ {Fields(t.Fields, offsets, types, "")} }} }}";
+        }));
+        var enums = string.Join(", ", types.Enums.Select(e => $"[\"{e.Name}\"] = {{ {string.Join(", ", e.Values.Select(v => $"{v.Name} = {v.Value}"))} }}"));
+        var banner = declared.Shapes.Single();
+        Assert.Equal(sizeof(Banner), ShapeLayout.Of(banner, types, out var bannerOffsets));
+        var (shape, data) = _host.Ecs.DeclareShape(banner, types);
+        _banners = (Banner*)data;
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{ {structs} }}, enums = {{ {enums} }}, shapes = {{ [\"{banner.Name}\"] = {{ shape = {shape}, components = {{ {shape} }}, fields = {{ {Fields(banner.Fields, bannerOffsets, types, "1, ")} }} }} }} }} }}",
+        ]);
+
+        var path = Path.Combine(_root, name, "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, (BannerDeclarations + "\n" + lua).Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test." + name, Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+        return instance;
+    }
+
+    [Fact]
+    public void A_struct_field_is_written_whole_or_one_member_at_a_time_and_an_enum_is_its_number()
+    {
+        var runtime = Runtime();
+        var instance = BannerMod(runtime, "Banners", """
+            local mod = {}
+            function mod.start()
+                local kept = entities.create(Banner, { team = Team.blue, position = { x = 1, y = 2, z = 3 }, marker = { name = "gate", at = { z = 9 } } })
+                entities.create(Banner, { team = Team.red })
+                print(Team.red, Team.blue, Team.green, kept.team == Team.blue)
+
+                for banner in entities.query(Banner) do
+                    if banner.team == Team.blue then
+                        banner.position.z = 10                    -- one member, in the host's memory
+                        banner.marker.at.x = 7                    -- and one two levels in
+                        banner.marker.name = "keep"
+                        print(banner.position.x, banner.position.z, banner.marker.name, banner.marker.at.x, banner.marker.at.z)
+                    else
+                        banner.position = kept.position           -- whole, from a copy
+                        banner.marker = { name = "second" }       -- whole, from a table: what is left out is zero
+                        banner.marker.at = Vector3{ y = 5 }       -- whole, from a value the mod made
+                    end
+                end
+
+                kept.position = { x = -1 }
+                print(kept.position.x, kept.position.y, kept.position == Vector3{ x = -1 }, kept.position == Vector3())
+
+                local own = kept.position:copy()
+                own.y = 4
+                print(own.x, own.y, kept.position.y)
+                local names = {}
+                for name, value in pairs(Team) do names[#names + 1] = name .. "=" .. value end
+                table.sort(names)
+                print(table.concat(names, ","))
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "1 2 nil true",
+                "1.0 10.0 keep 7.0 9.0",
+                "-1.0 0.0 true false",
+                "-1.0 4.0 0.0",
+                "blue=2,red=1",
+            ],
+            _host.Log.Lines);
+
+        Assert.Equal((2, -1f, 0f, 0f), (_banners[0].Team, _banners[0].Position.X, _banners[0].Position.Y, _banners[0].Position.Z));
+        Assert.Equal(("keep", 7f, 0f, 9f), (_host.Ecs.TextOf((int)_banners[0].Marker.Name), _banners[0].Marker.At.X, _banners[0].Marker.At.Y, _banners[0].Marker.At.Z));
+        Assert.Equal((1, 1f, 2f, 10f), (_banners[1].Team, _banners[1].Position.X, _banners[1].Position.Y, _banners[1].Position.Z));
+        Assert.Equal(("second", 0f, 5f, 0f), (_host.Ecs.TextOf((int)_banners[1].Marker.Name), _banners[1].Marker.At.X, _banners[1].Marker.At.Y, _banners[1].Marker.At.Z));
+    }
+
+    [Fact]
+    public void A_struct_write_that_cannot_be_made_is_refused_whole_and_a_copy_read_off_an_entity_cannot_be_written()
+    {
+        var runtime = Runtime();
+        var instance = BannerMod(runtime, "Refusals", """
+            local mod = {}
+            function mod.start()
+                local kept = entities.create(Banner, { position = { x = 1, y = 2, z = 3 } })
+                print(pcall(function() kept.position = { x = 5, w = 1 } end))
+                print(pcall(function() kept.position = { x = 5, y = "high" } end))
+                print(pcall(function() kept.position = 5 end))
+                print(pcall(function() kept.position = kept.marker end))
+                print(pcall(function() kept.position.x = 5 end))
+                print(pcall(function() Team.red = 5 end))
+                print(pcall(function() Team.green = 5 end))
+                print(pcall(entities.create, Banner, { marker = { at = { x = true } } }))
+                print(pcall(readym.struct, "Test.Unknown", {}))
+                print(pcall(readym.enum, "Test.Unknown", {}))
+                print(kept.position.x, kept.position.y, kept.position.z)
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "false position: Test.Vector3 has no field 'w'",
+                "false y is a number, got string",
+                "false position is a Test.Vector3: give a table of its fields or another Test.Vector3, got number",
+                "false position is a Test.Vector3, got a Test.Marker",
+                "false this Test.Vector3 is a copy, so writing 'x' would change nothing but the copy: assign the whole struct to the entity's field, or :copy() it for one of your own",
+                "false an enum's values cannot be changed",
+                "false an enum's values cannot be changed",
+                "false x is a number, got boolean",
+                "false readym.struct: the server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
+                "false readym.enum: the server did not read Test.Unknown from this mod: declare it in the entry file, with its values written out as a table in the call",
+                "1.0 2.0 3.0",
+            ],
+            _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Refusals/main\.lua:\d+: ", "")));
+        Assert.Equal(1, _host.Ecs.CountOf("Test.Banner"));   // the entity whose initial value did not fit was not left behind
+    }
 }

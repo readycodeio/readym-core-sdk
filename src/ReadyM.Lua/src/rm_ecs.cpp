@@ -29,6 +29,7 @@ namespace
     // A struct of several fields, as a component nests one. fields_ref: Lua table, field name -> RmField* (light)
     struct RmStruct
     {
+        struct ::RmEcs* ecs = nullptr;   // whose strings a string member's identifier is looked up in
         std::string name;
         uint32_t size = 0;
         int fields_ref = LUA_NOREF;
@@ -114,6 +115,7 @@ namespace
     struct RmStructValue
     {
         const RmStruct* type;
+        bool frozen;   // read off an entity or yielded by select: writing it would change nothing but the copy
     };
 
     // An entity kept past its loop. Its reads ask the host where the component is, each time
@@ -323,11 +325,16 @@ namespace
         }
     }
 
-    void push_struct_value(lua_State* L, const RmStruct* type, const uint8_t* bytes)
+    // bytes null: all zero
+    void push_struct_value(lua_State* L, const RmStruct* type, const uint8_t* bytes, bool frozen)
     {
         auto* value = static_cast<RmStructValue*>(lua_newuserdatauv(L, sizeof(RmStructValue) + type->size, 0));
         value->type = type;
-        std::memcpy(value + 1, bytes, type->size);
+        value->frozen = frozen;
+        if (bytes != nullptr)
+            std::memcpy(value + 1, bytes, type->size);
+        else
+            std::memset(value + 1, 0, type->size);
         luaL_setmetatable(L, ValueMeta);
     }
 
@@ -527,7 +534,7 @@ namespace
         {
             const uint8_t* p = row_address(L, query, field.column, field.offset);
             if (field.kind == K_STRUCT)
-                push_struct_value(L, field.nested, p);   // a loop variable must outlive the step
+                push_struct_value(L, field.nested, p, true);   // a loop variable must outlive the step
             else
                 push_field(L, query->ecs, field.kind, p);
         }
@@ -657,7 +664,7 @@ namespace
         const RmStruct* type = nullptr;
         const uint8_t* bytes = struct_bytes(L, 1, &type);
         luaL_argcheck(L, bytes != nullptr, 1, "a struct expected");
-        push_struct_value(L, type, bytes);
+        push_struct_value(L, type, bytes, false);   // the mod's own from here on
         return 1;
     }
 
@@ -669,14 +676,14 @@ namespace
         if (const RmField* field = find_field(L, type->fields_ref, 2))
         {
             if (field->kind != K_STRUCT)
-                push_scalar(L, field->kind, bytes + field->offset);
+                push_field(L, type->ecs, field->kind, bytes + field->offset);
             else if (auto* view = static_cast<RmSubView*>(luaL_testudata(L, 1, SubViewMeta)))
             {
                 lua_getiuservalue(L, 1, 1);
                 push_subview(L, lua_gettop(L), view->query, view->column, view->offset + field->offset, field->nested);
             }
             else
-                push_struct_value(L, field->nested, bytes + field->offset);
+                push_struct_value(L, field->nested, bytes + field->offset, true);
             return 1;
         }
 
@@ -692,6 +699,79 @@ namespace
         const uint8_t* left = struct_bytes(L, 1, &a);
         const uint8_t* right = struct_bytes(L, 2, &b);
         lua_pushboolean(L, left != nullptr && right != nullptr && a == b && std::memcmp(left, right, a->size) == 0);
+        return 1;
+    }
+
+    void write_value(lua_State* L, RmEcs* ecs, const RmField* field, uint8_t* p, int valueIndex, const char* name);
+
+    // A whole struct: from a table of its fields, the ones left out zero, or from a view or a copy of the same struct.
+    // Nothing is written unless all of it can be
+    void write_struct(lua_State* L, RmEcs* ecs, const RmStruct* type, uint8_t* p, int valueIndex, const char* name)
+    {
+        valueIndex = lua_absindex(L, valueIndex);
+        const RmStruct* given = nullptr;
+        if (const uint8_t* bytes = struct_bytes(L, valueIndex, &given))
+        {
+            if (given != type)
+                luaL_error(L, "%s is a %s, got a %s", name, type->name.c_str(), given->name.c_str());
+            std::memmove(p, bytes, type->size);
+            return;
+        }
+        if (!lua_istable(L, valueIndex))
+            luaL_error(L, "%s is a %s: give a table of its fields or another %s, got %s", name, type->name.c_str(), type->name.c_str(), luaL_typename(L, valueIndex));
+
+        std::vector<uint8_t> built(type->size, 0);
+        lua_pushnil(L);
+        while (lua_next(L, valueIndex) != 0)
+        {
+            int value = lua_gettop(L);
+            bool named = lua_type(L, value - 1) == LUA_TSTRING;
+            const RmField* field = named ? find_field(L, type->fields_ref, value - 1) : nullptr;
+            if (field == nullptr)
+                luaL_error(L, "%s: %s has no field '%s'", name, type->name.c_str(), named ? lua_tostring(L, value - 1) : "?");
+            write_value(L, ecs, field, built.data() + field->offset, value, lua_tostring(L, value - 1));
+            lua_pop(L, 1);
+        }
+        std::memcpy(p, built.data(), type->size);
+    }
+
+    // Any field: a struct whole, anything else by its kind
+    void write_value(lua_State* L, RmEcs* ecs, const RmField* field, uint8_t* p, int valueIndex, const char* name)
+    {
+        if (field->kind == K_STRUCT)
+            write_struct(L, ecs, field->nested, p, valueIndex, name);
+        else
+            write_field(L, ecs, field->kind, p, valueIndex, name);
+    }
+
+    // view.member = value, into the host's memory at the cursor's row; copy.member = value, into the mod's own copy
+    int struct_newindex(lua_State* L)
+    {
+        const RmStruct* type = nullptr;
+        auto* bytes = const_cast<uint8_t*>(struct_bytes(L, 1, &type));
+        const char* key = lua_tostring(L, 2);
+        if (auto* value = static_cast<RmStructValue*>(luaL_testudata(L, 1, ValueMeta)); value != nullptr && value->frozen)
+            return luaL_error(L, "this %s is a copy, so writing '%s' would change nothing but the copy: assign the whole struct to the entity's field, or :copy() it for one of your own",
+                type->name.c_str(), key != nullptr ? key : "?");
+        const RmField* field = find_field(L, type->fields_ref, 2);
+        if (field == nullptr)
+            return luaL_error(L, "%s has no field '%s'", type->name.c_str(), key != nullptr ? key : "?");
+        write_value(L, type->ecs, field, bytes + field->offset, 3, key);
+        return 0;
+    }
+
+    // What readym.struct returns: Vector3{ x = 1 } or Vector3() is a value of the mod's own, the fields left out zero
+    int struct_new(lua_State* L)
+    {
+        auto* type = static_cast<const RmStruct*>(lua_touserdata(L, lua_upvalueindex(1)));
+        bool given = !lua_isnoneornil(L, 1);
+        lua_settop(L, 1);
+        push_struct_value(L, type, nullptr, false);
+        if (given)
+        {
+            auto* value = static_cast<RmStructValue*>(lua_touserdata(L, 2));
+            write_struct(L, type->ecs, type, reinterpret_cast<uint8_t*>(value + 1), 1, type->name.c_str());
+        }
         return 1;
     }
 
@@ -738,7 +818,7 @@ namespace
                 return luaL_error(L, "the entity is gone");
             auto* p = reinterpret_cast<const uint8_t*>(static_cast<intptr_t>(address)) + field->offset;
             if (field->kind == K_STRUCT)
-                push_struct_value(L, field->nested, p);   // no row to view: a kept entity's struct is a copy
+                push_struct_value(L, field->nested, p, true);   // no row to view: a kept entity's struct is a copy
             else
                 push_field(L, entity->ecs, field->kind, p);
             return 1;
@@ -765,9 +845,7 @@ namespace
         const RmField* field = find_field(L, query->shape->fields_ref, 2);
         if (field == nullptr)
             return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
-        if (field->kind == K_STRUCT)
-            return luaL_error(L, "%s is a struct, which cannot be written from Lua yet", key);
-        write_field(L, query->ecs, field->kind, const_cast<uint8_t*>(row_address(L, query, field->column, field->offset)), 3, key);
+        write_value(L, query->ecs, field, const_cast<uint8_t*>(row_address(L, query, field->column, field->offset)), 3, key);
         return 0;
     }
 
@@ -779,12 +857,10 @@ namespace
         const RmField* field = find_field(L, entity->shape->fields_ref, 2);
         if (field == nullptr)
             return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
-        if (field->kind == K_STRUCT)
-            return luaL_error(L, "%s is a struct, which cannot be written from Lua yet", key);
         auto address = ask_host(L, entity->ecs, entity->ecs->locate, entity->entity, entity->shape->components[field->column]);
         if (address == 0)
             return luaL_error(L, "the entity is gone");
-        write_field(L, entity->ecs, field->kind, reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address)) + field->offset, 3, key);
+        write_value(L, entity->ecs, field, reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address)) + field->offset, 3, key);
         return 0;
     }
 
@@ -821,8 +897,6 @@ namespace
                     const RmField* field = lua_type(L, value - 1) == LUA_TSTRING ? find_field(L, shape->fields_ref, value - 1) : nullptr;
                     if (field == nullptr)
                         luaL_error(L, "entities.create: this shape has no field '%s'", key);
-                    if (field->kind == K_STRUCT)
-                        luaL_error(L, "entities.create: %s is a struct, which cannot be written from Lua yet", key);
                     if (bases[field->column] == nullptr)
                     {
                         auto address = ask_host(L, ecs, ecs->locate, created, shape->components[field->column]);
@@ -830,7 +904,7 @@ namespace
                             luaL_error(L, "entities.create: the new entity has no such component");
                         bases[field->column] = reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address));
                     }
-                    write_field(L, ecs, field->kind, bases[field->column] + field->offset, value, key);
+                    write_value(L, ecs, field, bases[field->column] + field->offset, value, key);
                     lua_pop(L, 1);
                 }
             }
@@ -892,6 +966,56 @@ namespace
         if (lua_isnil(L, -1))
             return luaL_error(L, "readym.shape: the server did not read %s from this mod: declare it in the entry file, with its fields written out as a table in the call", name);
         return 1;
+    }
+
+    // readym.struct(name, fields): the struct the server read under that name, as a function that makes values of it
+    int readym_struct(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TTABLE);
+        for (const auto& known : ecs->structs)
+        {
+            if (known.name == name)
+            {
+                lua_pushlightuserdata(L, const_cast<RmStruct*>(&known));
+                lua_pushcclosure(L, struct_new, 1);
+                return 1;
+            }
+        }
+        return luaL_error(L, "readym.struct: the server did not read %s from this mod: declare it in the entry file, with its fields written out as a table in the call", name);
+    }
+
+    // readym.enum(name, values): the enum the server read under that name, as a table of its values that cannot be changed
+    int readym_enum(lua_State* L)
+    {
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_pushvalue(L, 1);
+        lua_rawget(L, lua_upvalueindex(1));
+        if (lua_isnil(L, -1))
+            return luaL_error(L, "readym.enum: the server did not read %s from this mod: declare it in the entry file, with its values written out as a table in the call", name);
+        return 1;
+    }
+
+    int enum_newindex(lua_State* L) { return luaL_error(L, "an enum's values cannot be changed"); }
+
+    int enum_next(lua_State* L)
+    {
+        lua_settop(L, 2);
+        if (lua_next(L, 1) != 0)
+            return 2;
+        lua_pushnil(L);
+        return 1;
+    }
+
+    // pairs(Team): its values, which live behind the table a mod holds
+    int enum_pairs(lua_State* L)
+    {
+        lua_pushcfunction(L, enum_next);
+        lua_pushvalue(L, lua_upvalueindex(1));
+        lua_pushnil(L);
+        return 3;
     }
 
     // entities.query(shape)
@@ -963,8 +1087,8 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
 {
     metatable(L, ShapeMeta, nullptr, nullptr, shape_gc, nullptr);
     metatable(L, QueryMeta, query_index, nullptr, query_gc, query_step, query_newindex);
-    metatable(L, SubViewMeta, struct_index, struct_eq, nullptr, nullptr);
-    metatable(L, ValueMeta, struct_index, struct_eq, nullptr, nullptr);
+    metatable(L, SubViewMeta, struct_index, struct_eq, nullptr, nullptr, struct_newindex);
+    metatable(L, ValueMeta, struct_index, struct_eq, nullptr, nullptr, struct_newindex);
     metatable(L, EntityMeta, entity_index, entity_eq, nullptr, nullptr, entity_newindex);
 
     lua_newtable(L);
@@ -998,6 +1122,7 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
             while (lua_next(L, structs) != 0)
             {
                 ecs->structs.emplace_back();
+                ecs->structs.back().ecs = ecs;
                 ecs->structs.back().name = luaL_checkstring(L, -2);
                 lua_pop(L, 1);
             }
@@ -1057,6 +1182,46 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
     lua_pushvalue(L, shapes);
     lua_pushcclosure(L, readym_shape, 1);
     lua_setfield(L, readymIndex, "shape");
+
+    lua_pushlightuserdata(L, ecs);
+    lua_pushcclosure(L, readym_struct, 1);
+    lua_setfield(L, readymIndex, "struct");
+
+    // Each enum as an empty table that reads through to its values and refuses writes
+    lua_newtable(L);
+    int enums = lua_gettop(L);
+    if (shapesIndex != 0)
+    {
+        lua_getfield(L, shapesIndex, "enums");
+        if (lua_istable(L, -1))
+        {
+            int list = lua_gettop(L);
+            lua_pushnil(L);
+            while (lua_next(L, list) != 0)
+            {
+                int values = lua_gettop(L);
+                lua_newtable(L);                 // what the mod holds
+                lua_newtable(L);                 // its metatable
+                lua_pushvalue(L, values);
+                lua_setfield(L, -2, "__index");
+                lua_pushcfunction(L, enum_newindex);
+                lua_setfield(L, -2, "__newindex");
+                lua_pushvalue(L, values);
+                lua_pushcclosure(L, enum_pairs, 1);
+                lua_setfield(L, -2, "__pairs");
+                lua_pushboolean(L, 0);
+                lua_setfield(L, -2, "__metatable");
+                lua_setmetatable(L, -2);
+                lua_pushvalue(L, values - 1);    // the enum's name
+                lua_insert(L, -2);
+                lua_rawset(L, enums);
+                lua_pop(L, 1);                   // the values; the name stays for lua_next
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushcclosure(L, readym_enum, 1);
+    lua_setfield(L, readymIndex, "enum");
     lua_setfield(L, readymIndex, "shapes");
 
     lua_newtable(L);   // readym.entities
