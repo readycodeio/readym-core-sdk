@@ -27,6 +27,7 @@ extern "C" {
 #define RM_F64 5u
 #define RM_STR 6u
 #define RM_REF 7u   /* a function of the sending runtime's, by its id: i */
+#define RM_BYTES 8u /* a struct's bytes: p, len; borrowed for the call */
 
 /* Phases (RmPhase) */
 #define RM_PHASE_START 1

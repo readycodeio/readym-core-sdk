@@ -27,7 +27,7 @@ internal static class LuaContracts
         {
             var methods = contract.Methods.Select(m => new ExportMethod(
                 m.Name, m.LuaName, m.Fn, $"{contract.Interface}_{m.Name}",
-                new EquatableArray<ExportParam>([.. m.Params.Select(p => new ExportParam(p.Name, KindOf(p.Kind), new EquatableArray<Kind>([])))]),
+                new EquatableArray<ExportParam>([.. m.Params.Select(p => new ExportParam(p.Name, KindOf(p.Kind), new EquatableArray<ExportType>([])))]),
                 KindOf(m.Ret),
                 new EquatableArray<string>([.. m.Doc]))).ToArray();
             var model = new ExportModel(

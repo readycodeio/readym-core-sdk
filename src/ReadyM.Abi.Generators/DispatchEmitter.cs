@@ -38,22 +38,48 @@ internal static class DispatchEmitter
         {
             foreach (var method in model.Methods)
             {
+                var results = (method.Ret.Kind == Kind.Void ? 0 : 1) + (method.Out is null ? 0 : 1);
                 var expected = $"{model.Name}.{method.Name}({string.Join(", ", method.Params.Select(KindText.Lua))})" +
-                               (method.Ret == Kind.Void ? "" : $" returning {KindText.Lua(method.Ret)}");
+                               (method.Ret.Kind == Kind.Void ? "" : $" returning {KindText.Lua(method.Ret)}");
                 var checks = new List<string> { $"call->Argc != {method.Params.Length}" };
                 if (method.Params.Length > 0)
                     checks.Add("call->Args == null");
                 for (var i = 0; i < method.Params.Length; i++)
                     checks.Add($"call->Args[{i}].Kind != {Abi}.RmValueKind.{KindText.Value(method.Params[i].Kind)}");
-                if (method.Ret != Kind.Void)
-                    checks.Add("call->Retc < 1 || call->Rets == null");
+                if (results > 0)
+                    checks.Add($"call->Retc < {results} || call->Rets == null");
 
-                var args = string.Join(", ", method.Params.Select((p, i) => p.Kind switch
+                // The arguments as the implementation takes them: a record made of its properties again
+                var args = new List<string>();
+                for (var i = 0; i < method.Params.Length; i++)
                 {
-                    Kind.Str => $"call->Args[{i}].ReadString()",
-                    Kind.Fn => $"__fn{i}",
-                    _ => $"call->Args[{i}].Read{KindText.Value(p.Kind)}()",
-                }));
+                    var p = method.Params[i];
+                    var value = p.Kind == Kind.Fn ? $"__fn{i}" : KindText.Read(p.Type, $"call->Args[{i}]");
+                    if (p.Record.Length == 0)
+                    {
+                        args.Add(value);
+                        continue;
+                    }
+
+                    if (p.Nullable && p.Kind == Kind.Str)
+                        value = $"call->Args[{i}].Len == 0 ? null : {value}";
+                    var set = $"{p.Name} = {value}";
+                    if (i > 0 && method.Params[i - 1].Record == p.Record)
+                        args[args.Count - 1] = args[args.Count - 1].Substring(0, args[args.Count - 1].Length - 2) + $", {set} }}";
+                    else
+                        args.Add($"new global::{p.RecordType} {{ {set} }}");
+                }
+
+                if (method.Out is not null)
+                    args.Add("out var __found");
+
+                // A result into its place: text and a struct into this thread's scratch, the rest as a value
+                string Return(int index, ExportType type, string value) => type.Kind switch
+                {
+                    Kind.Str => $"{Abi}.SdkCallSupport.ReturnString(call, {index}, {value});",
+                    Kind.Bytes => $"{Abi}.SdkCallSupport.ReturnBytes<{KindText.CSharp(type)}>(call, {index}, {value});",
+                    _ => $"call->Rets[{index}] = {KindText.Write(type, value)};",
+                };
 
                 sb.AppendLine($"        table[SdkFn.{method.FnConst}] = call =>");
                 sb.AppendLine("        {");
@@ -68,7 +94,7 @@ internal static class DispatchEmitter
                     if (p.Kind != Kind.Fn)
                         continue;
 
-                    var lambdaParams = string.Join(", ", p.FnParams.Select((k, j) => $"{KindText.CSharp(k)} __p{j}"));
+                    var lambdaParams = string.Join(", ", p.FnParams.Select((t, j) => $"{KindText.CSharp(t)} __p{j}"));
                     sb.AppendLine($"                var __cb{i} = new {Abi}.SdkHostCallback(call->Caller, call->Args[{i}].ReadRef());");
                     sb.AppendLine($"                {KindText.CSharp(p)} __fn{i} = ({lambdaParams}) =>");
                     sb.AppendLine("                {");
@@ -80,23 +106,40 @@ internal static class DispatchEmitter
                     {
                         sb.AppendLine($"                    var __v = stackalloc {Abi}.RmValue[{p.FnParams.Length}];");
                         for (var j = 0; j < p.FnParams.Length; j++)
-                            sb.AppendLine($"                    __v[{j}] = {Abi}.RmValue.{KindText.Value(p.FnParams[j])}(__p{j});");
+                            sb.AppendLine(p.FnParams[j].Kind == Kind.Str
+                                ? $"                    __v[{j}] = {Abi}.SdkCallSupport.StrArg({j}, __p{j});"
+                                : $"                    __v[{j}] = {KindText.Write(p.FnParams[j], $"__p{j}")};");
                         sb.AppendLine($"                    __cb{i}.Invoke(__v, {p.FnParams.Length});");
                     }
+
                     sb.AppendLine("                };");
                     sb.AppendLine($"                {Abi}.SdkHostCallback.Remember(__fn{i}, __cb{i});");
                 }
 
-                if (method.Ret == Kind.Void)
+                var target = $"@{model.ImplName}";
+                if (method.Event == "add")
                 {
-                    sb.AppendLine($"                @{model.ImplName}.{method.Name}({args});");
+                    // Subscribed for the caller, and ended by the id handed back
+                    sb.AppendLine($"                {target}.{method.Name} += __fn0;");
+                    sb.AppendLine($"                call->Rets[0] = {Abi}.RmValue.I32({Abi}.SdkCallSupport.Subscribe(() => {target}.{method.Name} -= __fn0));");
+                }
+                else if (method.Event == "off")
+                {
+                    sb.AppendLine($"                {Abi}.SdkCallSupport.Unsubscribe(call->Args[0].ReadI32());");
+                }
+                else if (method.Ret.Kind == Kind.Void)
+                {
+                    sb.AppendLine($"                {target}.{method.Name}({string.Join(", ", args)});");
                 }
                 else
                 {
-                    sb.AppendLine($"                var result = @{model.ImplName}.{method.Name}({args});");
-                    sb.AppendLine(method.Ret == Kind.Str
-                        ? $"                {Abi}.SdkCallSupport.ReturnString(call, result);"
-                        : $"                call->Rets[0] = {Abi}.RmValue.{KindText.Value(method.Ret)}(result);");
+                    sb.AppendLine($"                var result = {target}.{method.Name}({string.Join(", ", args)});");
+                    sb.AppendLine("                " + Return(0, method.Ret, "result"));
+                    if (method.Out is { } found)
+                    {
+                        sb.AppendLine("                if (result)");
+                        sb.AppendLine("                    " + Return(1, found, "__found"));
+                    }
                 }
 
                 sb.AppendLine($"                return {Abi}.RmStatus.Ok;");

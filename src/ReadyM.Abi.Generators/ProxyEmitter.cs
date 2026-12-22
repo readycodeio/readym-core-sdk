@@ -40,6 +40,23 @@ internal static class ProxyEmitter
     // Proxies live in the generated namespace, beside SdkProxies, not in the interface's own
     private static string ProxyName(string ns, ExportModel model) => $"global::{ns}.{model.Name}Proxy";
 
+    // The parameters as the interface declares them: a record's properties are one parameter again, and what a try
+    // pattern finds is its out parameter
+    internal static string Signature(ExportMethod method)
+    {
+        var declared = new List<string>();
+        foreach (var p in method.Params)
+        {
+            var one = p.Record.Length > 0 ? $"global::{p.RecordType} @{p.Record}" : $"{KindText.CSharp(p)} @{p.Name}";
+            if (declared.Count == 0 || declared[declared.Count - 1] != one)
+                declared.Add(one);
+        }
+
+        if (method.Out is { } found)
+            declared.Add($"out {KindText.CSharp(found)} @{method.OutName}");
+        return string.Join(", ", declared);
+    }
+
     private static void EmitProxy(StringBuilder sb, ExportModel model)
     {
         sb.AppendLine($"/// <summary>{model.Name} through the host's invoke.</summary>");
@@ -47,6 +64,8 @@ internal static class ProxyEmitter
         sb.AppendLine("{");
         sb.AppendLine($"    private readonly {Abi}.RmHostApi* _host;");
         sb.AppendLine("    private readonly nint _caller;");
+        if (model.Methods.Any(m => m.Event == "add"))
+            sb.AppendLine("    private readonly global::System.Collections.Generic.Dictionary<global::System.Delegate, int> _subscriptions = new();");
         sb.AppendLine();
         sb.AppendLine($"    public {model.Name}Proxy({Abi}.RmHostApi* host, nint caller)");
         sb.AppendLine("    {");
@@ -57,16 +76,33 @@ internal static class ProxyEmitter
         foreach (var method in model.Methods)
         {
             sb.AppendLine();
-            var parameters = string.Join(", ", method.Params.Select(p => $"{KindText.CSharp(p)} @{p.Name}"));
-            sb.AppendLine($"    public {KindText.CSharp(method.Ret)} {method.Name}({parameters})");
+            if (method.Event == "add")
+            {
+                // The event itself: adding a handler subscribes, and removing that handler ends what adding it began
+                var handler = KindText.CSharp(method.Params[0]);
+                sb.AppendLine($"    public event {handler}? {method.Name}");
+                sb.AppendLine("    {");
+                sb.AppendLine($"        add {{ if (value is null) return; var id = __{method.Name}(value); lock (_subscriptions) _subscriptions[value] = id; }}");
+                sb.AppendLine("        remove { if (value is null) return; int id; lock (_subscriptions) { if (!_subscriptions.Remove(value, out id)) return; } __Off(id); }");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+            }
+
+            var name = method.Event.Length > 0 ? "__" + method.Name : method.Name;
+            sb.AppendLine($"    {(method.Event.Length > 0 ? "private" : "public")} {KindText.CSharp(method.Ret)} {name}({Signature(method)})");
             sb.AppendLine("    {");
             sb.AppendLine($"        var __args = stackalloc {Abi}.RmValue[{System.Math.Max(1, method.Params.Length)}];");
-            sb.AppendLine($"        var __rets = stackalloc {Abi}.RmValue[1];");
+            sb.AppendLine($"        var __rets = stackalloc {Abi}.RmValue[2];");
+
+            // Where a value comes from: the parameter, or a property of the record it is part of
+            string From(ExportParam p) => p.Record.Length > 0 ? $"@{p.Record}.{p.Name}" : $"@{p.Name}";
+            foreach (var record in method.Params.Where(p => p.Record.Length > 0).Select(p => p.Record).Distinct())
+                sb.AppendLine($"        if (@{record} is null) throw new global::System.ArgumentNullException(nameof(@{record}));");
 
             // A function argument is registered with the C# runtime's callbacks and crosses as its id
             foreach (var f in method.Params.Where(p => p.Kind == Kind.Fn))
             {
-                var reads = string.Join(", ", f.FnParams.Select((k, i) => $"__a[{i}].Read{KindText.Value(k)}()"));
+                var reads = string.Join(", ", f.FnParams.Select((t, i) => KindText.Read(t, $"__a[{i}]")));
                 sb.AppendLine($"        if (@{f.Name} is null) throw new global::System.ArgumentNullException(nameof(@{f.Name}));");
                 sb.AppendLine($"        var __{f.Name}Ref = {Abi}.SdkCallbacks.Register(_caller, (__a, __n) =>");
                 sb.AppendLine("        {");
@@ -75,9 +111,19 @@ internal static class ProxyEmitter
                 sb.AppendLine("        });");
             }
 
-            var strings = method.Params.Where(p => p.Kind == Kind.Str).ToList();
-            foreach (var s in strings)
-                sb.AppendLine($"        var __{s.Name}Buffer = {Abi}.SdkCallSupport.RentUtf8(@{s.Name} ?? throw new global::System.ArgumentNullException(nameof(@{s.Name})), out var __{s.Name}Length);");
+            // A struct, an enum and an entity cross from a local of their own
+            for (var i = 0; i < method.Params.Length; i++)
+            {
+                if (method.Params[i].Kind is Kind.Bytes or Kind.Enum or Kind.Entity)
+                    sb.AppendLine($"        var __v{i} = {From(method.Params[i])};");
+            }
+
+            var strings = method.Params.Select((p, i) => (p, i)).Where(x => x.p.Kind == Kind.Str).ToList();
+            foreach (var (s, i) in strings)
+            {
+                var text = s.Record.Length > 0 ? $"{From(s)} ?? \"\"" : $"{From(s)} ?? throw new global::System.ArgumentNullException(nameof(@{s.Name}))";
+                sb.AppendLine($"        var __s{i}Buffer = {Abi}.SdkCallSupport.RentUtf8({text}, out var __s{i}Length);");
+            }
 
             var indent = "        ";
             if (strings.Count > 0)
@@ -85,8 +131,8 @@ internal static class ProxyEmitter
                 sb.AppendLine($"{indent}try");
                 sb.AppendLine($"{indent}{{");
                 indent += "    ";
-                foreach (var s in strings)
-                    sb.AppendLine($"{indent}fixed (byte* __{s.Name}Ptr = __{s.Name}Buffer)");
+                foreach (var (_, i) in strings)
+                    sb.AppendLine($"{indent}fixed (byte* __s{i}Ptr = __s{i}Buffer)");
                 sb.AppendLine($"{indent}{{");
                 indent += "    ";
             }
@@ -96,18 +142,21 @@ internal static class ProxyEmitter
                 var p = method.Params[i];
                 var value = p.Kind switch
                 {
-                    Kind.Str => $"{Abi}.RmValue.Str(__{p.Name}Ptr, __{p.Name}Length)",
+                    Kind.Str => $"{Abi}.RmValue.Str(__s{i}Ptr, __s{i}Length)",
                     Kind.Fn => $"{Abi}.RmValue.Ref(__{p.Name}Ref)",
-                    _ => $"{Abi}.RmValue.{KindText.Value(p.Kind)}(@{p.Name})",
+                    Kind.Bytes or Kind.Enum or Kind.Entity => KindText.Write(p.Type, $"__v{i}"),
+                    _ => KindText.Write(p.Type, From(p)),
                 };
                 sb.AppendLine($"{indent}__args[{i}] = {value};");
             }
 
-            var retc = method.Ret == Kind.Void ? 0 : 1;
+            var retc = (method.Ret.Kind == Kind.Void ? 0 : 1) + (method.Out is null ? 0 : 1);
             sb.AppendLine($"{indent}var __call = new {Abi}.RmCall {{ Fn = SdkFn.{method.FnConst}, Caller = _caller, Argc = {method.Params.Length}, Retc = {retc}, Args = __args, Rets = __rets }};");
             sb.AppendLine($"{indent}{Abi}.SdkCallSupport.Invoke(_host, &__call);");
-            if (method.Ret != Kind.Void)
-                sb.AppendLine(method.Ret == Kind.Str ? $"{indent}return __rets[0].ReadString();" : $"{indent}return __rets[0].Read{KindText.Value(method.Ret)}();");
+            if (method.Out is { } found)
+                sb.AppendLine($"{indent}@{method.OutName} = __rets[0].ReadBool() ? {KindText.Read(found, "__rets[1]")} : default!;");
+            if (method.Ret.Kind != Kind.Void)
+                sb.AppendLine($"{indent}return {KindText.Read(method.Ret, "__rets[0]")};");
 
             if (strings.Count > 0)
             {
@@ -117,8 +166,8 @@ internal static class ProxyEmitter
                 sb.AppendLine($"{indent}}}");
                 sb.AppendLine($"{indent}finally");
                 sb.AppendLine($"{indent}{{");
-                foreach (var s in strings)
-                    sb.AppendLine($"{indent}    {Abi}.SdkCallSupport.ReturnUtf8(__{s.Name}Buffer);");
+                foreach (var (_, i) in strings)
+                    sb.AppendLine($"{indent}    {Abi}.SdkCallSupport.ReturnUtf8(__s{i}Buffer);");
                 sb.AppendLine($"{indent}}}");
             }
 

@@ -21,6 +21,8 @@
         <!-- The host ABI, for SDK 2.0 mods: the internal contracts the SDK calls -->
         <ProjectReference Include="..\ReadyM.Abi\ReadyM.Abi.csproj"/>
         <ProjectReference Include="..\ReadyM.Abi.Server\ReadyM.Abi.Server.csproj"/>
+        <!-- The SDK's own interfaces marked [SdkExport] are served to SDK 2.0 mods through the host ABI -->
+        <ProjectReference Include="..\ReadyM.Abi.Generators\ReadyM.Abi.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
         <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer"/>
         <ProjectReference Include="..\ReadyM.Api.Multiplayer\ReadyM.Api.Multiplayer.csproj"/>
         <ProjectReference Include="..\ReadyM.Native\ReadyM.Native.csproj"/>

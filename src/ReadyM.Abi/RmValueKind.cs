@@ -13,4 +13,7 @@ public enum RmValueKind : uint
 
     /// <summary>A function of the calling runtime's, which the receiver calls back through that runtime's Call.</summary>
     Ref = 7,
+
+    /// <summary>A struct's bytes, borrowed for the call as a string's are: the same bytes it is as a field of a component.</summary>
+    Bytes = 8,
 }

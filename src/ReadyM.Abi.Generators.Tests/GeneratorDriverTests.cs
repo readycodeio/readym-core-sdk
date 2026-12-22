@@ -41,21 +41,21 @@ public sealed class GeneratorDriverTests
             namespace Mods;
             [SdkExport] public interface IBad
             {
-                void TakesGuid(System.Guid id);
-                System.Guid ReturnsGuid();
+                void TakesList(System.Collections.Generic.List<int> ids);
+                object ReturnsObject();
                 void TakesRef(ref int value);
                 void TakesFunc(System.Func<int> f);
-                void TakesStringCallback(System.Action<string> f);
+                void TakesObjectCallback(System.Action<object> f);
             }
             """);
 
         Assert.Equal(
             [
-                "RMABI001: 'Mods.IBad.TakesGuid' uses System.Guid, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
-                "RMABI001: 'Mods.IBad.ReturnsGuid' uses System.Guid as a return type, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
-                "RMABI001: 'Mods.IBad.TakesRef' uses a ref parameter, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
-                "RMABI001: 'Mods.IBad.TakesFunc' uses System.Func<int>, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
-                "RMABI001: 'Mods.IBad.TakesStringCallback' uses System.Action<string>, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+                "RMABI001: 'Mods.IBad.TakesList' uses System.Collections.Generic.List<int>, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
+                "RMABI001: 'Mods.IBad.ReturnsObject' uses object as a return type, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
+                "RMABI001: 'Mods.IBad.TakesRef' uses a ref parameter, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
+                "RMABI001: 'Mods.IBad.TakesFunc' uses System.Func<int>, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
+                "RMABI001: 'Mods.IBad.TakesObjectCallback' uses System.Action<object>, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
             ],
             diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}"));
         Assert.Empty(sources);
@@ -72,15 +72,15 @@ public sealed class GeneratorDriverTests
                 void Send(int value);
                 void Send(long value);
                 int Count { get; }
-                event System.Action Changed;
+                event System.EventHandler Changed;
             }
             """);
 
         Assert.Equal(
             [
                 "RMABI002: 'Mods.IBad.Send' is overloaded: Lua cannot tell overloads apart, so give each a distinct name",
-                "RMABI003: 'Mods.IBad.Count' is a property: an exported interface holds methods only in this version",
-                "RMABI003: 'Mods.IBad.Changed' is a event: an exported interface holds methods only in this version",
+                "RMABI003: 'Mods.IBad.Count' is a property: an exported interface holds methods, and events that are an Action",
+                "RMABI003: 'Mods.IBad.Changed' is a event of type System.EventHandler: an exported event is an Action of up to 4 values that can cross: an exported interface holds methods, and events that are an Action",
             ],
             diagnostics.Select(d => $"{d.Id}: {d.GetMessage()}"));
     }
@@ -92,7 +92,7 @@ public sealed class GeneratorDriverTests
             using ReadyM.Abi;
             namespace Mods;
             [SdkExport] public interface IGood { int Count(); }
-            [SdkExport] public interface IBad { void Take(System.Guid id); }
+            [SdkExport] public interface IBad { void Take(object id); }
             """);
 
         Assert.Equal("RMABI001", Assert.Single(diagnostics).Id);

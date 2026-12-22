@@ -30,7 +30,15 @@ internal static class SchemaEmitter
             foreach (var method in model.Methods)
             {
                 var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p)}\""));
-                lua.AppendLine($"{indent}  {method.LuaName} = {{ fn = 0x{method.Fn:x16}, params = {{ {parameters} }}, ret = \"{KindText.Lua(method.Ret)}\" }},");
+                // What the kinds alone do not say: what a try pattern finds, and which arguments are one table of options
+                var more = method.Out is { } found ? $", found = \"{KindText.Lua(found)}\"" : "";
+                foreach (var record in method.Params.Where(p => p.Record.Length > 0).GroupBy(p => p.Record))
+                {
+                    var first = method.Params.ToList().IndexOf(record.First()) + 1;
+                    more += $", record = {{ at = {first}, names = {{ {string.Join(", ", record.Select(p => $"\"{Names.Lua(p.Name)}\""))} }} }}";
+                }
+
+                lua.AppendLine($"{indent}  {method.LuaName} = {{ fn = 0x{method.Fn:x16}, params = {{ {parameters} }}, ret = \"{KindText.Lua(method.Ret)}\"{more} }},");
             }
 
             lua.AppendLine($"{indent}}},");

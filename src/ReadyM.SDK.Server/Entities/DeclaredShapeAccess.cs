@@ -49,6 +49,25 @@ public static unsafe class DeclaredShapeAccess
     /// <summary>A string as an index's key: the identifier the server keeps for the text.</summary>
     public static long Key(string? text) => string.IsNullOrEmpty(text) ? 0 : Api.Intern(text);
 
+    /// <summary>An entity as it crosses a call: its identity.</summary>
+    public static long Identity(EntityHandle handle)
+    {
+        var raw = handle.RawEntity;
+        return Unsafe.As<RawEntity, long>(ref raw);
+    }
+
+    /// <summary>The same for an entity held as a shape or a mixin.</summary>
+    public static long Identity<T>(T shape) where T : struct, ReadyM.SDK.Archetypes.IArchetypeQueryable => Identity(shape.Handle);
+
+    /// <summary>
+    /// The entity of an identity that crossed a call. In a mod it reads and writes through the mod's entities; on the
+    /// server, which implements the call, it only names the entity.
+    /// </summary>
+    public static EntityHandle EntityOf(long entity) => new(Unsafe.As<long, RawEntity>(ref entity), AbiEntityApi.Current);
+
+    /// <summary>The same, as the shape or mixin the call says it is.</summary>
+    public static T ShapeOf<T>(long entity) where T : struct, ReadyM.SDK.Archetypes.IArchetypeQueryable => new() { Handle = EntityOf(entity) };
+
     /// <summary>The handle of an entity the host named, for a handler.</summary>
     public static EntityHandle Handle(long entity) => new(Unsafe.As<long, RawEntity>(ref entity), Api);
 }

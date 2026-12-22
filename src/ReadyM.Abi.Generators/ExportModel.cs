@@ -18,6 +18,21 @@ internal enum Kind
 
     /// <summary>An Action or Action&lt;...&gt; parameter: a function of the caller's, crossing as a Ref.</summary>
     Fn,
+
+    /// <summary>An unmanaged struct, crossing as its bytes.</summary>
+    Bytes,
+
+    /// <summary>An enum, crossing as its number.</summary>
+    Enum,
+
+    /// <summary>An entity, by its handle or as a shape or mixin, crossing as its identity.</summary>
+    Entity,
+}
+
+/// <summary>A type as it crosses: its kind, the C# type when the kind alone does not say it, and its spelling in the Lua schema when that is not the kind's own.</summary>
+internal sealed record ExportType(Kind Kind, string CSharp = "", string Lua = "")
+{
+    public static implicit operator ExportType(Kind kind) => new(kind);
 }
 
 /// <summary>
@@ -28,10 +43,23 @@ internal enum Kind
 internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null, bool Internal = false);
 
 /// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters, return and doc lines.</summary>
-internal sealed record ExportMethod(string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, Kind Ret, EquatableArray<string> Doc = default);
+/// <remarks>
+/// Out: what a try pattern finds, the method's second result, with the name of its out parameter. Event: "add" for the
+/// subscribing half of the event of that name, "off" for what ends any of the interface's subscriptions; empty otherwise.
+/// </remarks>
+internal sealed record ExportMethod(
+    string Name, string LuaName, ulong Fn, string FnConst, EquatableArray<ExportParam> Params, ExportType Ret, EquatableArray<string> Doc = default,
+    ExportType? Out = null, string OutName = "", string Event = "");
 
-/// <summary>A parameter; FnParams lists an Fn parameter's own argument kinds.</summary>
-internal sealed record ExportParam(string Name, Kind Kind, EquatableArray<Kind> FnParams);
+/// <summary>
+/// One value that crosses; FnParams lists a function's own arguments. A record parameter crosses as its properties, one
+/// value each: Record is then the parameter's name, RecordType its C# type, Name the property, and Nullable says an
+/// empty text stands for no text.
+/// </summary>
+internal sealed record ExportParam(string Name, ExportType Type, EquatableArray<ExportType> FnParams, string Record = "", string RecordType = "", bool Nullable = false)
+{
+    public Kind Kind => Type.Kind;
+}
 
 /// <summary>An immutable array compared by its items, so the incremental pipeline caches models.</summary>
 internal readonly struct EquatableArray<T>(T[] items) : IEquatable<EquatableArray<T>>, IEnumerable<T>

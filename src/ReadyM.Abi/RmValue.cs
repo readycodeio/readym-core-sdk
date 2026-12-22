@@ -28,6 +28,14 @@ public unsafe struct RmValue
     /// <summary>A string slot over UTF-8 bytes the caller keeps alive for the call.</summary>
     public static RmValue Str(byte* utf8, int length) => new() { Kind = RmValueKind.Str, P = (nint)utf8, Len = (uint)length };
 
+    /// <summary>A struct as its bytes. The memory is the sender's, and must outlive the call.</summary>
+    public static RmValue Bytes(void* bytes, int length) => new() { Kind = RmValueKind.Bytes, P = (nint)bytes, Len = (uint)length };
+
+    /// <summary>The struct those bytes are, copied out. Bytes of another size are not that struct.</summary>
+    public readonly T ReadBytes<T>() where T : unmanaged
+        => Len == sizeof(T) ? System.Runtime.CompilerServices.Unsafe.ReadUnaligned<T>((void*)P)
+            : throw new ArgumentException($"{typeof(T).Name} is {sizeof(T)} bytes, and {Len} came.");
+
     public readonly bool ReadBool() => I != 0;
     public readonly int ReadI32() => (int)I;
     public readonly uint ReadU32() => (uint)I;

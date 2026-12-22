@@ -37,8 +37,9 @@ internal static class InterfaceEmitter
                     }
 
                     sb.AppendLine($"        /// <remarks>Lua: {model.Module}.{method.LuaName}</remarks>");
-                    var parameters = string.Join(", ", method.Params.Select(p => $"{KindText.CSharp(p)} @{p.Name}"));
-                    sb.AppendLine($"        {KindText.CSharp(method.Ret)} {method.Name}({parameters});");
+                    sb.AppendLine(method.Event == "add"
+                        ? $"        event {KindText.CSharp(method.Params[0])}? {method.Name};"
+                        : method.Event == "off" ? "" : $"        {KindText.CSharp(method.Ret)} {method.Name}({ProxyEmitter.Signature(method)});");
                 }
 
                 sb.AppendLine("    }");

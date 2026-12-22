@@ -18,7 +18,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
     internal static readonly DiagnosticDescriptor UnsupportedType = new(
         "RMABI001", "Unsupported type in an exported interface",
-        "'{0}' uses {1}, which the host ABI cannot carry yet: use bool, int, uint, long, double or string",
+        "'{0}' uses {1}, which the host ABI cannot carry: use a number, a bool, a string, an enum, an unmanaged struct, an entity, or an Action of up to 4 of those",
         "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor Overload = new(
@@ -28,7 +28,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
     internal static readonly DiagnosticDescriptor UnsupportedMember = new(
         "RMABI003", "Unsupported member in an exported interface",
-        "'{0}' is a {1}: an exported interface holds methods only in this version",
+        "'{0}' is a {1}: an exported interface holds methods, and events that are an Action",
         "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor LuaContract = new(
@@ -191,8 +191,9 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
                 case IPropertySymbol:
                     diagnostics.Add(Diagnostic.Create(UnsupportedMember, member.Locations.FirstOrDefault(), memberName, "property"));
                     break;
-                case IEventSymbol:
-                    diagnostics.Add(Diagnostic.Create(UnsupportedMember, member.Locations.FirstOrDefault(), memberName, "event"));
+                case IEventSymbol declared:
+                    if (BuildEvent(declared, fullName, memberName, diagnostics) is { } subscribing)
+                        methods.Add(subscribing);
                     break;
             }
         }
@@ -200,12 +201,39 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         if (diagnostics.Count > 0)
             return new BuildResult(null, [.. diagnostics]);
 
+        if (methods.Any(m => m.Event == "add") && !names.Contains("Off"))
+            methods.Add(Off(type, fullName));
+
         var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString();
         // An internal interface is for the mod-side SDKs alone: exported as any other, with nothing of it visible to a mod
         var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]),
             Internal: type.DeclaredAccessibility != Accessibility.Public);
         return new BuildResult(model, []);
     }
+
+    private const string Full = "ReadyM.SDK.Archetypes.IArchetypeQueryable";
+
+    private static string FullName(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.None)).Replace("global::", "");
+
+    // An event of the interface as the two calls it is across the ABI: subscribing, which gives an id, and Off, which
+    // ends any subscription of the interface by its id
+    private static ExportMethod? BuildEvent(IEventSymbol declared, string interfaceFullName, string memberName, List<Diagnostic> diagnostics)
+    {
+        if (ActionTypes(declared.Type) is not { } arguments)
+        {
+            diagnostics.Add(Diagnostic.Create(UnsupportedMember, declared.Locations.FirstOrDefault(), memberName, $"event of type {declared.Type.ToDisplayString()}: an exported event is an Action of up to 4 values that can cross"));
+            return null;
+        }
+
+        return new ExportMethod(
+            declared.Name, Names.Lua(declared.Name), FnId.Of($"{interfaceFullName}.add_{declared.Name}({MetadataName(declared.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated))})"),
+            $"{declared.ContainingType.Name}_{declared.Name}",
+            new EquatableArray<ExportParam>([new ExportParam("handler", Kind.Fn, new EquatableArray<ExportType>(arguments))]), Kind.I32, Event: "add");
+    }
+
+    private static ExportMethod Off(INamedTypeSymbol type, string interfaceFullName) => new(
+        "Off", "off", FnId.Of($"{interfaceFullName}.Off(System.Int32)"), $"{type.Name}_Off",
+        new EquatableArray<ExportParam>([new ExportParam("subscription", Kind.I32, new EquatableArray<ExportType>([]))]), Kind.Void, Event: "off");
 
     private static ExportMethod? BuildMethod(IMethodSymbol method, string interfaceFullName, string memberName, List<Diagnostic> diagnostics)
     {
@@ -219,8 +247,18 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         }
 
         var parameters = new List<ExportParam>();
+        ExportType? found = null;
+        var foundName = "";
         foreach (var p in method.Parameters)
         {
+            // The try pattern: a bool, and what was found as the last, out, parameter
+            if (p.RefKind == RefKind.Out && p.Ordinal == method.Parameters.Length - 1 && method.ReturnType.SpecialType == SpecialType.System_Boolean && TypeOf(p.Type) is { } tried)
+            {
+                found = tried;
+                foundName = p.Name;
+                continue;
+            }
+
             if (p.RefKind != RefKind.None)
             {
                 diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, $"a {p.RefKind.ToString().ToLowerInvariant()} parameter"));
@@ -228,23 +266,38 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
                 continue;
             }
 
-            if (ActionKinds(p.Type) is { } fnParams)
+            if (ActionTypes(p.Type) is { } fnParams)
             {
-                parameters.Add(new ExportParam(p.Name, Kind.Fn, new EquatableArray<Kind>(fnParams)));
+                parameters.Add(new ExportParam(p.Name, Kind.Fn, new EquatableArray<ExportType>(fnParams)));
                 continue;
             }
 
-            if (KindOf(p.Type) is not { } kind || kind == Kind.Void)
+            if (TypeOf(p.Type) is { } type)
             {
-                diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, p.Type.ToDisplayString()));
-                ok = false;
+                parameters.Add(new ExportParam(p.Name, type, new EquatableArray<ExportType>([])));
                 continue;
             }
 
-            parameters.Add(new ExportParam(p.Name, kind, new EquatableArray<Kind>([])));
+            // A record of options crosses as its properties, each a value of its own, in declared order. A property
+            // that cannot cross is left at what the record gives it
+            if (p.Type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsAbstract: false, IsRecord: true } record && record.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
+            {
+                var properties = record.GetMembers().OfType<IPropertySymbol>()
+                    .Where(m => m is { IsStatic: false, DeclaredAccessibility: Accessibility.Public, SetMethod.DeclaredAccessibility: Accessibility.Public } && TypeOf(m.Type) is not null)
+                    .OrderBy(m => m.Locations.FirstOrDefault()?.SourceSpan.Start ?? 0).ToList();
+                if (properties.Count > 0)
+                {
+                    parameters.AddRange(properties.Select(m => new ExportParam(
+                        m.Name, TypeOf(m.Type)!, new EquatableArray<ExportType>([]), p.Name, FullName(record), m.Type.NullableAnnotation == NullableAnnotation.Annotated)));
+                    continue;
+                }
+            }
+
+            diagnostics.Add(Diagnostic.Create(UnsupportedType, p.Locations.FirstOrDefault() ?? location, memberName, p.Type.ToDisplayString()));
+            ok = false;
         }
 
-        var ret = method.ReturnsVoid ? Kind.Void : KindOf(method.ReturnType);
+        ExportType? ret = method.ReturnsVoid ? Kind.Void : TypeOf(method.ReturnType);
         if (ret is null)
         {
             diagnostics.Add(Diagnostic.Create(UnsupportedType, location, memberName, $"{method.ReturnType.ToDisplayString()} as a return type"));
@@ -257,7 +310,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         var signature = $"{interfaceFullName}.{method.Name}({string.Join(",", method.Parameters.Select(p => MetadataName(p.Type)))})";
         return new ExportMethod(
             method.Name, Names.Lua(method.Name), FnId.Of(signature), $"{method.ContainingType.Name}_{method.Name}",
-            new EquatableArray<ExportParam>([.. parameters]), ret!.Value);
+            new EquatableArray<ExportParam>([.. parameters]), ret!, Out: found, OutName: foundName);
     }
 
     private static Kind? KindOf(ITypeSymbol type) => type.SpecialType switch
@@ -271,21 +324,78 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         _ => null,
     };
 
+    /// <summary>
+    /// What can cross: the kinds with a value of their own, an enum as its number, an entity as its identity, and any
+    /// unmanaged struct as its bytes, which are the bytes it is as a field of a component. Null for anything else.
+    /// </summary>
+    private static ExportType? TypeOf(ITypeSymbol type)
+    {
+        if (KindOf(type) is { } kind)
+            return kind;
+
+        var full = FullName(type);
+        if (type.TypeKind == TypeKind.Enum)
+            return new ExportType(Kind.Enum, full, "i32");
+
+        if (full == "ReadyM.SDK.Entities.EntityHandle")
+            return new ExportType(Kind.Entity, full, "entity");
+
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Struct } shape && shape.AllInterfaces.Any(i => i.ToDisplayString() == Full))
+            return new ExportType(Kind.Entity, full, "entity:" + ShapeName(shape, full));
+
+        return type is { TypeKind: TypeKind.Struct, IsUnmanagedType: true } ? new ExportType(Kind.Bytes, full, "bytes:" + StructName(type, full)) : null;
+    }
+
+    // A shape by the name SDK 2.0 mods know it by: a declared one's own, and the host's own shapes under ReadyM
+    private static string ShapeName(INamedTypeSymbol shape, string full)
+    {
+        var declared = shape.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == "DeclaredShapeAttribute")?.ConstructorArguments.FirstOrDefault().Value as string;
+        return declared ?? (full.StartsWith("ReadyM.SDK.Archetypes.Core.", System.StringComparison.Ordinal) ? CoreSchema.Prefix + shape.Name : full);
+    }
+
+    // What a struct's bytes are to a runtime with no C#: one value, for the few types the core wraps one in; the
+    // schema's name of a struct of several; otherwise the type's own name, which a mod's schema may declare
+    private static string StructName(ITypeSymbol type, string full)
+    {
+        switch (type.SpecialType)
+        {
+            case SpecialType.System_SByte: return "i8";
+            case SpecialType.System_Byte: return "u8";
+            case SpecialType.System_Int16: return "i16";
+            case SpecialType.System_UInt16: return "u16";
+            case SpecialType.System_UInt64: return "u64";
+            case SpecialType.System_Single: return "f32";
+        }
+
+        return full switch
+        {
+            "ReadyM.Api.Idents.PlayerId" => "u16",
+            "ReadyM.Api.Idents.DimensionId" => "i32:2",
+            "ReadyM.Api.Idents.AreaId" or "ReadyM.Api.Idents.CellId" or "ReadyM.Abi.InlineString256" => "str256",
+            "ReadyM.Abi.InlineString64" => "str64",
+            "ReadyM.Api.Idents.FullAreaId" => "ReadyM.FullAreaId",
+            "ReadyM.Api.Idents.FullCellId" => "ReadyM.FullCellId",
+            "System.Guid" => "guid",
+            "System.Numerics.Vector2" => CoreSchema.Vector2,
+            "System.Numerics.Vector3" => CoreSchema.Vector3,
+            "System.Numerics.Quaternion" => CoreSchema.Quaternion,
+            _ => full,
+        };
+    }
+
     // Generic types by their display name, so Action<uint> and Action<int> differ; others as before, which keeps ids stable
     private static string MetadataName(ITypeSymbol type) => type is INamedTypeSymbol { IsGenericType: true }
         ? type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "")
         : $"{type.ContainingNamespace.ToDisplayString()}.{type.MetadataName}";
 
-    /// <summary>The argument kinds of System.Action or System.Action&lt;...&gt; over numbers and bools; null for any other type.</summary>
-    private static Kind[]? ActionKinds(ITypeSymbol type)
+    /// <summary>The argument types of System.Action or System.Action&lt;...&gt; over up to 4 values that can cross; null for any other type.</summary>
+    private static ExportType[]? ActionTypes(ITypeSymbol type)
     {
         if (type is not INamedTypeSymbol { Name: "Action" } named || named.ContainingNamespace.ToDisplayString() != "System")
             return null;
 
-        var kinds = named.TypeArguments.Select(KindOf).ToArray();
-        return kinds.All(k => k is { } kind && kind != Kind.Str && kind != Kind.Void) && kinds.Length <= 4
-            ? kinds.Select(k => k!.Value).ToArray()
-            : null;
+        var types = named.TypeArguments.Select(TypeOf).ToArray();
+        return types.All(t => t is not null) && types.Length <= 4 ? types.Select(t => t!).ToArray() : null;
     }
 
     private static void Emit(SourceProductionContext spc, ImmutableArray<BuildResult> results, string assemblyName)

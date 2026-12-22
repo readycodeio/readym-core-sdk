@@ -7,6 +7,7 @@ namespace ReadyM.SDK.Server.Dimensions;
 /// The server's dimensions: parallel copies of the world, or of some areas of it. A dimension is data a mod passes:
 /// queries, lookups and player lists take one, and those that take none see every dimension.
 /// </summary>
+[ReadyM.Abi.SdkExport]
 public interface IDimensions
 {
     /// <summary>Whether a dimension is live.</summary>

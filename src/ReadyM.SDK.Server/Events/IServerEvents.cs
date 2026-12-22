@@ -9,6 +9,7 @@ namespace ReadyM.SDK.Server.Events;
 /// The server's events: players connecting and moving, and areas and cells coming and going. An area or cell event
 /// names it by its full id, which holds its dimension.
 /// </summary>
+[ReadyM.Abi.SdkExport]
 public interface IServerEvents
 {
     /// <summary>Fires when a player has connected and their player entity exists, with their ReadyM id.</summary>
