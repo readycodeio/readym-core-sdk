@@ -44,7 +44,7 @@ internal sealed class AbiEntities(IEcs ecs) : IEntities
 
     public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => _api.Delete(shape.Handle.RawEntity);
 
-    // FixMe(2026-12-21-lua-poc-milestone-6): everything below refuses. Each is ported with the host function it needs.
+    // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
     public T Create<T>() where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
     public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");

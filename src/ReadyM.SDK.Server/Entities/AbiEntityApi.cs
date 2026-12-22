@@ -123,7 +123,7 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     public bool Delete(RawEntity rawEntity) => ecs.Delete(Bits(rawEntity));
 
-    // FixMe(2026-12-21-lua-poc-milestone-6): everything below refuses. Each is ported with the host function it needs.
+    // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
     public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components) => throw NotYet("A query in a scope or a dimension");
     public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components) => throw NotYet("A query in a scope");
     public bool TryGetScope(RawEntity entity, out RawEntity scope) => throw NotYet("An entity's scope");
