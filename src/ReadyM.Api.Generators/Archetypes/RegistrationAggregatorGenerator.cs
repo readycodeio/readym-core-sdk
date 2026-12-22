@@ -10,7 +10,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// <summary>
 /// Gathers the registrations a compilation emits into one well-known type per concern, which a scan calls with its
 /// container: the shapes' components, their replication, their archetypes, the services, the entity handlers, the
-/// configs and the RPC handlers.
+/// configs, the RPC handlers and the networked events.
 /// </summary>
 [Generator]
 internal class RegistrationAggregatorGenerator : IIncrementalGenerator
@@ -23,6 +23,7 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
     private const string EntityHandlerClassName = "GeneratedEntityHandlerRegistrationHelper";
     private const string ModConfigClassName = "GeneratedModConfigRegistrationHelper";
     private const string RpcHandlerClassName = "GeneratedRpcHandlerRegistrationHelper";
+    private const string NetworkedEventClassName = "GeneratedNetworkedEventRegistrationHelper";
 
     /// <summary>The registration classes one shape produces, by the generated type that lists them.</summary>
     private sealed class ShapeNames
@@ -116,6 +117,31 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
             if (names.Count > 0)
                 spc.AddSource($"{Namespace}.{RpcHandlerClassName}.g.cs", EmitHelper(RpcHandlerClassName, names));
+        });
+
+        // The events' declarations and the handler sets, read as their generators read them, so this names only what
+        // they emit
+        var events = context.SyntaxProvider
+            .CreateSyntaxProvider(NetworkedEventContractGenerator.Predicate, NetworkedEventContractGenerator.Transform)
+            .Where(static declared => declared is not null)
+            .Collect();
+
+        var eventHandlers = context.SyntaxProvider
+            .CreateSyntaxProvider(NetworkedEventHandlerGenerator.Predicate, NetworkedEventHandlerGenerator.Transform)
+            .Where(static owner => owner is not null)
+            .Collect();
+
+        context.RegisterSourceOutput(events.Combine(context.CompilationProvider.Combine(eventHandlers)), static (spc, found) =>
+        {
+            var (declared, owners) = found;
+            var registrations = NetworkedEventContractGenerator.Registrations(declared)
+                .Concat(NetworkedEventHandlerGenerator.Registrations(owners))
+                .ToList();
+
+            if (registrations.Count > 0)
+                spc.AddSource(
+                    $"{Namespace}.{NetworkedEventClassName}.g.cs",
+                    EmitHelperOf(NetworkedEventClassName, registrations, $"{ArchetypeNames.DependencyContainer} services"));
         });
     }
 
@@ -244,6 +270,10 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
         IReadOnlyList<string> names,
         string parameters = ArchetypeNames.DependencyContainer + " services",
         string arguments = "services")
+        => EmitHelperOf(className, [.. names.Select(name => $"{name}.Register({arguments});")], parameters);
+
+    private static string EmitHelperOf(
+        string className, IReadOnlyList<string> statements, string parameters)
     {
         var writer = new SourceWriter();
 
@@ -256,8 +286,8 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
         using (writer.Braces($"internal static class {className}"))
         using (writer.Braces($"public static void Register({parameters})"))
-            foreach (var name in names)
-                writer.Line($"{name}.Register({arguments});");
+            foreach (var statement in statements)
+                writer.Line(statement);
 
         return writer.ToString();
     }

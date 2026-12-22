@@ -1,7 +1,11 @@
 using ReadyM.Api.DI;
+using ReadyM.Relay.Server.Sdk.Players;
+using ReadyM.SDK.Entities;
 using ReadyM.SDK.Server;
+using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Seeding;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server.Services;
 
@@ -61,6 +65,16 @@ public class ServiceStarterTests
     {
         var journal = new Journal();
         using var container = Declared(journal);
+        // What the host hands the networked events' table, the other hosted service ServerSdk declares; the container
+        // owns the relay and the RPC api, so disposing it disposes them
+        var relay = new FakeRelay();
+        container.Services.RegisterSingleton(relay);
+        relay.RegisterShapes(typeof(FakeRelay).Assembly);
+        var api = relay.CreateEntityApi();
+        container.Services.RegisterSingleton<IEntityApi>(api);
+        container.Services.RegisterSingleton(new FakeRpcRelay().CreateRpcApi());
+        container.Services.RegisterSingleton<ReadyM.SDK.Server.Entities.IEntities>(new ServerEntities(api));
+        container.Services.RegisterSingleton<IPlayers>(new FakePlayers());
 
         container.StartHostedServices();
 

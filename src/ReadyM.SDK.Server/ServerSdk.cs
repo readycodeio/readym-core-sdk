@@ -1,13 +1,10 @@
-﻿using System.Reflection;
-using Microsoft.Extensions.Logging;
-using ReadyM.Api.DI;
+﻿using ReadyM.Api.DI;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Entities;
-using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Systems;
 using ReadyM.SDK.Services;
@@ -39,6 +36,7 @@ internal static class ServerSdk
 
         // The core shapes (World, Area, Cell, Dimension, Player), which no mod carries
         GeneratedShapes.Register(services, typeof(World).Assembly);
+        GeneratedShapes.RegisterNetworkedEvents(services, typeof(World).Assembly);
         {
             // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
             // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
@@ -53,18 +51,6 @@ internal static class ServerSdk
         services.RegisterSingleton<Events.ServerNetworkedEvents>();
         services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
         services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerNetworkedEvents>();
-    }
-
-    /// <summary>
-    /// The networked events and handlers the walked assemblies declare, the ones the client collects from: one
-    /// coordinator per event, and this side's handlers.
-    /// </summary>
-    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
-    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
-    public static void RegisterModDeclarations(IDependencyContainer services, IEnumerable<Assembly> assemblies, ILogger logger)
-    {
-        var networkedEvents = new SDK.Events.NetworkedEventRegistry(logger);
-        networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll(services, RpcSide.Server, new Events.ServerNetworkedEventCoordinatorRegistration());
+        services.RegisterSingleton<Events.ServerNetworkedEventTable>();
     }
 }

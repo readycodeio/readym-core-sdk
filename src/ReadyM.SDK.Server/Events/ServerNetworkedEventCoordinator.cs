@@ -1,5 +1,4 @@
 using LiteNetLib.Utils;
-using ReadyM.Api.DI;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Relay.Server.Sdk.Rpc;
@@ -20,7 +19,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     ServerNetworkedEventPolicy policy,
     ServerNetworkedEventScopes scopes,
     ServerNetworkedEventSender sender)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
+    : NetworkedEventCoordinatorBase<T>(handlers), INetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
@@ -29,9 +28,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;
 
-    public Type EventType => typeof(T);
-
-    public void OnScopeStart()
+    public void Subscribe()
     {
         _onMessageReceived = OnMessageReceived;
         relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived);

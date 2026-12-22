@@ -1,6 +1,5 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
-using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
@@ -20,13 +19,13 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEventEntityReader entities,
     PredictedRaiseRegistry predictedRaises,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
+    : NetworkedEventCoordinatorBase<T>(handlers), INetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;
 
-    public void OnScopeStart()
+    public void Subscribe()
     {
         _onMessageReceived = OnMessageReceived;
         relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived);

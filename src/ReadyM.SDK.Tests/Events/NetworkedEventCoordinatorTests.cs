@@ -177,7 +177,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
             new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, _ecs);
 
-        coordinator.OnScopeStart();
+        coordinator.Subscribe();
 
         return (coordinator, relay);
     }

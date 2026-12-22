@@ -1,6 +1,7 @@
 using System.Reflection;
 using Microsoft.CodeAnalysis;
 using ReadyM.Api.Generators.Archetypes;
+using ReadyM.Api.Generators.Services;
 using Xunit;
 
 namespace ReadyM.Api.Generators.Tests.Events;
@@ -932,28 +933,52 @@ public class NetworkedEventTests(ITestOutputHelper output)
         => Assert.Contains(
             "if (context.CancellationReason is global::Other.Common.HitReject reason0)", Generated(RunServer()));
 
-    /// <summary>Both declare into the registry the SDK hands them, and run only when it calls them.</summary>
+    /// <summary>
+    /// Both register through the assembly's one networked event helper, as its components do through theirs, and run
+    /// only when the scan calls it.
+    /// </summary>
     [Fact]
-    public void An_assembly_declares_its_events_and_handlers_into_the_registry_it_is_given()
+    public void An_assembly_registers_its_events_and_handlers_through_its_helper()
     {
         var common = Generated(RunCommon());
         var server = Generated(RunServer());
 
+        Assert.Contains("internal static class GeneratedNetworkedEventRegistrationHelper", common);
+        Assert.Contains("public static void Register(global::ReadyM.Api.DI.IDependencyContainer services)", common);
         Assert.Contains(
-            "public static void DeclareAll(global::ReadyM.SDK.Events.INetworkedEventRegistry registry)", common);
-        Assert.Contains(
-            "registry.Declare<global::Other.Common.HitEvent>(new global::Other.Common.HitEventContract());", common);
-        Assert.Contains(
-            "public static void DeclareAll(global::ReadyM.SDK.Events.INetworkedEventRegistry registry)", server);
-        Assert.Contains("registry.AddHandlers<", server);
-        Assert.DoesNotContain("ModuleInitializer", common.Substring(common.IndexOf("NetworkedEventDeclarations")));
+            "global::ReadyM.SDK.Events.NetworkedEventRegistrationHelper.Register<global::Other.Common.HitEvent>("
+            + "services, new global::Other.Common.HitEventContract());", common);
+        Assert.Contains("internal static class GeneratedNetworkedEventRegistrationHelper", server);
+        Assert.Contains("NetworkedEventRegistrationHelper.RegisterHandlers<global::", server);
+        Assert.DoesNotContain("ModuleInitializer", common.Substring(common.IndexOf("GeneratedNetworkedEventRegistrationHelper")));
     }
 
     [Fact]
     public void A_handler_set_says_which_side_it_belongs_to()
     {
-        Assert.Contains("global::ReadyM.Api.Multiplayer.RPC.RpcSide.Server", Generated(RunServer()));
-        Assert.Contains("global::ReadyM.Api.Multiplayer.RPC.RpcSide.Client", Generated(RunClient()));
+        Assert.Contains(
+            ".Generated.HitEventHandlers, global::Other.Common.HitEvent>(services, global::ReadyM.Api.Multiplayer.RPC.RpcSide.Server);",
+            Generated(RunServer()));
+        Assert.Contains(
+            ".Generated.HitEventHandlers, global::Other.Common.HitEvent>(services, global::ReadyM.Api.Multiplayer.RPC.RpcSide.Client);",
+            Generated(RunClient()));
+    }
+
+    /// <summary>An event left out of what its generator emits is left out of the helper too, or the helper would not compile.</summary>
+    [Fact]
+    public void An_event_that_cannot_travel_is_not_registered()
+    {
+        var generated = Generated(RunCommon("""
+            using ReadyM.SDK.Attributes;
+            namespace Other.Common;
+            [NetworkedEvent(EventScope.Global, Policy.Anyone)]
+            public partial struct Vague { public int? Volume { get; set; } }
+            [NetworkedEvent(EventScope.Global, Policy.Anyone)]
+            public partial struct Clear { public int Volume { get; set; } }
+            """));
+
+        Assert.Contains("new global::Other.Common.ClearContract()", generated);
+        Assert.DoesNotContain("VagueContract", generated);
     }
 
     // -- helpers --------------------------------------------------------------------------------------
@@ -993,7 +1018,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     private SourceGeneratorTestHelper.GeneratorRunResult RunCommon(string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
             [("Shapes.cs", Shapes), ("Events.cs", events)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new NetworkedEventContractGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new NetworkedEventContractGenerator(), new RegistrationAggregatorGenerator()],
             output, Common,
             assemblyName: "Other.Common");
 
@@ -1002,7 +1027,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunServerWith(string handlers, string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
-            [("Referee.cs", handlers)], [new NetworkedEventHandlerGenerator()], output, Server,
+            [("Referee.cs", handlers)], [new NetworkedEventHandlerGenerator(), new ServiceGenerator(), new RegistrationAggregatorGenerator()],
+            output, Server,
             alsoReferenceMetadata: [RunCommon(events).OutputCompilation.ToMetadataReference()]);
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunClient(string handlers = ClientHandlers)
@@ -1010,7 +1036,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunClientWith(string handlers, string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
-            [("HitView.cs", handlers)], [new NetworkedEventHandlerGenerator()], output, Client,
+            [("HitView.cs", handlers)], [new NetworkedEventHandlerGenerator(), new ServiceGenerator(), new RegistrationAggregatorGenerator()],
+            output, Client,
             alsoReferenceMetadata: [RunCommon(events).OutputCompilation.ToMetadataReference()],
             withoutReferences: AsAClientMod);
 }
