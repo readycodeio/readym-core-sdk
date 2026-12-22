@@ -68,6 +68,8 @@ public class NativeTrackerRepo : IDisposable
     // (in the game, the C++ side), so releasing it lets go of it and leaves the freeing to its owner.
     private bool _ownsRoot;
 
+    // Global on purpose: allocation and its tracking are process-wide, and every native allocation, from any
+    // owner, must be counted in one place, so the tracker cannot belong to one container.
     internal static readonly NativeTrackerRepo Instance = new();
 
     public static void Init(AllocatorKind allocatorKind)
