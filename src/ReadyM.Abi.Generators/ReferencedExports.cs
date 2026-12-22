@@ -39,7 +39,12 @@ internal static class ReferencedExports
                 if (SdkExportGenerator.Build(type, ct).Model is not { } model)
                     continue;
 
-                var methods = model.Methods.Select(m => m with { Doc = Summary(type.GetMembers(m.Name).FirstOrDefault()) }).ToArray();
+                // A record of the other mod's is copied with every member nullable: one this mod leaves null is not sent
+                var methods = model.Methods.Select(m => m with
+                {
+                    Doc = Summary(type.GetMembers(m.Name).FirstOrDefault()),
+                    Params = new EquatableArray<ExportParam>([.. m.Params.Select(p => p.Record.Length > 0 ? p with { Optional = true } : p)]),
+                }).ToArray();
                 results.Add(new SdkExportGenerator.BuildResult(
                     model with { Methods = new EquatableArray<ExportMethod>(methods), Declared = $"{model.FullName} of {assembly.Name}" }, []));
             }

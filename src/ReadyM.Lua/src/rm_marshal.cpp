@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "rm_runtime.h"
+#include "rm_prelude.h"
 #include "rm_ecs.h"
 #include "lauxlib.h"
 
@@ -16,6 +17,10 @@ namespace
     {
         if (std::strncmp(text, "fn(", 3) == 0)
             return RM_REF;   // a function of the mod's, which the host calls back through the runtime's call
+        if (std::strncmp(text, "bytes", 5) == 0)
+            return RM_BYTES;   // a struct: its bytes here, and its members to a mod, which the prelude reads by the schema
+        if (std::strncmp(text, "entity", 6) == 0)
+            return RM_I64;     // an entity: its identity here, kept as its shape by the prelude
 
         static const struct { const char* name; uint32_t kind; } kinds[] = {
             { "bool", RM_BOOL }, { "i32", RM_I32 }, { "u32", RM_U32 }, { "i64", RM_I64 }, { "f64", RM_F64 }, { "str", RM_STR }, { "void", RM_VOID },
@@ -41,9 +46,12 @@ namespace
         }
     }
 
-    void to_value(lua_State* L, int index, uint32_t kind, rm_value* value)
+    void to_value(lua_State* L, int index, uint32_t kind, rm_value* value, bool optional = false)
     {
         *value = {};
+        if (optional && lua_isnil(L, index))
+            return;   // RM_VOID: not given, so the implementation keeps what it has
+
         value->kind = kind;
         switch (kind)
         {
@@ -72,6 +80,7 @@ namespace
                 value->f = luaL_checknumber(L, index);
                 break;
             case RM_STR:
+            case RM_BYTES:
             {
                 size_t length = 0;
                 // borrowed: the string stays on this function's stack for the whole call
@@ -152,17 +161,18 @@ namespace
 
         rm_value args[RmMaxParams];
         for (int i = 0; i < desc->argc; i++)
-            to_value(L, i + 1, desc->params[i], &args[i]);
+            to_value(L, i + 1, desc->params[i], &args[i], desc->optional[i]);
 
-        rm_value ret = {};
+        rm_value rets[2] = {};
+        rm_value& ret = rets[0];
         rm_error error = {};
         rm_call call = {};
         call.fn = desc->fn;
         call.caller = instance;
         call.argc = desc->argc;
-        call.retc = desc->ret == RM_VOID ? 0 : 1;
+        call.retc = (desc->ret == RM_VOID ? 0 : 1) + (desc->found == RM_VOID ? 0 : 1);
         call.args = args;
-        call.rets = &ret;
+        call.rets = rets;
         call.error = &error;
 
         if (instance->host->invoke(&call) != RM_OK)
@@ -171,9 +181,18 @@ namespace
             return luaL_error(L, "%s: %s", desc->name, error.message);
         }
 
+        // The try pattern: what was found, or nil
+        if (desc->found != RM_VOID)
+        {
+            if (ret.i == 0) lua_pushnil(L);
+            else rm_push_value(L, rets[1]);
+            return 1;
+        }
+
         switch (desc->ret)
         {
             case RM_VOID: return 0;
+            case RM_BYTES: lua_pushlstring(L, static_cast<const char*>(ret.p), ret.len); return 1;
             case RM_BOOL: lua_pushboolean(L, ret.i != 0); return 1;
             case RM_I32:
             case RM_U32:
@@ -213,6 +232,25 @@ void rm_read_desc(lua_State* L, int descIndex, const char* module, const char* n
 
         lua_getfield(L, descIndex, "ret");
         desc->ret = kind_of(L, luaL_checkstring(L, -1), true);
+        lua_pop(L, 1);
+
+        lua_getfield(L, descIndex, "found");
+        desc->found = lua_isstring(L, -1) ? kind_of(L, lua_tostring(L, -1), false) : RM_VOID;
+        lua_pop(L, 1);
+
+        // record = { at = first, names = { ... } }: those arguments are the members of one table of options
+        lua_getfield(L, descIndex, "record");
+        if (lua_istable(L, -1))
+        {
+            lua_getfield(L, -1, "at");
+            int first = static_cast<int>(lua_tointeger(L, -1));
+            lua_pop(L, 1);
+            lua_getfield(L, -1, "names");
+            int members = static_cast<int>(luaL_len(L, -1));
+            lua_pop(L, 1);
+            for (int i = first - 1; i < first - 1 + members && i >= 0 && i < RmMaxParams; i++)
+                desc->optional[i] = true;
+        }
         lua_pop(L, 1);
     }
 }
@@ -267,6 +305,11 @@ namespace
         while (lua_next(L, functionsIndex) != 0)
         {
             const char* name = luaL_checkstring(L, -2);
+            if (!lua_istable(L, -1))
+            {
+                lua_pop(L, 1);   // a word about the module, not a function of it
+                continue;
+            }
             LuaExport entry;
             entry.method = name;
             rm_read_desc(L, lua_gettop(L), module, name, &entry.desc);
@@ -352,7 +395,8 @@ void rm_push_value(lua_State* L, const rm_value& value)
         case RM_U32:
         case RM_I64: lua_pushinteger(L, static_cast<lua_Integer>(value.i)); break;
         case RM_F64: lua_pushnumber(L, value.f); break;
-        case RM_STR: lua_pushlstring(L, static_cast<const char*>(value.p), value.len); break;
+        case RM_STR:
+        case RM_BYTES: lua_pushlstring(L, static_cast<const char*>(value.p), value.len); break;
         default: lua_pushnil(L); break;
     }
 }
@@ -432,7 +476,11 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
         while (lua_next(L, functionsIndex) != 0)
         {
             const char* name = luaL_checkstring(L, -2);
-            luaL_checktype(L, -1, LUA_TTABLE);
+            if (!lua_istable(L, -1))
+            {
+                lua_pop(L, 1);   // a word about the module, such as where a mod's export is reached: the prelude reads it
+                continue;
+            }
             push_function(L, instance, module, name);   // pushes the closure above the descriptor table
             lua_setfield(L, moduleIndex, name);
             lua_pop(L, 1);   // the descriptor table; the name stays for lua_next
@@ -452,6 +500,19 @@ void rm_install_schema(lua_State* L, LuaModInstance* instance, const char* schem
     if (lua_istable(L, -1)) shapesIndex = lua_gettop(L);
     rm_ecs_install(L, instance->ecs, readymIndex, internalIndex, shapesIndex);
     lua_pop(L, 2);
+
+    // What the kinds alone do not carry, done in Lua around the functions made above
+    if (luaL_loadbufferx(L, RmPrelude, std::strlen(RmPrelude), "=readym", "t") != LUA_OK)
+        lua_error(L);
+    lua_pushvalue(L, readymIndex);
+    lua_pushvalue(L, schemaIndex);
+    lua_getfield(L, readymIndex, "__entity_of");
+    lua_getfield(L, readymIndex, "__entity_id");
+    lua_call(L, 4, 0);
+    lua_pushnil(L);
+    lua_setfield(L, readymIndex, "__entity_of");
+    lua_pushnil(L);
+    lua_setfield(L, readymIndex, "__entity_id");
 
     lua_setglobal(L, "readym");
     lua_pop(L, 1);   // the schema

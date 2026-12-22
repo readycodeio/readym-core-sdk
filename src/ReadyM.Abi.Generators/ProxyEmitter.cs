@@ -115,7 +115,7 @@ internal static class ProxyEmitter
             for (var i = 0; i < method.Params.Length; i++)
             {
                 if (method.Params[i].Kind is Kind.Bytes or Kind.Enum or Kind.Entity)
-                    sb.AppendLine($"        var __v{i} = {From(method.Params[i])};");
+                    sb.AppendLine($"        var __v{i} = {From(method.Params[i])}{(method.Params[i].Optional ? ".GetValueOrDefault()" : "")};");
             }
 
             var strings = method.Params.Select((p, i) => (p, i)).Where(x => x.p.Kind == Kind.Str).ToList();
@@ -145,9 +145,11 @@ internal static class ProxyEmitter
                     Kind.Str => $"{Abi}.RmValue.Str(__s{i}Ptr, __s{i}Length)",
                     Kind.Fn => $"{Abi}.RmValue.Ref(__{p.Name}Ref)",
                     Kind.Bytes or Kind.Enum or Kind.Entity => KindText.Write(p.Type, $"__v{i}"),
+                    _ when p.Optional => KindText.Write(p.Type, From(p) + ".GetValueOrDefault()"),
                     _ => KindText.Write(p.Type, From(p)),
                 };
-                sb.AppendLine($"{indent}__args[{i}] = {value};");
+                // A member of another mod's record that was left null is not sent: the record keeps what it gives it
+                sb.AppendLine(p.Optional ? $"{indent}__args[{i}] = {From(p)} is null ? default : {value};" : $"{indent}__args[{i}] = {value};");
             }
 
             var retc = (method.Ret.Kind == Kind.Void ? 0 : 1) + (method.Out is null ? 0 : 1);

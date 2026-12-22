@@ -140,7 +140,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
             print("a", 1, nil, true, 2.5)
             readym.log.warn("careful")
             readym.log.error("broken")
-            print(readym.players.count(), readym.players.get_ready_m_id(7), "[" .. readym.players.get_ready_m_id(8) .. "]")
+            print(readym.players.count(), readym.players.get_readym_id(7), "[" .. readym.players.get_readym_id(8) .. "]")
             readym.players.kick(9)
             return {}
             """);

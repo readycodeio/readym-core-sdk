@@ -1669,6 +1669,35 @@ void rm_ecs_close_queries(lua_State* L, RmEcs* ecs)
         close_query(L, ecs->open.back());
 }
 
+namespace
+{
+    // An entity that crossed a call as its identity, kept as the shape the call says it is; the identity itself when
+    // the call names no shape this mod is shown
+    int entity_from_id(lua_State* L)
+    {
+        auto* ecs = static_cast<RmEcs*>(lua_touserdata(L, lua_upvalueindex(1)));
+        lua_pushvalue(L, 1);
+        lua_rawget(L, lua_upvalueindex(2));
+        auto* shape = static_cast<const RmShape*>(luaL_testudata(L, -1, ShapeMeta));
+        if (shape == nullptr)
+        {
+            lua_pushvalue(L, 2);
+            return 1;
+        }
+        push_entity(L, ecs, shape, static_cast<uint64_t>(lua_tointeger(L, 2)));
+        return 1;
+    }
+
+    int entity_to_id(lua_State* L)
+    {
+        if (lua_isinteger(L, 1))
+            lua_pushvalue(L, 1);
+        else
+            lua_pushinteger(L, static_cast<lua_Integer>(entity_at(L, 1, "a call")));
+        return 1;
+    }
+}
+
 void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex, int shapesIndex)
 {
     metatable(L, ShapeMeta, shape_index, nullptr, shape_gc, nullptr);
@@ -1788,6 +1817,14 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
     lua_pushvalue(L, shapes);
     lua_pushcclosure(L, readym_extend, 1);
     lua_setfield(L, readymIndex, "extend");
+
+    // For the prelude alone, which takes them out of readym: an entity to and from the identity it crosses a call as
+    lua_pushlightuserdata(L, ecs);
+    lua_pushvalue(L, shapes);
+    lua_pushcclosure(L, entity_from_id, 2);
+    lua_setfield(L, readymIndex, "__entity_of");
+    lua_pushcfunction(L, entity_to_id);
+    lua_setfield(L, readymIndex, "__entity_id");
 
     lua_pushlightuserdata(L, ecs);
     lua_pushcclosure(L, readym_struct, 1);

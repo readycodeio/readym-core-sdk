@@ -40,7 +40,14 @@ internal sealed record ExportType(Kind Kind, string CSharp = "", string Lua = ""
 /// generator writes the interface too: a Lua file ("TestMod2.Counter in main.lua") or another mod ("OtherMod.IGreeter of
 /// OtherMod"); null for this assembly's own [SdkExport] one.
 /// </summary>
-internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null, bool Internal = false);
+internal sealed record ExportModel(string Namespace, string Name, string FullName, string Module, string ImplName, EquatableArray<ExportMethod> Methods, string? Declared = null, bool Internal = false)
+{
+    /// <summary>The enums the interface names that its own assembly declares: a mod that calls it from C# is given a copy of each.</summary>
+    public EquatableArray<ExportEnum> Enums { get; init; } = new([]);
+}
+
+/// <summary>An enum as a copy of it is written: its full name and its values, as "Name = number".</summary>
+internal sealed record ExportEnum(string FullName, EquatableArray<string> Values);
 
 /// <summary>One method: its C# and Lua names, function id and the constant naming it, parameters, return and doc lines.</summary>
 /// <remarks>
@@ -56,7 +63,11 @@ internal sealed record ExportMethod(
 /// value each: Record is then the parameter's name, RecordType its C# type, Name the property, and Nullable says an
 /// empty text stands for no text.
 /// </summary>
-internal sealed record ExportParam(string Name, ExportType Type, EquatableArray<ExportType> FnParams, string Record = "", string RecordType = "", bool Nullable = false)
+/// <remarks>
+/// Optional: a member of a record another mod declares. This mod's copy of the record cannot know what the record
+/// gives a member nobody set, so each is nullable there, and one left null is not sent.
+/// </remarks>
+internal sealed record ExportParam(string Name, ExportType Type, EquatableArray<ExportType> FnParams, string Record = "", string RecordType = "", bool Nullable = false, bool Optional = false)
 {
     public Kind Kind => Type.Kind;
 }

@@ -163,7 +163,7 @@ public sealed class LuaContractParserTests
         var consumer = LuaContractSchema.Consumer(contract);
         var provides = LuaContractSchema.Provides([contract]);
 
-        Assert.StartsWith($"return {{\n  counter = {{\n    add = {{ fn = 0x{add:x16}, params = {{ \"i32\" }}, ret = \"i32\" }},\n", consumer);
+        Assert.StartsWith($"return {{\n  counter = {{\n    __path = \"TestMod2.Counter\",\n    add = {{ fn = 0x{add:x16}, params = {{ \"i32\" }}, ret = \"i32\" }},\n", consumer);
         Assert.Contains("    reset = { fn = 0x", consumer);
         Assert.Equal($"return {{\n  __provides = {{\n    [\"TestMod2.Counter\"] = [==[{consumer}]==],\n  }},\n}}", provides);
     }

@@ -206,8 +206,22 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
         var ns = type.ContainingNamespace.IsGlobalNamespace ? "" : type.ContainingNamespace.ToDisplayString();
         // An internal interface is for the mod-side SDKs alone: exported as any other, with nothing of it visible to a mod
+        // The enums it names that live beside it: a caller in another mod has no other way to them
+        var enums = type.GetMembers().SelectMany(m => m switch
+            {
+                IMethodSymbol method => method.Parameters.Select(p => p.Type).Append(method.ReturnType),
+                IEventSymbol declared when declared.Type is INamedTypeSymbol action => action.TypeArguments,
+                _ => [],
+            })
+            .SelectMany(t => t is INamedTypeSymbol { Name: "Action" } action ? action.TypeArguments : [t])
+            .OfType<INamedTypeSymbol>()
+            .Where(t => t.TypeKind == TypeKind.Enum && SymbolEqualityComparer.Default.Equals(t.ContainingAssembly, type.ContainingAssembly))
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+            .Select(t => new ExportEnum(FullName(t), new EquatableArray<string>([.. t.GetMembers().OfType<IFieldSymbol>().Where(m => m.HasConstantValue).Select(m => $"{m.Name} = {System.Convert.ToInt64(m.ConstantValue)}")])))
+            .OrderBy(e => e.FullName, System.StringComparer.Ordinal).ToArray();
+
         var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]),
-            Internal: type.DeclaredAccessibility != Accessibility.Public);
+            Internal: type.DeclaredAccessibility != Accessibility.Public) { Enums = new EquatableArray<ExportEnum>(enums) };
         return new BuildResult(model, []);
     }
 

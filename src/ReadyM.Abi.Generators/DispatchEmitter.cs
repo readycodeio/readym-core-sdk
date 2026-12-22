@@ -44,13 +44,17 @@ internal static class DispatchEmitter
                 var checks = new List<string> { $"call->Argc != {method.Params.Length}" };
                 if (method.Params.Length > 0)
                     checks.Add("call->Args == null");
+                // A member of a record of options may be left out: it then crosses as nothing
                 for (var i = 0; i < method.Params.Length; i++)
-                    checks.Add($"call->Args[{i}].Kind != {Abi}.RmValueKind.{KindText.Value(method.Params[i].Kind)}");
+                    checks.Add(method.Params[i].Record.Length == 0
+                        ? $"call->Args[{i}].Kind != {Abi}.RmValueKind.{KindText.Value(method.Params[i].Kind)}"
+                        : $"(call->Args[{i}].Kind != {Abi}.RmValueKind.{KindText.Value(method.Params[i].Kind)} && call->Args[{i}].Kind != {Abi}.RmValueKind.Void)");
                 if (results > 0)
                     checks.Add($"call->Retc < {results} || call->Rets == null");
 
                 // The arguments as the implementation takes them: a record made of its properties again
                 var args = new List<string>();
+                var records = new List<string>();
                 for (var i = 0; i < method.Params.Length; i++)
                 {
                     var p = method.Params[i];
@@ -61,13 +65,16 @@ internal static class DispatchEmitter
                         continue;
                     }
 
+                    // The record is made as it makes itself, and takes each member that was given
                     if (p.Nullable && p.Kind == Kind.Str)
                         value = $"call->Args[{i}].Len == 0 ? null : {value}";
-                    var set = $"{p.Name} = {value}";
-                    if (i > 0 && method.Params[i - 1].Record == p.Record)
-                        args[args.Count - 1] = args[args.Count - 1].Substring(0, args[args.Count - 1].Length - 2) + $", {set} }}";
-                    else
-                        args.Add($"new global::{p.RecordType} {{ {set} }}");
+                    if (i == 0 || method.Params[i - 1].Record != p.Record)
+                    {
+                        args.Add($"__r_{p.Record}");
+                        records.Add($"var __r_{p.Record} = new global::{p.RecordType}();");
+                    }
+
+                    records.Add($"if (call->Args[{i}].Kind != {Abi}.RmValueKind.Void) __r_{p.Record} = __r_{p.Record} with {{ {p.Name} = {value} }};");
                 }
 
                 if (method.Out is not null)
@@ -116,6 +123,8 @@ internal static class DispatchEmitter
                     sb.AppendLine($"                {Abi}.SdkHostCallback.Remember(__fn{i}, __cb{i});");
                 }
 
+                foreach (var line in records)
+                    sb.AppendLine("                " + line);
                 var target = $"@{model.ImplName}";
                 if (method.Event == "add")
                 {

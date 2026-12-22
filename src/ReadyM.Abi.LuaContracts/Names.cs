@@ -9,6 +9,7 @@ internal static class Names
 
     public static string Snake(string name)
     {
+        name = name.Replace("ReadyM", "Readym");
         var sb = new StringBuilder(name.Length + 4);
         for (var i = 0; i < name.Length; i++)
         {

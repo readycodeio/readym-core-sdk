@@ -56,6 +56,121 @@ public sealed unsafe class ExportsTests : IDisposable
     }
 
     [Fact]
+    public void An_export_carries_a_struct_an_enum_a_try_a_record_and_an_event_to_C_sharp_and_to_Lua()
+    {
+        var providerFolder = Path.Combine(_root, "Kinds");
+        var providerDll = Emit(providerFolder, "Test.Kinds", """
+            using System;
+            using ReadyM.Abi;
+            using ReadyM.Abi.Server;
+            using Kinds;
+            namespace Kinds
+            {
+                public enum Mood { Calm = 1, Angry = 2 }
+                public sealed record Order { public string? Label { get; init; } public int Count { get; init; } = 3; public bool Rush { get; init; } }
+                [SdkExport] public interface IShop
+                {
+                    ushort Next(ushort after);                          // a small number crosses as its bytes
+                    InlineString64 Shout(InlineString64 text);          // text lying inline, as its 64 bytes
+                    Guid Echo(Guid id);
+                    Mood Flip(Mood mood);
+                    bool TryPrice(string item, out int price);           // found or not, and the value
+                    bool TryName(int id, out string name);
+                    string Place(Order order);                           // a record of options: its members
+                    event Action<string, Mood>? OnSold;                  // a subscription
+                    void Sell(string item);
+                }
+            }
+            public sealed class Shop : IAbiMod, IShop
+            {
+                public void Start() { }
+                public void Update() { }
+                public ushort Next(ushort after) => (ushort)(after + 1);
+                public InlineString64 Shout(InlineString64 text) => text.ToString().ToUpperInvariant();
+                public Guid Echo(Guid id) => id;
+                public Mood Flip(Mood mood) => mood == Mood.Calm ? Mood.Angry : Mood.Calm;
+                public bool TryPrice(string item, out int price) { price = item == "bread" ? 4 : 0; return item == "bread"; }
+                public bool TryName(int id, out string name) { name = id == 1 ? "bread" : ""; return id == 1; }
+                public string Place(Order order) => $"{order.Label ?? "(no label)"} x{order.Count} rush {order.Rush}";
+                public event Action<string, Mood>? OnSold;
+                public void Sell(string item) => OnSold?.Invoke(item, Mood.Angry);
+            }
+            """);
+        var buyerFolder = Path.Combine(_root, "Buyer");
+        Emit(buyerFolder, "Test.Buyer", """
+            using System;
+            using ReadyM.Abi.Server;
+            using Kinds;
+            public sealed class Buyer(ILog log, IShop shop) : IAbiMod
+            {
+                public void Start()
+                {
+                    var id = new Guid("01234567-89ab-cdef-0123-456789abcdef");
+                    log.Info($"{shop.Next(41)} {shop.Shout("hey")} {shop.Echo(id) == id} {shop.Flip(Mood.Calm)}");
+                    log.Info($"{shop.TryPrice("bread", out var price)} {price} {shop.TryPrice("gold", out var none)} {none} {shop.TryName(1, out var name)} {name}");
+                    log.Info(shop.Place(new Order { Label = "crate", Rush = true }) + "; " + shop.Place(new Order { Count = 9 }));
+
+                    Action<string, Mood> heard = (item, mood) => log.Info($"C# heard {item} {mood}");
+                    shop.OnSold += heard;
+                    shop.Sell("bread");
+                    shop.OnSold -= heard;
+                    shop.Sell("unheard");
+                }
+
+                public void Update() { }
+            }
+            """, calls: [providerDll]);
+
+        var (provider, code, message) = _host.Create(_cs, "Test.Kinds", providerFolder, entry: null);
+        Assert.True(provider != 0, $"{code}: {message}");
+        var (buyer, buyerCode, buyerMessage) = _host.Create(_cs, "Test.Buyer", buyerFolder, entry: null);
+        Assert.True(buyer != 0, $"{buyerCode}: {buyerMessage}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, buyer, RmPhase.Start));
+
+        var lua = LuaRuntime();
+        var luaEntry = Path.Combine(_root, "LuaBuyer", "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(luaEntry)!);
+        File.WriteAllText(luaEntry, """
+            local mod = {}
+            local shop = readym.exports.Kinds.Shop
+            function mod.start()
+                print(shop.next(41), shop.shout("hey"), shop.echo("01234567-89ab-cdef-0123-456789abcdef"), shop.flip(1))
+                print(shop.try_price("bread"), shop.try_price("gold"), shop.try_name(1))
+                -- A record of options is a table; what it leaves out keeps what the record gives it
+                print(shop.place{ label = "crate", rush = true }, shop.place{ count = 9 }, shop.place())
+                local heard = shop.on_sold(function(item, mood) print("Lua heard", item, mood) end)
+                shop.sell("bread")
+                shop.off(heard)
+                shop.sell("unheard")
+                print(pcall(shop.shout, ("x"):rep(63)))
+                print(pcall(function() return readym.exports.Kinds.Nope end))
+            end
+            return mod
+            """);
+        var (luaBuyer, luaCode, luaMessage) = _host.Create(lua, "Test.LuaBuyer", Path.GetDirectoryName(luaEntry)!, luaEntry, _host.SchemaWith(provider));
+        Assert.True(luaBuyer != 0, $"{luaCode}: {luaMessage}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(lua, luaBuyer, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "42 HEY True Angry",
+                "True 4 False 0 True bread",
+                "crate x3 rush True; (no label) x9 rush False",
+                "C# heard bread Angry",
+                "42 HEY 01234567-89ab-cdef-0123-456789abcdef 2",
+                "4 nil bread",
+                "crate x3 rush True (no label) x9 rush False (no label) x3 rush False",
+                "Lua heard bread 2",
+                "false shop.shout, argument 1 holds 62 bytes of text, got 63",
+                "false Test.LuaBuyer/main.lua:13: readym.exports.Kinds has no 'Nope'",
+            ],
+            _host.Log.Lines);
+        _host.Destroy(lua, luaBuyer);
+        _host.Destroy(_cs, buyer);
+        _host.Destroy(_cs, provider);
+    }
+
+    [Fact]
     public void A_mod_calls_another_mods_export_from_C_sharp_and_from_Lua_until_the_provider_is_gone()
     {
         var providerFolder = Path.Combine(_root, "Greeter");
@@ -103,9 +218,9 @@ public sealed unsafe class ExportsTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(luaEntry)!);
         File.WriteAllText(luaEntry, """
             local mod = {}
-            function mod.start() print(readym.greeter.greet("Lua"), readym.greeter.greeted()) end
+            function mod.start() print(readym.exports.Greeting.Greeter.greet("Lua"), readym.exports.Greeting.Greeter.greeted()) end
             function mod.update()
-                local ok, err = pcall(readym.greeter.greet, "late")
+                local ok, err = pcall(readym.exports.Greeting.Greeter.greet, "late")
                 print(ok, err)
             end
             return mod
@@ -198,7 +313,7 @@ public sealed unsafe class ExportsTests : IDisposable
 
         var luaEntry = WriteLua("LuaCounting", """
             local mod = {}
-            function mod.start() print(readym.counter.add(3), readym.counter.label("lua")) end
+            function mod.start() print(readym.exports.Test.Counter.add(3), readym.exports.Test.Counter.label("lua")) end
             return mod
             """);
         var (luaFan, luaCode, luaMessage) = _host.Create(lua, "Test.LuaCounting", Path.GetDirectoryName(luaEntry)!, luaEntry, _host.SchemaWith(provider));

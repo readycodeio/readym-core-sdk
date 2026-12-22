@@ -18,6 +18,8 @@ struct RmFnDesc
     int argc;
     uint32_t params[RmMaxParams];
     uint32_t ret;
+    uint32_t found;         // what a try pattern finds, the second result; RM_VOID when the function is none
+    bool optional[RmMaxParams];   // a member of a record of options: nil is sent as nothing
     char name[96];          // module.fn, for error messages
 };
 

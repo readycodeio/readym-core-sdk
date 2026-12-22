@@ -21,6 +21,7 @@ static class LuaContractSchema
         var lua = new StringBuilder();
         lua.Append("return {\n");
         lua.Append($"  {contract.Module} = {{\n");
+        lua.Append($"    __path = \"{contract.Name}\",\n");   // reached as readym.exports.<its dotted name>
         foreach (var method in contract.Methods)
         {
             var parameters = string.Join(", ", method.Params.Select(p => $"\"{p.Kind}\""));

@@ -27,6 +27,9 @@ internal static class SchemaEmitter
         foreach (var model in models)
         {
             lua.AppendLine($"{indent}{model.Module} = {{");
+            // The host's own are reached by their short name; a mod's by its dotted name, under readym.exports
+            if (!model.Internal && !model.Namespace.StartsWith("ReadyM.", System.StringComparison.Ordinal) && model.Namespace != "ReadyM")
+                lua.AppendLine($"{indent}  __path = \"{(model.Namespace.Length == 0 ? "" : model.Namespace + ".")}{(model.Name.Length > 1 && model.Name[0] == 'I' && char.IsUpper(model.Name[1]) ? model.Name.Substring(1) : model.Name)}\",");
             foreach (var method in model.Methods)
             {
                 var parameters = string.Join(", ", method.Params.Select(p => $"\"{KindText.Lua(p)}\""));
