@@ -6,11 +6,13 @@ using System.Text.RegularExpressions;
 namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>
-/// Lua's front end: reads the shapes, structs and enums a Lua file declares, without running it:
+/// Lua's front end: reads the shapes, mixins, structs and enums a Lua file declares, without running it:
 /// <code>
 /// local Vector3 = readym.struct("TestMod3.Vector3", { x = "f32", y = "f32", z = "f32" })
 /// local Team = readym.enum("TestMod3.Team", { red = 1, blue = 2 })
+/// local Guarded = readym.mixin("TestMod3.Guarded", { guards = "i32" })
 /// local Flag = readym.shape("TestMod3.Flag", {
+///     "TestMod3.Guarded",
 ///     team = "TestMod3.Team",
 ///     label = "string",
 ///     position = "TestMod3.Vector3",
@@ -18,7 +20,8 @@ namespace ReadyM.Abi.LuaContracts;
 /// </code>
 /// Each table has to be a literal, so that the host knows the declaration before any mod runs and a C# mod can be
 /// compiled against it. Fields keep the order they are written in. A field's kind with a dot in it names a struct or an
-/// enum, which may be declared anywhere: later in the file, or by another mod.
+/// enum, which may be declared anywhere: later in the file, or by another mod. In a shape's table a name with no field
+/// name before it is a mixin the shape includes.
 /// </summary>
 #if RM_GENERATOR
 internal
@@ -27,13 +30,14 @@ public
 #endif
 static class LuaSchemaParser
 {
-    private static readonly Regex Call = new(@"\breadym\s*\.\s*(shape|struct|enum)\s*\(\s*([""'])([^""'\n]*)\2\s*,\s*");
+    private static readonly Regex Call = new(@"\breadym\s*\.\s*(shape|mixin|struct|enum)\s*\(\s*([""'])([^""'\n]*)\2\s*,\s*");
 
     public static SchemaSet Parse(string text, out IReadOnlyList<LuaContractError> errors)
     {
         var shapes = new List<ShapeSchema>();
         var structs = new List<StructSchema>();
         var enums = new List<EnumSchema>();
+        var mixins = new List<MixinSchema>();
         var names = new HashSet<string>(StringComparer.Ordinal);
         var problems = new List<LuaContractError>();
         errors = problems;
@@ -82,16 +86,22 @@ static class LuaSchemaParser
                 if (SchemaNames.Values(label, name, pairs, problems) is { } values)
                     enums.Add(new EnumSchema(name, values, line));
             }
+            else if (what == "shape")
+            {
+                var includes = new List<IncludeSchema>();
+                if (SchemaNames.Fields(label, name, pairs, problems, includes) is { } fields)
+                    shapes.Add(new ShapeSchema(name, fields, line) { Includes = includes });
+            }
             else if (SchemaNames.Fields(label, name, pairs, problems) is { } fields)
             {
-                if (what == "shape")
-                    shapes.Add(new ShapeSchema(name, fields, line));
+                if (what == "mixin")
+                    mixins.Add(new MixinSchema(name, fields, line));
                 else
                     structs.Add(new StructSchema(name, fields, line));
             }
         }
 
-        return new SchemaSet(shapes, structs, enums);
+        return new SchemaSet(shapes, structs, enums) { Mixins = mixins };
     }
 
     // Whether the position sits after a -- on its own line

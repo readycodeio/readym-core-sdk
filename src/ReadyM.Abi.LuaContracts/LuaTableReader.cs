@@ -4,7 +4,8 @@ namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>
 /// Reads one Lua table constructor of <c>name = "text"</c> or <c>name = 12</c> pairs from source, without running it,
-/// keeping the order the pairs are written in: the order a layout follows, which a running Lua table does not keep.
+/// keeping the order the pairs are written in: the order a layout follows, which a running Lua table does not keep. A
+/// bare text in quotes, with no name before it, comes back with an empty key.
 /// </summary>
 internal static class LuaTableReader
 {
@@ -32,6 +33,24 @@ internal static class LuaTableReader
 
             var keyLine = line;
             var start = position;
+            if (!numbers && (text[position] == '"' || text[position] == '\''))
+            {
+                var bare = text[position++];
+                start = position;
+                while (position < text.Length && text[position] != bare && text[position] != '\n')
+                    position++;
+
+                if (position >= text.Length || text[position] != bare)
+                    return Fail(out error, "a text is not closed");
+
+                pairs.Add(("", text.Substring(start, position - start), keyLine));
+                position++;
+                Skip(text, ref position, ref line);
+                if (position < text.Length && (text[position] == ',' || text[position] == ';'))
+                    position++;
+                continue;
+            }
+
             while (position < text.Length && (char.IsLetterOrDigit(text[position]) || text[position] == '_'))
                 position++;
             if (position == start || char.IsDigit(text[start]))

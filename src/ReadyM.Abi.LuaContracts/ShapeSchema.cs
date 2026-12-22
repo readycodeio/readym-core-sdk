@@ -3,15 +3,41 @@ using System.Collections.Generic;
 namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>
-/// A shape as no language owns it: a dotted name and its fields in declared order. The host stores one component per
-/// shape, laid out by <see cref="ShapeLayout"/>.
+/// A shape as no language owns it: a dotted name, its own fields in declared order, and the mixins it includes. The
+/// host stores its own fields as one component under the shape's name, laid out by <see cref="ShapeLayout"/>, and each
+/// mixin as another.
 /// </summary>
 #if RM_GENERATOR
 internal
 #else
 public
 #endif
-sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
+sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line)
+{
+    public IReadOnlyList<IncludeSchema> Includes { get; init; } = [];
+}
+
+/// <summary>
+/// A mixin: fields under a dotted name, as a shape's, with no entity of its own. One component, named as the mixin,
+/// which any shape may include; a query by a mixin matches every shape that does.
+/// </summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record MixinSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
+
+/// <summary>
+/// A mixin a shape includes. The prefix, in snake_case, goes before each of the mixin's fields as the shape shows
+/// them: <c>home</c> turns <c>x</c> into <c>home_x</c>.
+/// </summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record IncludeSchema(string Mixin, string Prefix = "");
 
 /// <summary>
 /// One field of a shape or a struct: its name as declared, in snake_case, and what it holds. <paramref name="Type"/> is
@@ -85,6 +111,8 @@ sealed record SchemaSet(IReadOnlyList<ShapeSchema> Shapes, IReadOnlyList<StructS
 {
     public static readonly SchemaSet Empty = new([], [], []);
 
-    public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0;
+    public IReadOnlyList<MixinSchema> Mixins { get; init; } = [];
+
+    public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0 && Mixins.Count == 0;
 }
 

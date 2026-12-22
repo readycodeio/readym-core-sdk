@@ -596,4 +596,72 @@ public sealed unsafe class LuaEcsTests : IDisposable
             _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Refusals/main\.lua:\d+: ", "")));
         Assert.Equal(1, _host.Ecs.CountOf("Test.Banner"));   // the entity whose initial value did not fit was not left behind
     }
+
+    // --- Mixins, and the core's vectors ---------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_shape_shows_its_mixins_fields_as_its_own_and_the_cores_vectors_are_made_by_name()
+    {
+        const string declarations = """
+            local Guarded = readym.mixin("Test.Guarded", { guards = "i32" })
+            local Tower = readym.shape("Test.Tower", { "Test.Guarded", height = "f64", at = "ReadyM.Vector3" })
+            local Gate = readym.shape("Test.Gate", { "Test.Guarded", open = "bool" })
+            local entities = readym.entities
+            """;
+        var declared = LuaSchemaParser.Parse(declarations, out var errors);
+        Assert.Empty(errors);
+        var types = SchemaTypes.Resolve([declared], out var problems);
+        Assert.Empty(problems);
+
+        // The fake host holds one component per archetype, so each shape is described as the relay would describe one
+        // whose fields all sit in one component: what is under test is the Lua side, which only follows the description
+        string Describe(ShapeSchema shape)
+        {
+            var all = ShapeLayout.ComponentsOf(shape, types).SelectMany(c => c.Fields.Select((f, i) => new ShapeField(c.ShownAs[i], f.Kind, f.Type))).ToList();
+            var (id, _) = _host.Ecs.DeclareShape(shape.Name, ShapeLayout.Of(all, types, out var offsets, out _));
+            return $"[\"{shape.Name}\"] = {{ shape = {id}, components = {{ {id} }}, fields = {{ {string.Join(", ", all.Select((f, i) => $"{f.Name} = {{ 1, {offsets[i]}, \"{ShapeLayout.RuntimeKind(f, types)}\" }}"))} }} }}";
+        }
+
+        var structs = string.Join(", ", types.Structs.Select(t =>
+        {
+            var size = ShapeLayout.Of(t.Fields, types, out var offsets, out _);
+            return $"[\"{t.Name}\"] = {{ size = {size}, fields = {{ {string.Join(", ", t.Fields.Select((f, i) => $"{f.Name} = {{ {offsets[i]}, \"{ShapeLayout.RuntimeKind(f, types)}\" }}"))} }} }}";
+        }));
+        var mixin = $"[\"Test.Guarded\"] = {{ components = {{ 99 }}, fields = {{ guards = {{ 1, 0, \"i32\" }} }} }}";
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{ {structs} }}, enums = {{}}, shapes = {{ {Describe(declared.Shapes[0])}, {Describe(declared.Shapes[1])}, {mixin} }} }} }}",
+        ]);
+
+        var runtime = Runtime();
+        var path = Path.Combine(_root, "Mixins", "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, (declarations + "\n" + """
+            local mod = {}
+            function mod.start()
+                local tower = entities.create(Tower, { guards = 3, height = 20, at = readym.vector3(1, 2, 3) })
+                entities.create(Gate, { guards = 1, open = true })
+                tower.guards = tower.guards + 1
+                tower.at = readym.vector3(tower.at.x, 9)          -- members left out are zero
+                print(tower.guards, tower.height, tower.at.x, tower.at.y, tower.at.z, tower.at == readym.vector3(1, 9, 0))
+                print(readym.vector2(1, 2).y, readym.quaternion(0, 0, 0, 1).w, pcall(readym.vector3, "a"))
+                print(Guarded == readym.shapes["Test.Guarded"], pcall(entities.create, Guarded))
+                print(pcall(readym.mixin, "Test.Unknown", {}))
+            end
+            return mod
+            """).Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test.Mixins", Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "4 20.0 1.0 9.0 0.0 true",
+                "2.0 1.0 false x is a number, got string",
+                "true false entities.create: a mod cannot create entities of this shape",
+                "false readym.mixin: the server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
+            ],
+            _host.Log.Lines);
+    }
 }

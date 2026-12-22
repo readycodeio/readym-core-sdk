@@ -69,6 +69,26 @@ static class ShapeLayout
         return Math.Max(1, (position + widest - 1) / widest * widest);
     }
 
+    /// <summary>
+    /// The components an entity of the shape holds: its own fields first, under the shape's name, which every shape has
+    /// even with no field so that it is told apart from another including the same mixins; then each included mixin
+    /// under the mixin's name. Each field with the name the shape shows it by.
+    /// </summary>
+    public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types)
+    {
+        var components = new List<(string, IReadOnlyList<ShapeField>, List<string>)>
+        {
+            (shape.Name, shape.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(shape.Fields, f => f.Name))),
+        };
+        foreach (var include in shape.Includes)
+        {
+            var mixin = types.Mixin(include.Mixin) ?? throw new InvalidOperationException($"Shape {shape.Name} includes {include.Mixin}, which was never resolved");
+            components.Add((mixin.Name, mixin.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(mixin.Fields, f => SchemaTypes.Shown(include, f)))));
+        }
+
+        return components;
+    }
+
     /// <summary>A field's size and alignment. The types must have resolved: a struct nobody declares has no size.</summary>
     public static int SizeOf(ShapeField field, SchemaTypes types, out int alignment)
     {

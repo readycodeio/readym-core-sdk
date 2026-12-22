@@ -12,9 +12,11 @@ namespace ReadyM.Abi.LuaContracts;
 /// <code>
 /// { "structs": [ { "name": "TestMod3.Vector3", "fields": [ { "name": "x", "kind": "f32" } ] } ],
 ///   "enums":   [ { "name": "TestMod3.Team", "values": [ { "name": "red", "value": 1 } ] } ],
-///   "shapes":  [ { "name": "TestMod3.Flag", "fields": [ { "name": "team", "kind": "TestMod3.Team" } ] } ] }
+///   "mixins":  [ { "name": "TestMod3.Guarded", "fields": [ { "name": "guards", "kind": "i32" } ] } ],
+///   "shapes":  [ { "name": "TestMod3.Flag", "fields": [ { "name": "team", "kind": "TestMod3.Team" } ],
+///                  "includes": [ { "mixin": "TestMod3.Guarded", "prefix": "" } ] } ] }
 /// </code>
-/// Each of the three lists may be left out. A member this version does not know is an error, never skipped: a file
+/// Each of the four lists may be left out, and so may a shape's includes. A member this version does not know is an error, never skipped: a file
 /// written for a later version would otherwise be half read.
 /// </summary>
 #if RM_GENERATOR
@@ -44,7 +46,10 @@ static class ShapeSchemaJson
         List("structs", schema.Structs, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
         List("enums", schema.Enums, e =>
             $"{{ \"name\": \"{e.Name}\", \"values\": [{string.Join(", ", e.Values.Select(v => $"{{ \"name\": \"{v.Name}\", \"value\": {v.Value.ToString(CultureInfo.InvariantCulture)} }}"))}] }}");
-        List("shapes", schema.Shapes, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
+        List("mixins", schema.Mixins, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
+        List("shapes", schema.Shapes, s => s.Includes.Count == 0
+            ? $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}"
+            : $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}], \"includes\": [{string.Join(", ", s.Includes.Select(i => $"{{ \"mixin\": \"{i.Mixin}\", \"prefix\": \"{i.Prefix}\" }}"))}] }}");
 
         return sb.Append(lists == 0 ? "}" : "\n}").ToString();
     }
@@ -57,6 +62,7 @@ static class ShapeSchemaJson
         var shapes = new List<ShapeSchema>();
         var structs = new List<StructSchema>();
         var enums = new List<EnumSchema>();
+        var mixins = new List<MixinSchema>();
 
         var document = MiniJson.Parse(json, out var error, out var errorLine);
         if (document is null)
@@ -67,16 +73,16 @@ static class ShapeSchemaJson
 
         if (document.Object is not { } root)
         {
-            problems.Add(new LuaContractError(document.Line, "A schema file is an object of \"structs\", \"enums\" and \"shapes\", each a list"));
+            problems.Add(new LuaContractError(document.Line, "A schema file is an object of \"structs\", \"enums\", \"mixins\" and \"shapes\", each a list"));
             return SchemaSet.Empty;
         }
 
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var member in root)
         {
-            if (member.Key is not ("structs" or "enums" or "shapes"))
+            if (member.Key is not ("structs" or "enums" or "mixins" or "shapes"))
             {
-                problems.Add(new LuaContractError(member.Value.Line, $"A schema file holds \"structs\", \"enums\" and \"shapes\", not \"{member.Key}\""));
+                problems.Add(new LuaContractError(member.Value.Line, $"A schema file holds \"structs\", \"enums\", \"mixins\" and \"shapes\", not \"{member.Key}\""));
                 continue;
             }
 
@@ -86,12 +92,37 @@ static class ShapeSchemaJson
                 continue;
             }
 
-            var label = member.Key == "structs" ? "Struct" : member.Key == "enums" ? "Enum" : "Shape";
+            var label = member.Key == "structs" ? "Struct" : member.Key == "enums" ? "Enum" : member.Key == "mixins" ? "Mixin" : "Shape";
             var inner = member.Key == "enums" ? "values" : "fields";
             var second = member.Key == "enums" ? "value" : "kind";
             foreach (var item in items)
             {
-                if (Members(item, "name", inner) is not { } declaration || declaration[0].Text is not { } name || declaration[1].Array is not { } entries)
+                // A shape may carry its includes as a third member
+                List<IncludeSchema>? includes = null;
+                var item2 = item;
+                if (member.Key == "shapes" && item.Object is { Count: 3 } withIncludes && withIncludes.TryGetValue("includes", out var listed))
+                {
+                    includes = [];
+                    var good = listed.Array is not null;
+                    foreach (var entry in listed.Array ?? [])
+                    {
+                        if (Members(entry, "mixin", "prefix") is { } pair && pair[0].Text is { } mixin && pair[1].Text is { } prefix
+                            && SchemaNames.DottedProblem("", mixin) is null && SchemaNames.PrefixProblem(prefix) is null)
+                            includes.Add(new IncludeSchema(mixin, prefix));
+                        else
+                            good = false;
+                    }
+
+                    if (!good)
+                    {
+                        problems.Add(new LuaContractError(listed.Line, "A shape's \"includes\" is a list of { \"mixin\": a dotted name, \"prefix\": snake_case or empty }"));
+                        continue;
+                    }
+
+                    item2 = new MiniJson.Node(withIncludes.Where(m => m.Key != "includes").ToDictionary(m => m.Key, m => m.Value), item.Line);
+                }
+
+                if (Members(item2, "name", inner) is not { } declaration || declaration[0].Text is not { } name || declaration[1].Array is not { } entries)
                 {
                     problems.Add(new LuaContractError(item.Line, $"One of the \"{member.Key}\" is not {{ \"name\": ..., \"{inner}\": [ ... ] }}"));
                     continue;
@@ -138,14 +169,17 @@ static class ShapeSchemaJson
                     case "structs" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
                         structs.Add(new StructSchema(name, fields, item.Line));
                         break;
+                    case "mixins" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
+                        mixins.Add(new MixinSchema(name, fields, item.Line));
+                        break;
                     case "shapes" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
-                        shapes.Add(new ShapeSchema(name, fields, item.Line));
+                        shapes.Add(new ShapeSchema(name, fields, item.Line) { Includes = includes ?? [] });
                         break;
                 }
             }
         }
 
-        return new SchemaSet(shapes, structs, enums);
+        return new SchemaSet(shapes, structs, enums) { Mixins = mixins };
     }
 
     // The two members of an object that has exactly those two; null for anything else

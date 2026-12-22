@@ -968,6 +968,42 @@ namespace
         return 1;
     }
 
+    // readym.mixin(name, fields): the mixin the server read under that name, as a shape to query by. A shape that
+    // includes it shows its fields as its own
+    int readym_mixin(lua_State* L)
+    {
+        const char* name = luaL_checkstring(L, 1);
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_pushvalue(L, 1);
+        lua_rawget(L, lua_upvalueindex(1));
+        if (lua_isnil(L, -1))
+            return luaL_error(L, "readym.mixin: the server did not read %s from this mod: declare it in the entry file, with its fields written out as a table in the call", name);
+        return 1;
+    }
+
+    // readym.vector2(x, y), readym.vector3(x, y, z), readym.quaternion(x, y, z, w): a value of the core's struct, the
+    // members left out zero
+    int core_vector(lua_State* L)
+    {
+        static const char* const members[] = { "x", "y", "z", "w" };
+        auto* type = static_cast<const RmStruct*>(lua_touserdata(L, lua_upvalueindex(1)));
+        int count = static_cast<int>(lua_tointeger(L, lua_upvalueindex(2)));
+        lua_settop(L, count);
+        push_struct_value(L, type, nullptr, false);
+        auto* bytes = reinterpret_cast<uint8_t*>(static_cast<RmStructValue*>(lua_touserdata(L, -1)) + 1);
+        for (int i = 0; i < count; i++)
+        {
+            if (lua_isnil(L, i + 1))
+                continue;
+            lua_pushstring(L, members[i]);
+            const RmField* field = find_field(L, type->fields_ref, lua_gettop(L));
+            lua_pop(L, 1);
+            if (field != nullptr)
+                write_field(L, type->ecs, field->kind, bytes + field->offset, i + 1, members[i]);
+        }
+        return 1;
+    }
+
     // readym.struct(name, fields): the struct the server read under that name, as a function that makes values of it
     int readym_struct(lua_State* L)
     {
@@ -1183,9 +1219,30 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
     lua_pushcclosure(L, readym_shape, 1);
     lua_setfield(L, readymIndex, "shape");
 
+    lua_pushvalue(L, shapes);
+    lua_pushcclosure(L, readym_mixin, 1);
+    lua_setfield(L, readymIndex, "mixin");
+
     lua_pushlightuserdata(L, ecs);
     lua_pushcclosure(L, readym_struct, 1);
     lua_setfield(L, readymIndex, "struct");
+
+    // The core's vectors, when the host describes them
+    static const struct { const char* type; const char* name; int members; } core[] = {
+        { "ReadyM.Vector2", "vector2", 2 }, { "ReadyM.Vector3", "vector3", 3 }, { "ReadyM.Quaternion", "quaternion", 4 },
+    };
+    for (const auto& vector : core)
+    {
+        for (const auto& known : ecs->structs)
+        {
+            if (known.name != vector.type)
+                continue;
+            lua_pushlightuserdata(L, const_cast<RmStruct*>(&known));
+            lua_pushinteger(L, vector.members);
+            lua_pushcclosure(L, core_vector, 2);
+            lua_setfield(L, readymIndex, vector.name);
+        }
+    }
 
     // Each enum as an empty table that reads through to its values and refuses writes
     lua_newtable(L);

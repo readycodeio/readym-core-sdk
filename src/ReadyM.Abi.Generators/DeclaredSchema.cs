@@ -76,7 +76,8 @@ internal static class DeclaredSchema
 
         var schema = new SchemaSet(
             shapes,
-            [.. types.Structs.Where(s => !unusable.Contains(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal)],
+            // The core's structs are in reach of every field and are no type to write: each language has its own for them
+            [.. types.Structs.Where(s => !unusable.Contains(s.Name) && !CoreSchema.Declares(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal)],
             [.. types.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)]);
         return (schema, types, [.. diagnostics]);
     }

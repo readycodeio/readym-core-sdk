@@ -230,9 +230,87 @@ public sealed class ShapeSchemaTests
         Assert.Equal("Shape Mod.Bad: one of its fields is not { \"name\": ..., \"kind\": ... }", Only("""{ "shapes": [ { "name": "Mod.Bad", "fields": [ { "name": "x", "type": "i32" } ] } ] }"""));
         Assert.Equal("Enum Mod.Bad: one of its values is not { \"name\": ..., \"value\": ... }", Only("""{ "enums": [ { "name": "Mod.Bad", "values": [ { "name": "x", "value": 1.5 } ] } ] }"""));
         Assert.StartsWith("A schema file is an object", Only("""[ "Mod.Flag" ]"""));
-        Assert.Equal("A schema file holds \"structs\", \"enums\" and \"shapes\", not \"tables\"", Only("""{ "tables": [] }"""));
+        Assert.Equal("A schema file holds \"structs\", \"enums\", \"mixins\" and \"shapes\", not \"tables\"", Only("""{ "tables": [] }"""));
         Assert.Equal("The schema file is not JSON: expected ','", Only("""{ "shapes": [ { "name": "Mod.Bad" "fields": [] } ] }"""));
         Assert.True(ShapeSchemaJson.Read("""{ "shapes": [] }""", out var none).IsEmpty);
         Assert.Empty(none);
+    }
+
+    [Fact]
+    public void A_mixin_is_declared_as_a_shape_is_and_a_bare_name_in_a_shapes_table_includes_one()
+    {
+        var schema = LuaSchemaParser.Parse("""
+            local Guarded = readym.mixin("Mod.Guarded", { guards = "i32", alert = "bool" })
+            local Flag = readym.shape("Mod.Flag", {
+                "Mod.Guarded",
+                number = "i64",
+                'Other.Owned';
+                at = "ReadyM.Vector3",
+            })
+            readym.struct("Mod.Bad", { "Mod.Guarded", x = "i32" })
+            """, out var errors);
+
+        Assert.Equal(["8: Struct Mod.Bad: \"Mod.Guarded\" has no field name before it; only a shape includes mixins"], errors.Select(e => $"{e.Line}: {e.Message}"));
+        Assert.Equal([new ShapeField("guards", ShapeKind.I32), new ShapeField("alert", ShapeKind.Bool)], schema.Mixins.Single().Fields);
+        var flag = schema.Shapes.Single();
+        Assert.Equal([new IncludeSchema("Mod.Guarded"), new IncludeSchema("Other.Owned")], flag.Includes);
+        Assert.Equal([new ShapeField("number", ShapeKind.I64), new ShapeField("at", ShapeKind.Named, "ReadyM.Vector3")], flag.Fields);
+
+        // The file form carries the same, a prefix too
+        var withPrefix = new SchemaSet([flag with { Includes = [new IncludeSchema("Mod.Guarded", "left"), new IncludeSchema("Other.Owned")] }], [], []) { Mixins = schema.Mixins };
+        var read = ShapeSchemaJson.Read(ShapeSchemaJson.Write(withPrefix), out var jsonErrors);
+        Assert.Empty(jsonErrors);
+        Assert.Equal(withPrefix.Shapes[0].Includes, read.Shapes.Single().Includes);
+        Assert.Equal(schema.Mixins[0].Fields, read.Mixins.Single().Fields);
+    }
+
+    [Fact]
+    public void A_shape_is_its_own_component_and_one_per_included_mixin_and_the_cores_types_are_always_in_reach()
+    {
+        var mine = LuaSchemaParser.Parse("""
+            readym.mixin("Mod.Guarded", { guards = "i32", x = "f32" })
+            readym.shape("Mod.Flag", { "Mod.Guarded", "Other.Home", at = "ReadyM.Vector3" })
+            readym.shape("Mod.Marker", { "Mod.Guarded" })
+            """, out _);
+        var theirs = ShapeSchemaJson.Read("""{ "mixins": [ { "name": "Other.Home", "fields": [ { "name": "spin", "kind": "ReadyM.Quaternion" } ] } ] }""", out _);
+        var types = SchemaTypes.Resolve([mine, theirs], out var problems);
+
+        Assert.Empty(problems);
+        var flag = ShapeLayout.ComponentsOf(mine.Shapes[0], types);
+        Assert.Equal(["Mod.Flag", "Mod.Guarded", "Other.Home"], flag.Select(c => c.Component));
+        Assert.Equal(["at", "guards", "x", "spin"], flag.SelectMany(c => c.ShownAs));
+        Assert.Equal([12, 8, 16], flag.Select(c => ShapeLayout.Of(c.Fields, types, out _, out _)));
+        // A shape with no field of its own still has its component: it is what tells it from another with the same mixins
+        Assert.Equal(["Mod.Marker", "Mod.Guarded"], ShapeLayout.ComponentsOf(mine.Shapes[1], types).Select(c => c.Component));
+    }
+
+    [Fact]
+    public void An_include_that_cannot_hold_is_a_problem_of_its_shape_and_a_name_under_ReadyM_is_the_cores()
+    {
+        var schema = LuaSchemaParser.Parse("""
+            readym.mixin("Mod.Guarded", { guards = "i32" })
+            readym.mixin("Mod.Watch", { guards = "u8" })
+            readym.mixin("Mod.Broken", { who = "Nobody.Player" })
+            readym.shape("Mod.Missing", { "Mod.Nowhere" })
+            readym.shape("Mod.Twice", { "Mod.Guarded", "Mod.Guarded" })
+            readym.shape("Mod.Clash", { "Mod.Guarded", "Mod.Watch" })
+            readym.shape("Mod.Own", { "Mod.Guarded", guards = "i32" })
+            readym.shape("Mod.OnBroken", { "Mod.Broken" })
+            readym.struct("ReadyM.Vector3", { x = "f64" })
+            """, out _);
+
+        SchemaTypes.Resolve([schema], out var problems);
+
+        Assert.Equal(
+            [
+                "ReadyM.Vector3: ReadyM.Vector3: names under ReadyM are the core's",
+                "Mod.Broken: Mixin Mod.Broken: field who is a Nobody.Player, a type nothing here declares",
+                "Shape Mod.Missing includes Mod.Nowhere, a mixin nothing here declares",
+                "Shape Mod.Twice includes Mod.Guarded twice: an entity holds a mixin once",
+                "Shape Mod.Clash would show two fields as guards: include Mod.Watch with a prefix",
+                "Shape Mod.Own would show two fields as guards: include Mod.Guarded with a prefix",
+                "Shape Mod.OnBroken includes Mod.Broken, which cannot be used",
+            ],
+            problems.Select(p => p.Message.StartsWith("Shape ") ? p.Message : $"{p.Declaration}: {p.Message}"));
     }
 }

@@ -272,6 +272,8 @@ internal static class ShapeEmitter
         ShapeKind.F32 => "float",
         ShapeKind.F64 => "double",
         ShapeKind.String => $"{Entities}.HostString",
+        // The core's vectors are System.Numerics': the same members in the same order
+        _ when CoreSchema.Declares(field.Type!) => "global::System.Numerics." + field.Type!.Substring(CoreSchema.Prefix.Length),
         _ => $"global::{Namespace(field.Type!)}.{TypeName(field.Type!)}",
     };
 

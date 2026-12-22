@@ -32,17 +32,20 @@ internal interface IEcs
     /// <summary>The host's id for the shape of that name, which creates take; -1 when no such shape is registered.</summary>
     int ShapeId(string name);
 
-    /// <summary>The bytes one entity of a declared shape takes, which is the stride of its column; -1 when no such shape is declared.</summary>
-    int ShapeSize(string name);
+    /// <summary>
+    /// The bytes one entity's declared component takes, which is the stride of its column; -1 when none of that name is
+    /// declared. A component is a mixin, by the mixin's name, or a shape's own fields, by the shape's.
+    /// </summary>
+    int ShapeSize(string component);
 
-    /// <summary>Where a declared shape's field sits in it, by the field's declared name; -1 when the shape has no such field.</summary>
-    int FieldOffset(string shape, string field);
+    /// <summary>Where a declared component's field sits in it, by the field's declared name; -1 when it has no such field.</summary>
+    int FieldOffset(string component, string field);
 
     /// <summary>
     /// What the field's bytes mean, as one number: its kind, and for a struct its whole definition. A mod built against
-    /// the field compares it with the number it was built with. 0 when the shape has no such field.
+    /// the field compares it with the number it was built with. 0 when the component has no such field.
     /// </summary>
-    long FieldType(string shape, string field);
+    long FieldType(string component, string field);
 
     /// <summary>
     /// A new entity of the shape, its fields zero. Refused while any query is open: a create can move every column the
