@@ -533,7 +533,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 table.sort(names)
                 print(table.concat(names, ","))
                 -- By name, as a mod reaches another mod's: no declaration of its own to get them from
-                print(readym.enums["Test.Team"] == Team, readym.structs["Test.Vector3"]{ y = 2 } == Vector3{ y = 2 }, readym.enums["Test.Nope"])
+                print(readym.enums.Test.Team == Team, readym.structs.Test.Vector3{ y = 2 } == Vector3{ y = 2 }, pcall(function() return readym.enums.Test.Nope end))
             end
             return mod
             """);
@@ -547,7 +547,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 "-1.0 0.0 true false",
                 "-1.0 4.0 0.0",
                 "blue=2,red=1",
-                "true true nil",
+                "true true false Test.Banners/main.lua:36: readym.enums.Test has no 'Nope'",
             ],
             _host.Log.Lines);
 
@@ -648,7 +648,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 tower.at = readym.vector3(tower.at.x, 9)          -- members left out are zero
                 print(tower.guards, tower.height, tower.at.x, tower.at.y, tower.at.z, tower.at == readym.vector3(1, 9, 0))
                 print(readym.vector2(1, 2).y, readym.quaternion(0, 0, 0, 1).w, pcall(readym.vector3, "a"))
-                print(Guarded == readym.shapes["Test.Guarded"], pcall(entities.create, Guarded))
+                print(Guarded == readym.shapes.Test.Guarded, pcall(entities.create, Guarded))
                 print(pcall(readym.mixin, "Test.Unknown", {}))
             end
             return mod
@@ -840,7 +840,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
         var path = Path.Combine(_root, "Bridged", "main.lua");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, """
-            local Npc, entities = readym.shapes["Game.Npc"], readym.entities
+            local Npc, entities = readym.shapes.Game.Npc, readym.entities
             local mod = {}
             function mod.start()
                 for npc in entities.query(Npc) do
@@ -903,7 +903,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
         var path = Path.Combine(_root, "Writes", "main.lua");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, """
-            local Lock, entities = readym.shapes["Game.Lock"], readym.entities
+            local Lock, entities = readym.shapes.Game.Lock, readym.entities
             local mod = {}
             function mod.start()
                 local first = true

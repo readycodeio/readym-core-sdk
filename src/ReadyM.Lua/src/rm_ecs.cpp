@@ -1520,6 +1520,94 @@ namespace
         lua_pop(L, 1);
     }
 
+    int strict_index(lua_State* L)
+    {
+        const char* key = lua_tostring(L, 2);
+        return luaL_error(L, "%s has no '%s'", lua_tostring(L, lua_upvalueindex(1)), key != nullptr ? key : "?");
+    }
+
+    int strict_newindex(lua_State* L) { return luaL_error(L, "%s cannot be changed", lua_tostring(L, lua_upvalueindex(1))); }
+
+    // The names of the flat table at flatIndex as a path of tables, pushed: "Oblivion.Door" is tree.Oblivion.Door. No
+    // string names a shape in a mod's code, and a name that is not there raises where it is written
+    void push_tree(lua_State* L, int flatIndex, const char* label)
+    {
+        flatIndex = lua_absindex(L, flatIndex);
+        lua_newtable(L);
+        int tree = lua_gettop(L);
+        lua_newtable(L);   // every table of the tree, to be made strict once it is filled
+        int made = lua_gettop(L);
+        std::vector<std::string> paths{ label };
+        lua_pushvalue(L, tree);
+        lua_rawseti(L, made, 1);
+
+        lua_pushnil(L);
+        while (lua_next(L, flatIndex) != 0)
+        {
+            int value = lua_gettop(L);
+            if (lua_type(L, value - 1) == LUA_TSTRING)
+            {
+                std::string name = lua_tostring(L, value - 1);
+                std::string path = label;
+                lua_pushvalue(L, tree);
+                size_t start = 0;
+                for (size_t dot = name.find('.'); dot != std::string::npos; dot = name.find('.', start))
+                {
+                    std::string part = name.substr(start, dot - start);
+                    path += "." + part;
+                    lua_pushlstring(L, part.data(), part.size());
+                    lua_rawget(L, -2);
+                    // A table with no metatable yet is a namespace made here; an enum, which has one, is a value
+                    bool is_namespace = false;
+                    if (lua_istable(L, -1))
+                    {
+                        if (lua_getmetatable(L, -1) != 0) lua_pop(L, 1);
+                        else is_namespace = true;
+                    }
+                    if (!is_namespace)
+                    {
+                        // A value has that name: it stays, and what would be under it is not reached
+                        if (!lua_isnil(L, -1)) { lua_settop(L, value); goto next; }
+                        lua_pop(L, 1);
+                        lua_newtable(L);
+                        lua_pushlstring(L, part.data(), part.size());
+                        lua_pushvalue(L, -2);
+                        lua_rawset(L, -4);
+                        paths.push_back(path);
+                        lua_pushvalue(L, -1);
+                        lua_rawseti(L, made, static_cast<lua_Integer>(paths.size()));
+                    }
+                    lua_remove(L, -2);
+                    start = dot + 1;
+                }
+                std::string leaf = name.substr(start);
+                lua_pushlstring(L, leaf.data(), leaf.size());
+                lua_pushvalue(L, value);
+                lua_rawset(L, -3);
+                lua_settop(L, value);
+            }
+        next:
+            lua_pop(L, 1);
+        }
+
+        for (size_t i = 0; i < paths.size(); i++)
+        {
+            lua_rawgeti(L, made, static_cast<lua_Integer>(i + 1));
+            lua_newtable(L);
+            lua_pushstring(L, paths[i].c_str());
+            lua_pushcclosure(L, strict_index, 1);
+            lua_setfield(L, -2, "__index");
+            lua_pushstring(L, paths[i].c_str());
+            lua_pushcclosure(L, strict_newindex, 1);
+            lua_setfield(L, -2, "__newindex");
+            lua_pushboolean(L, 0);
+            lua_setfield(L, -2, "__metatable");
+            lua_setmetatable(L, -2);
+            lua_pop(L, 1);
+        }
+        lua_settop(L, tree);
+    }
+
     // [internalIndex].ecs.<name> into a descriptor; false when the host exports none
     bool internal_fn(lua_State* L, int internalIndex, const char* name, RmFnDesc* desc)
     {
@@ -1724,7 +1812,7 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
         lua_pop(L, 1);
     }
     // readym.enums: every enum by name, another mod's too, which this mod has no declaration to get it from
-    lua_pushvalue(L, enums);
+    push_tree(L, enums, "readym.enums");
     lua_setfield(L, readymIndex, "enums");
     lua_pushcclosure(L, readym_enum, 1);
     lua_setfield(L, readymIndex, "enum");
@@ -1737,8 +1825,12 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
         lua_pushcclosure(L, struct_new, 1);
         lua_setfield(L, -2, known.name.c_str());
     }
+    push_tree(L, lua_gettop(L), "readym.structs");
     lua_setfield(L, readymIndex, "structs");
+    lua_pop(L, 1);
+    push_tree(L, lua_gettop(L), "readym.shapes");
     lua_setfield(L, readymIndex, "shapes");
+    lua_pop(L, 1);
 
     lua_newtable(L);   // readym.entities
     lua_pushlightuserdata(L, ecs);
