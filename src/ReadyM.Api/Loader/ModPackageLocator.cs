@@ -123,6 +123,11 @@ internal sealed class ModPackageLocator(ILogger logger)
                 if (!seen.TryGetValue(dependency.UniqueId, out var target) || target.SdkMajor == package.SdkMajor)
                     continue;
 
+                // An SDK 2.0 mod may depend on a mod of the SDK before that bridges its shapes to SDK 2.0 mods, by
+                // shipping v1-schema.json: the dependency is what shows it those shapes. Nothing else crosses
+                if (package.SdkMajor == 2 && target.SdkMajor == 1 && File.Exists(Path.Combine(target.ServerDirectory, "v1-schema.json")))
+                    continue;
+
                 logger.LogError("Mod {Id} is sdkMajor {Major} and depends on {Dependency}, which is sdkMajor {DependencyMajor}: " +
                                 "mods of different SDK majors cannot depend on each other. Skipping",
                     package.Manifest.UniqueId, package.SdkMajor, target.Manifest.UniqueId, target.SdkMajor);

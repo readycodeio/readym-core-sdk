@@ -76,6 +76,13 @@ static class ShapeLayout
     /// the shape. Each field with the name the shape shows it by. A component reached twice is held once.
     /// </summary>
     public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types)
+        => ComponentsOf(shape, types, null);
+
+    /// <summary>
+    /// The same as one viewer sees it: an extension is shown when <paramref name="shows"/> says so. An entity holds
+    /// every extension's component whoever looks; a mod is shown only those of the mods it depends on.
+    /// </summary>
+    public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types, Func<ExtendSchema, bool>? shows)
     {
         var components = new List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)>();
 
@@ -92,7 +99,7 @@ static class ShapeLayout
         if (shape.Base is not null)
         {
             var built = types.Shape(shape.Base) ?? throw new InvalidOperationException($"Shape {shape.Name} is built on {shape.Base}, which was never resolved");
-            foreach (var component in ComponentsOf(built, types))
+            foreach (var component in ComponentsOf(built, types, shows))
                 Add(component);
         }
 
@@ -104,6 +111,9 @@ static class ShapeLayout
 
         foreach (var extend in types.ExtensionsOf(shape.Name))
         {
+            if (shows is not null && !shows(extend))
+                continue;
+
             if (types.Mixin(extend.Mixin) is { } added)
                 Add((added.Name, added.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(added.Fields, f => SchemaTypes.Shown(new IncludeSchema(added.Name, extend.Prefix), f)))));
         }

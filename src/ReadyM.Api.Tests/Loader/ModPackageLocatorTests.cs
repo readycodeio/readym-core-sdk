@@ -267,6 +267,32 @@ public sealed class ModPackageLocatorTests
     }
 
     [Fact]
+    public void An_sdk_2_mod_may_depend_on_an_sdk_1_mod_that_bridges_its_shapes()
+    {
+        var mods = Path.Combine(AppContext.BaseDirectory, "ModPackageLocatorTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(mods, "bridge", ModPackage.ServerFolder));
+        File.WriteAllText(Path.Combine(mods, "bridge", ModPackage.ServerFolder, "v1-schema.json"), "{}");
+        try
+        {
+            var packages = new[]
+            {
+                ModOfMajor(1, Path.Combine(mods, "bridge"), "bridge"), ModOfMajor(2, "2", "reader", "bridge"),
+                ModOfMajor(1, "3", "backwards", "reader")
+            };
+
+            var order = new ModPackageLocator(_log).Order(packages, loadOrder: [], placed: []);
+
+            // The 2.0 mod reads the bridge; nothing crosses the other way
+            Assert.Equal(["bridge", "reader"], Ids(order));
+            Assert.Single(Errors);
+        }
+        finally
+        {
+            Directory.Delete(mods, recursive: true);
+        }
+    }
+
+    [Fact]
     public void The_client_fails_as_a_whole_on_an_unreadable_manifest()
     {
         var mods = Path.Combine(AppContext.BaseDirectory, "ModPackageLocatorTests-" + Guid.NewGuid().ToString("N"));
