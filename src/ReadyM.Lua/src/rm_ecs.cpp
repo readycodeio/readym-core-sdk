@@ -105,6 +105,12 @@ struct RmQuery
     // Narrowed to what one scope holds, or to one dimension: the host then hands out entities, not columns
     uint64_t scope = 0;
     int64_t dimension = -1;
+    // The last few fields read through the cursor, by the address of the name's string: a loop reads the same ones
+    // every row. Only a short name is remembered: Lua keeps one copy of each, which the shape's field table holds
+    static constexpr int Remembered = 4;
+    const void* read_name[Remembered] = {};
+    const RmField* read_field[Remembered] = {};
+    int read_next = 0;
     std::vector<uint64_t> found;
 };
 
@@ -739,7 +745,25 @@ namespace
     int query_index(lua_State* L)
     {
         auto* query = static_cast<RmQuery*>(lua_touserdata(L, 1));
-        if (const RmField* field = find_field(L, query->shape->fields_ref, 2))
+        const void* name = lua_type(L, 2) == LUA_TSTRING ? lua_topointer(L, 2) : nullptr;
+        const RmField* field = nullptr;
+        for (int i = 0; i < RmQuery::Remembered && name != nullptr; i++)
+            if (query->read_name[i] == name)
+            {
+                field = query->read_field[i];
+                break;
+            }
+        if (field == nullptr)
+        {
+            field = find_field(L, query->shape->fields_ref, 2);
+            if (field != nullptr && name != nullptr && lua_rawlen(L, 2) <= 40)
+            {
+                query->read_name[query->read_next] = name;
+                query->read_field[query->read_next] = field;
+                query->read_next = (query->read_next + 1) % RmQuery::Remembered;
+            }
+        }
+        if (field != nullptr)
         {
             if (field->kind == K_STRUCT)
             {
