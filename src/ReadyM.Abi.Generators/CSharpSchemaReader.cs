@@ -47,10 +47,31 @@ internal static class CSharpSchemaReader
                 ? $"{name}: an exported mixin cannot be replicated yet: declare it with Replication.None"
                 : $"{name}: an exported shape cannot be networked yet: state Networked = false");
 
-        foreach (var other in type.GetAttributes().Select(a => a.AttributeClass?.ToDisplayString()))
+        // [Extends(typeof(S))] on a mixin: every entity of S holds it. [IncludeArchetype(typeof(S))] on a shape: it is built on S
+        var extends = new List<ExtendSchema>();
+        string? built = null;
+        foreach (var other in type.GetAttributes())
         {
-            if (other is Attributes + "ExtendsAttribute" or Attributes + "IncludeArchetypeAttribute")
-                Problem(type, $"{name}: [{other.Substring(Attributes.Length).Replace("Attribute", "")}] is not available on an exported {what} yet");
+            var which = other.AttributeClass?.ToDisplayString();
+            if (which is not (Attributes + "ExtendsAttribute" or Attributes + "IncludeArchetypeAttribute"))
+                continue;
+
+            var target = other.ConstructorArguments.FirstOrDefault().Value switch
+            {
+                // Another mod's shape: its type is written by this same generator, so nothing by that name exists yet
+                IErrorTypeSymbol unknown => "?" + unknown.ToDisplayString(),
+                INamedTypeSymbol known => FullName(known),
+                _ => null,
+            };
+            if (target is null)
+                continue;
+
+            if (which == Attributes + "ExtendsAttribute" && mixin)
+                extends.Add(new ExtendSchema(target, name, 0));
+            else if (which == Attributes + "IncludeArchetypeAttribute" && !mixin)
+                built = target;
+            else
+                Problem(type, mixin ? $"{name}: a mixin is not built on a shape; only a shape is" : $"{name}: only a mixin extends a shape");
         }
 
         var structs = new Dictionary<string, StructSchema>();
@@ -61,10 +82,6 @@ internal static class CSharpSchemaReader
         foreach (var member in type.GetMembers().OrderBy(m => m.Locations.FirstOrDefault()?.SourceSpan.Start ?? 0))
         {
             ct.ThrowIfCancellationRequested();
-            if (member.GetAttributes().Select(a => a.AttributeClass?.ToDisplayString()).FirstOrDefault(a =>
-                    a is Attributes + "IndexAttribute" or Attributes + "CreateHandlerAttribute" or Attributes + "DeleteHandlerAttribute") is { } refused)
-                Problem(member, $"{name}.{member.Name}: [{refused.Substring(Attributes.Length).Replace("Attribute", "")}] is not available on an exported {what} yet");
-
             if (member is not IPropertySymbol { IsPartialDefinition: true } property)
                 continue;
 
@@ -83,7 +100,8 @@ internal static class CSharpSchemaReader
 
             if (FieldOf(field, property.Type, inStruct: false, structs, enums, [], out var why) is { } read)
             {
-                fields.Add(read);
+                // [Index]: entities are found by this field's value. Any number of fields may carry it
+                fields.Add(read with { Indexed = property.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == Attributes + "IndexAttribute") });
                 members.Add((name, field, property.Name));
             }
             else
@@ -104,7 +122,7 @@ internal static class CSharpSchemaReader
             {
                 // Another mod's mixin: its type is written by this same generator, so nothing by that name exists yet
                 case IErrorTypeSymbol unknown:
-                    includes.Add(new IncludeSchema("?" + unknown.Name, Names.Snake(prefix)));
+                    includes.Add(new IncludeSchema("?" + unknown.ToDisplayString(), Names.Snake(prefix)));
                     break;
                 case INamedTypeSymbol included:
                     includes.Add(new IncludeSchema(FullName(included), Names.Snake(prefix)));
@@ -112,8 +130,8 @@ internal static class CSharpSchemaReader
             }
         }
 
-        var shapes = mixin ? [] : new List<ShapeSchema> { new(name, fields, 0) { Includes = includes } };
-        var schema = new SchemaSet(shapes, [.. structs.Values], [.. enums.Values]) { Mixins = mixin ? [new MixinSchema(name, fields, 0)] : [] };
+        var shapes = mixin ? [] : new List<ShapeSchema> { new(name, fields, 0) { Includes = includes, Base = built } };
+        var schema = new SchemaSet(shapes, [.. structs.Values], [.. enums.Values]) { Mixins = mixin ? [new MixinSchema(name, fields, 0)] : [], Extends = extends };
         return new Declared(schema, [.. problems], [.. members]);
     }
 
@@ -217,6 +235,30 @@ internal static class CSharpSchemaReader
         open.Remove(full);
         structs[full] = new StructSchema(full, held, 0);
         return new ShapeField(name, ShapeKind.Named, full);
+    }
+
+    /// <summary>A method a mod wants called for an entity made or deleted: its class, its name, and the shape or mixin it takes.</summary>
+    internal sealed record Handler(string Class, string Method, string Shape, bool Created, ImmutableArray<Diagnostic> Problems);
+
+    public const string CreateHandlerAttribute = Attributes + "CreateHandlerAttribute";
+    public const string DeleteHandlerAttribute = Attributes + "DeleteHandlerAttribute";
+
+    /// <summary>A [CreateHandler] or [DeleteHandler] method: one parameter, the shape or mixin, on a class of the mod's container.</summary>
+    public static Handler ReadHandler(IMethodSymbol method, bool created)
+    {
+        var owner = FullName(method.ContainingType);
+        var problems = new List<Diagnostic>();
+        void Problem(string message) => problems.Add(Diagnostic.Create(SdkExportGenerator.CSharpDeclaration, method.Locations.FirstOrDefault(), $"{owner}.{method.Name}: {message}"));
+
+        if (method.IsStatic || method.Parameters.Length != 1 || method.IsGenericMethod)
+            Problem("a handler is a method of an instance, with one parameter: the shape or mixin it is told of");
+        else if (method.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal))
+            Problem("a handler is internal or public, so that the mod's generated registration can call it");
+
+        var shape = method.Parameters.Length == 1
+            ? method.Parameters[0].Type is IErrorTypeSymbol unknown ? "?" + unknown.ToDisplayString() : method.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).Replace("global::", "")
+            : "";
+        return new Handler(owner, method.Name, shape, created, [.. problems]);
     }
 
     private static bool Named(AttributeData attribute, string property, bool otherwise) =>

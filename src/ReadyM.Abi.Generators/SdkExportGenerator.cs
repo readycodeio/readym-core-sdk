@@ -64,14 +64,24 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             CSharpSchemaReader.MixinAttribute, static (node, _) => node is StructDeclarationSyntax,
             static (ctx, ct) => CSharpSchemaReader.Read((INamedTypeSymbol)ctx.TargetSymbol, mixin: true, ct));
 
+        // Methods the mod wants called for an entity made or deleted
+        var createHandlers = context.SyntaxProvider.ForAttributeWithMetadataName(
+            CSharpSchemaReader.CreateHandlerAttribute, static (node, _) => node is MethodDeclarationSyntax,
+            static (ctx, _) => CSharpSchemaReader.ReadHandler((IMethodSymbol)ctx.TargetSymbol, created: true));
+        var deleteHandlers = context.SyntaxProvider.ForAttributeWithMetadataName(
+            CSharpSchemaReader.DeleteHandlerAttribute, static (node, _) => node is MethodDeclarationSyntax,
+            static (ctx, _) => CSharpSchemaReader.ReadHandler((IMethodSymbol)ctx.TargetSymbol, created: false));
+
         // And those of the C# mods it references with an alias
         var schemasReferenced = context.CompilationProvider.Select(static (c, ct) => ReferencedSchemas.Read(c, ct));
 
         context.RegisterSourceOutput(
             schema.Collect().Combine(shapesHere.Collect()).Combine(mixinsHere.Collect()).Combine(schemasReferenced)
+                .Combine(createHandlers.Collect()).Combine(deleteHandlers.Collect())
                 .Combine(context.CompilationProvider.Select(static (c, _) => (Namespace: NamespaceOf(c.AssemblyName), Entities: c.GetTypeByMetadataName(EntitiesName) is not null))),
             static (spc, input) => EmitShapes(
-                spc, input.Left.Left.Left.Left, input.Left.Left.Left.Right.AddRange(input.Left.Left.Right), input.Left.Right, input.Right.Namespace, input.Right.Entities));
+                spc, input.Left.Left.Left.Left.Left.Left, input.Left.Left.Left.Left.Left.Right.AddRange(input.Left.Left.Left.Left.Right), input.Left.Left.Left.Right,
+                input.Left.Left.Right.AddRange(input.Left.Right), input.Right.Namespace, input.Right.Entities));
 
         var exports = context.SyntaxProvider.ForAttributeWithMetadataName(
             AttributeName,
@@ -98,8 +108,11 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
     private static void EmitShapes(
         SourceProductionContext spc, ImmutableArray<DeclaredSchema.File?> files, ImmutableArray<CSharpSchemaReader.Declared?> declared,
-        ImmutableArray<SchemaSet> referenced, string ns, bool entities)
+        ImmutableArray<SchemaSet> referenced, ImmutableArray<CSharpSchemaReader.Handler> handlers, string ns, bool entities)
     {
+        foreach (var diagnostic in handlers.SelectMany(h => h.Problems))
+            spc.ReportDiagnostic(diagnostic);
+
         var read = declared.Where(d => d is not null).Select(d => d!).ToList();
         foreach (var diagnostic in read.SelectMany(d => d.Problems))
             spc.ReportDiagnostic(diagnostic);
@@ -116,6 +129,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             [.. schema.Shapes.Where(s => names.Contains(s.Name))], [.. schema.Structs.Where(s => names.Contains(s.Name))], [.. schema.Enums.Where(e => names.Contains(e.Name))])
         {
             Mixins = [.. schema.Mixins.Where(m => names.Contains(m.Name))],
+            Extends = schema.Extends,
         };
         if (!carried.IsEmpty)
         {
@@ -126,7 +140,19 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         if (entities && !schema.IsEmpty)
         {
             var members = read.SelectMany(d => d.Members).ToDictionary(m => (m.Declaration, m.Field), m => m.Member);
-            spc.AddSource("SdkShapes.g.cs", ShapeEmitter.Emit(ns, schema, types, names, members));
+            // A handler's shape may be another mod's, named as C# wrote it
+            var known = schema.Shapes.Select(s => s.Name).Concat(schema.Mixins.Select(m => m.Name)).ToList();
+            var usable = new List<CSharpSchemaReader.Handler>();
+            foreach (var handler in handlers.Where(h => h.Problems.IsEmpty).OrderBy(h => h.Class + "." + h.Method, System.StringComparer.Ordinal))
+            {
+                var shape = DeclaredSchema.Known(handler.Shape, known);
+                if (known.Contains(shape))
+                    usable.Add(handler with { Shape = shape });
+                else
+                    spc.ReportDiagnostic(Diagnostic.Create(CSharpDeclaration, Location.None, $"{handler.Class}.{handler.Method}: a handler takes an exported shape or mixin, and {handler.Shape.TrimStart('?')} is neither"));
+            }
+
+            spc.AddSource("SdkShapes.g.cs", ShapeEmitter.Emit(ns, schema, types, names, members, usable));
         }
     }
 

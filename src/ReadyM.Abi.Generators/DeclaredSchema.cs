@@ -51,22 +51,19 @@ internal static class DeclaredSchema
         var diagnostics = read.SelectMany(f => f.Diagnostics).ToList();
         var sets = read.Select(f => f.Schema).Append(here).Concat(referenced).ToList();
 
-        // A C# include of another mod's mixin is written by its C# name alone: it is the one mixin known by that name
+        // What C# names of another mod, an included mixin, a base, an extended shape, is written by its C# name: that
+        // mod's type is written by this same generator, so nothing by the name exists when the attribute is read. It is
+        // the one mixin or shape known by that name, or by its last part
         var mixins = sets.SelectMany(s => s.Mixins).Select(m => m.Name).Distinct().ToList();
+        var shapeNames = sets.SelectMany(s => s.Shapes).Select(m => m.Name).Distinct().ToList();
         here = here with
         {
             Shapes = [.. here.Shapes.Select(shape => shape with
             {
-                Includes = [.. shape.Includes.Select(include =>
-                {
-                    if (!include.Mixin.StartsWith("?", StringComparison.Ordinal))
-                        return include;
-
-                    var simple = include.Mixin.Substring(1);
-                    var matches = mixins.Where(m => m.EndsWith("." + simple, StringComparison.Ordinal)).ToList();
-                    return matches.Count == 1 ? include with { Mixin = matches[0] } : include with { Mixin = "Unknown." + simple };
-                })],
+                Includes = [.. shape.Includes.Select(include => include with { Mixin = Known(include.Mixin, mixins) })],
+                Base = shape.Base is null ? null : Known(shape.Base, shapeNames),
             })],
+            Extends = [.. here.Extends.Select(extend => extend with { Shape = Known(extend.Shape, shapeNames) })],
         };
         sets = [.. read.Select(f => f.Schema), here, .. referenced];
 
@@ -114,8 +111,27 @@ internal static class DeclaredSchema
             [.. types.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)])
         {
             Mixins = [.. types.Mixins.Where(m => !unusable.Contains(m.Name)).OrderBy(m => m.Name, StringComparer.Ordinal)],
+            // Those of this project alone: what it adds to shapes travels with it
+            Extends = [.. here.Extends.Where(e => types.Shape(e.Shape) is not null && types.Mixin(e.Mixin) is not null)],
         };
         return (schema, types, [.. diagnostics]);
+    }
+
+    /// <summary>
+    /// A name C# wrote for another mod's declaration, marked with a question mark, as the one declaration it means: the
+    /// same name, or the only one ending in it. A name that is none stays one nothing declares, and is reported as such.
+    /// </summary>
+    public static string Known(string written, List<string> declared)
+    {
+        if (!written.StartsWith("?", StringComparison.Ordinal))
+            return written;
+
+        var name = written.Substring(1);
+        if (declared.Contains(name))
+            return name;
+
+        var matches = declared.Where(d => d.EndsWith("." + name, StringComparison.Ordinal)).ToList();
+        return matches.Count == 1 ? matches[0] : name.Contains(".") ? name : "Unknown." + name;
     }
 
     /// <summary>What this project's C# declares, as one set: a struct or an enum two shapes use is declared once.</summary>
@@ -128,6 +144,7 @@ internal static class DeclaredSchema
             [.. all.SelectMany(s => s.Enums).GroupBy(e => e.Name).Select(g => g.First())])
         {
             Mixins = [.. all.SelectMany(s => s.Mixins)],
+            Extends = [.. all.SelectMany(s => s.Extends)],
         };
     }
 

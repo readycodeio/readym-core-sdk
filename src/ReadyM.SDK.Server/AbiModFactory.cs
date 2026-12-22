@@ -39,7 +39,32 @@ public sealed class AbiModFactory : IAbiModFactory
         register?.Invoke(null, [services]);
 
         services.Add(entry);
-        return (IAbiMod)services.Build(entry);
+        var mod = (IAbiMod)services.Build(entry);
+        RegisterHandlers(entry, mod, services);
+        return mod;
+    }
+
+    // The generator writes SdkShapes.Handlers into a mod with [CreateHandler] or [DeleteHandler] methods: each is called
+    // on its class from the mod's container, with the entity as the shape the method takes
+    private static void RegisterHandlers(Type entry, IAbiMod mod, ModContainer services)
+    {
+        var handlers = entry.Assembly.GetTypes().FirstOrDefault(t => t is { Name: "SdkShapes", IsAbstract: true, IsSealed: true })
+            ?.GetMethod("Handlers", BindingFlags.Static | BindingFlags.Public, [typeof(Func<Type, object>), typeof(Func<string, bool, Action<long>, int>)]);
+        if (handlers is null)
+            return;
+
+        // The entities are what a handler's entity is read through
+        services.Build(typeof(IEntities));
+        var api = AbiEntityApi.Current ?? throw new InvalidOperationException("The mod's entities were not built.");
+        try
+        {
+            // The entry's own handlers are the entry's: the one instance that is the mod
+            handlers.Invoke(null, [(Func<Type, object>)(type => type == entry ? mod : services.Build(type)), (Func<string, bool, Action<long>, int>)api.On]);
+        }
+        catch (TargetInvocationException e) when (e.InnerException is { } refused)
+        {
+            throw new InvalidOperationException($"{entry.Assembly.GetName().Name}: a handler could not be registered: {refused.Message}", refused);
+        }
     }
 
     // The generator writes SdkShapes.Bind into a mod that uses declared shapes: it asks for each shape's size and each

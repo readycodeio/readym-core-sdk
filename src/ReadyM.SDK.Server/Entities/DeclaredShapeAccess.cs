@@ -1,0 +1,29 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using Friflo.Engine.ECS;
+using ReadyM.SDK.Entities;
+
+namespace ReadyM.SDK.Server.Entities;
+
+/// <summary>
+/// What the code generated for a declared shape calls for the things only the host does: an indexed field's write and
+/// lookup, and the handle of an entity a handler is told of. Through the mod's own entities, as <see cref="HostString"/>.
+/// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class DeclaredShapeAccess
+{
+    private static AbiEntityApi Api => AbiEntityApi.Current
+        ?? throw new InvalidOperationException("A declared shape is reached through the mod's IEntities, which nothing in this mod has asked for yet.");
+
+    /// <summary>Writes an indexed field: the host moves the entity in the field's index, and refuses a value another entity holds.</summary>
+    public static void WriteIndexed(in EntityHandle handle, Type component, int offset, long key) => Api.WriteIndexed(handle.RawEntity, component, offset, key);
+
+    /// <summary>The entity whose indexed field holds the value; false when none does.</summary>
+    public static bool TryFind(Type component, int offset, long key, out EntityHandle found) => Api.TryFind(component, offset, key, out found);
+
+    /// <summary>A string as an index's key: the identifier the server keeps for the text.</summary>
+    public static long Key(string? text) => string.IsNullOrEmpty(text) ? 0 : Api.Intern(text);
+
+    /// <summary>The handle of an entity the host named, for a handler.</summary>
+    public static EntityHandle Handle(long entity) => new(Unsafe.As<long, RawEntity>(ref entity), Api);
+}

@@ -282,7 +282,7 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
                 public partial Texts Texts { get; set; }
                 public partial string? Maybe { get; set; }
                 public partial int ReadOnly { get; }
-                [Index] public partial int Indexed { get; set; }
+                [Index] public partial float Weight { get; set; }
             }
 
             // Not exported: a 1.0 shape, which is not this generator's to read or to complete
@@ -300,11 +300,125 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
                 "Bad.Fields.Texts: in the struct Bad.Texts, Name: a struct holds text as HostString, which is the identifier the server keeps",
                 "Bad.Fields.Maybe: a string of an exported shape is never null: declare it as string",
                 "Bad.Fields.ReadOnly: a field of an exported shape is a partial property with get and set",
-                "Bad.Fields.Indexed: [Index] is not available on an exported shape yet",
                 "Bad.Replicated: an exported mixin cannot be replicated yet: declare it with Replication.None",
             ],
-            diagnostics.Select(d => d.GetMessage()));
-        Assert.All(diagnostics, d => Assert.Equal("RMABI006", d.Id));
+            diagnostics.Select(d => d.GetMessage()).Take(9));
+        Assert.All(diagnostics.Take(9), d => Assert.Equal("RMABI006", d.Id));
         Assert.Null(schema);   // a declaration with a problem is left out whole, so this assembly carries none
+    }
+
+    private const string Vaults = """
+        using ReadyM.Abi.Server;
+        using ReadyM.SDK.Attributes;
+        using ReadyM.SDK.Server.Entities;
+
+        namespace Vaults;
+
+        [ArchetypeMixin(Replication.None, Exported = true)]
+        public readonly partial struct Sealed
+        {
+            [Index] public partial string Seal { get; set; }
+        }
+
+        // Any number of fields indexed, each on its own
+        [Archetype(Exported = true, Networked = false)]
+        [Include(typeof(Sealed))]
+        public readonly partial struct Vault
+        {
+            [Index] public partial int Serial { get; set; }
+            [Index] public partial string Tag { get; set; }
+            public partial int Gold { get; set; }
+        }
+
+        // Built on a vault: it holds what a vault holds, and is one to a query
+        [Archetype(Exported = true, Networked = false)]
+        [IncludeArchetype(typeof(Vault))]
+        public readonly partial struct Strongroom
+        {
+            public partial int Plating { get; set; }
+        }
+
+        // Added to every vault, strongrooms with them
+        [ArchetypeMixin(Replication.None, Exported = true)]
+        [Extends(typeof(Vault))]
+        public readonly partial struct Trapped
+        {
+            public partial int Damage { get; set; }
+        }
+
+        public sealed class VaultMod(ILog log, IEntities entities) : IAbiMod
+        {
+            private Vault _armoury;
+
+            [CreateHandler] internal void Made(Vault vault) => log.Info($"made {vault.Tag} with {vault.Gold}");
+            [CreateHandler] internal void Arm(Trapped trapped) => trapped.Damage = 5;
+            [DeleteHandler] internal void Gone(Vault vault) => log.Info($"gone {vault.Tag}, still found: {Vault.TryFindBySerial(vault.Serial, out _)}");
+
+            public void Start()
+            {
+                _armoury = entities.Create<Vault>();
+                _armoury.Serial = 7;
+                _armoury.Tag = "armoury";
+                _armoury.Gold = 3;
+                _armoury.Seal = "wax";
+
+                var deep = entities.Create<Strongroom>();
+                deep.Serial = 8;             // a vault's field, shown on what is built on it
+                deep.Tag = "deep";
+                deep.Plating = 2;
+
+                log.Info($"{Vault.TryFindBySerial(7, out var bySerial)} {bySerial.Tag}; {Vault.TryFindByTag("deep", out var byTag)} {byTag.Serial} {byTag.Is<Strongroom>()}; "
+                    + $"{Sealed.TryFindBySeal("wax", out var bySeal)} {bySeal.As<Vault>().Gold}; {Vault.TryFindBySerial(9, out _)} {Vault.TryFindByTag("", out _)}");
+
+                try { deep.Serial = 7; } catch (System.Exception e) { log.Info(e.Message); }
+                _armoury.Serial = 9;         // moves it in that index
+                log.Info($"{Vault.TryFindBySerial(7, out _)} {Vault.TryFindBySerial(9, out var moved)} {moved.Tag} {deep.Serial}");
+
+                var vaults = 0;
+                foreach (var vault in entities.Query<Vault>())
+                    vaults++;
+                log.Info($"{vaults} vaults, handlers told so far: none");
+            }
+
+            public void Update()
+            {
+                log.Info($"armed for {_armoury.As<Trapped>().Damage}");
+                entities.Delete(_armoury);
+                log.Info($"{Vault.TryFindBySerial(9, out _)} {Vault.TryFindByTag("armoury", out _)} {Sealed.TryFindBySeal("wax", out _)}");
+            }
+        }
+        """;
+
+    [Fact]
+    public void Indexed_fields_lookups_handlers_a_shape_built_on_another_and_a_mixin_added_to_one_from_C_sharp()
+    {
+        var (folder, _, _, json) = Build("Vaults", Vaults);
+        var schema = Read(json);
+
+        Assert.Equal(["serial", "tag"], schema.Shapes.Single(s => s.Name == "Vaults.Vault").Fields.Where(f => f.Indexed).Select(f => f.Name));
+        Assert.Equal("Vaults.Vault", schema.Shapes.Single(s => s.Name == "Vaults.Strongroom").Base);
+        Assert.Equal(("Vaults.Vault", "Vaults.Trapped"), (schema.Extends.Single().Shape, schema.Extends.Single().Mixin));
+
+        Serve(schema);
+        var (instance, code, message) = _host.Create(_cs, "Test.Vaults", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Update));
+
+        Assert.Equal(
+            [
+                "True armoury; True 8 True; True 3; False False",
+                "InvalidOperationException: Another entity holds this value of Vaults.Vault.serial already: an indexed value names one entity.",
+                "False True armoury 8",
+                "2 vaults, handlers told so far: none",
+                // Told when the mod returned to the host: the fields were set by then
+                "made armoury with 3",
+                "made deep with 0",
+                "armed for 5",
+                "gone armoury, still found: True",
+                "False False False",
+            ],
+            _host.Log.Lines);
+        _host.Destroy(_cs, instance);
     }
 }

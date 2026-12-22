@@ -90,8 +90,10 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     /// </summary>
     public (int Shape, nint Data) DeclareShape(ShapeSchema shape, SchemaTypes types, int capacity = 64)
     {
-        var components = ShapeLayout.ComponentsOf(shape, types);
-        foreach (var (component, fields, _) in components)
+        // What it shows, and the mixins other mods added to it, which it holds without showing
+        var components = ShapeLayout.ComponentsOf(shape, types).Select(c => (c.Component, c.Fields)).ToList();
+        components.AddRange(ShapeLayout.HeldBy(shape, types).Where(held => components.All(c => c.Component != held)).Select(held => (held, types.Mixin(held)!.Fields)));
+        foreach (var (component, fields) in components)
             _declared[component] = (fields, types);
 
         var chunk = NewChunk([.. components.Select(c => c.Component)], [.. components.Select(c => ShapeLayout.Of(c.Fields, types, out _, out _))], capacity);

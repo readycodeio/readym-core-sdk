@@ -49,6 +49,25 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     internal uint Intern(string text) => (uint)ecs.Intern(text);
 
+    internal void WriteIndexed(RawEntity entity, Type component, int offset, long key) => ecs.WriteIndexed(Bits(entity), ComponentIdOf(component), offset, key);
+
+    internal bool TryFind(Type component, int offset, long key, out EntityHandle found)
+    {
+        var entity = ecs.Find(ComponentIdOf(component), offset, key);
+        found = new EntityHandle(Unsafe.As<long, RawEntity>(ref entity), this);
+        return entity != 0;
+    }
+
+    /// <summary>Asks the host to tell a handler of entities holding the component, made or deleted.</summary>
+    internal int On(string component, bool created, Action<long> handler)
+    {
+        var id = ecs.ComponentId(component);
+        if (id < 0)
+            throw new InvalidOperationException($"This server knows no component {component}.");
+
+        return created ? ecs.OnCreated(id, handler) : ecs.OnDeleted(id, handler);
+    }
+
     internal static NotSupportedException NotYet(string what)
         => new($"{what} is not available to SDK 2.0 mods yet: this server's host ABI does not export it.");
 
@@ -173,9 +192,49 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
     }
 
     // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
-    public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components) => throw NotYet("A query in a scope or a dimension");
-    public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components) => throw NotYet("A query in a scope");
-    public bool TryGetScope(RawEntity entity, out RawEntity scope) => throw NotYet("An entity's scope");
+    public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
+    {
+        if (dimension is { } only)
+        {
+            var ids = ResolveIds(components);
+            var buffer = EntityBuffer.Rent();
+            fixed (int* componentIds = ids)
+            {
+                ecs.QueryInDimension(only.Value, (long)componentIds, ids.Length,
+                    (entities, count) => new ReadOnlySpan<RawEntity>((void*)entities, count).CopyTo(buffer.Reserve(count)));
+            }
+
+            return buffer;
+        }
+
+        return CollectInScope(scope.Handle.RawEntity, components);
+    }
+
+    public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components)
+    {
+        var ids = ResolveIds(components);
+        var buffer = EntityBuffer.Rent();
+        fixed (int* componentIds = ids)
+        {
+            ecs.QueryInScope(Bits(scope), (long)componentIds, ids.Length,
+                (entities, count) => new ReadOnlySpan<RawEntity>((void*)entities, count).CopyTo(buffer.Reserve(count)));
+        }
+
+        return buffer;
+    }
+
+    public bool TryGetScope(RawEntity entity, out RawEntity scope)
+    {
+        var found = ecs.ScopeOf(Bits(entity));
+        scope = Unsafe.As<long, RawEntity>(ref found);
+        return found != 0;
+    }
+
+    internal void MakeResident(RawEntity entity) => ecs.MakeResident(Bits(entity));
+
+    internal void EndResidency(RawEntity entity) => ecs.EndResidency(Bits(entity));
+
+    internal bool IsResident(RawEntity entity) => ecs.IsResident(Bits(entity));
 
     public bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity) where TComponent : struct, IIndexedComponent<TKey>
         => throw NotYet("A lookup by an indexed value");

@@ -56,22 +56,25 @@ internal sealed class AbiEntities : IEntities
     public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
 
+    // An exported shape is found through the lookup generated on it, one per indexed field: Chest.TryFindBySerial
     public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
-        => throw AbiEntityApi.NotYet("A lookup by an indexed value");
+        => throw AbiEntityApi.NotYet("A lookup of one of the game's own shapes by an indexed value");
 
     public bool TryGetScope<TShape, TScope>(in TShape shape, out TScope scope)
         where TShape : struct, IEntityShape, allows ref struct
-        where TScope : struct, IArchetypeQueryable, IScope => throw AbiEntityApi.NotYet("An entity's scope");
+        where TScope : struct, IArchetypeQueryable, IScope => ScopeLookup.TryFind(_api, shape.Handle, out scope);
 
     public bool TryGetScope<TScope>(in EntityHandle handle, out TScope scope)
-        where TScope : struct, IArchetypeQueryable, IScope => throw AbiEntityApi.NotYet("An entity's scope");
+        where TScope : struct, IArchetypeQueryable, IScope => ScopeLookup.TryFind(_api, handle, out scope);
 
-    public void MakeResident<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
-    public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
-    public void EndResidency<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
-    public bool IsResident<T>(in T shape) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Residency");
-    public void MakeResident(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
-    public void MakeResident(in EntityHandle handle, FullCellId cellId) => throw AbiEntityApi.NotYet("Residency");
-    public void EndResidency(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
-    public bool IsResident(in EntityHandle handle) => throw AbiEntityApi.NotYet("Residency");
+    public void MakeResident<T>(in T shape) where T : IEntityShape, allows ref struct => _api.MakeResident(shape.Handle.RawEntity);
+    public void EndResidency<T>(in T shape) where T : IEntityShape, allows ref struct => _api.EndResidency(shape.Handle.RawEntity);
+    public bool IsResident<T>(in T shape) where T : IEntityShape, allows ref struct => _api.IsResident(shape.Handle.RawEntity);
+    public void MakeResident(in EntityHandle handle) => _api.MakeResident(handle.RawEntity);
+    public void EndResidency(in EntityHandle handle) => _api.EndResidency(handle.RawEntity);
+    public bool IsResident(in EntityHandle handle) => _api.IsResident(handle.RawEntity);
+
+    // A cell named by its id is a struct of inline texts, which the host ABI cannot carry yet
+    public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
+    public void MakeResident(in EntityHandle handle, FullCellId cellId) => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
 }
