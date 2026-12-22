@@ -1,15 +1,21 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace ReadyM.Abi.LuaContracts;
 
 /// <summary>
-/// The same description as a file any tool can write and read, which a mod may ship as <c>server/shapes.json</c>
-/// instead of declaring in its language:
-/// <code>{ "shapes": [ { "name": "TestMod3.Flag", "fields": [ { "name": "team", "kind": "i32" } ] } ] }</code>
-/// Read and written by hand: this assembly is compiled into a source generator, which carries no JSON library.
+/// The schema as a file any tool can write and read: the neutral form between a language's front end and another's
+/// back end, which a mod may ship as <c>server/shapes.json</c>:
+/// <code>
+/// { "structs": [ { "name": "TestMod3.Vector3", "fields": [ { "name": "x", "kind": "f32" } ] } ],
+///   "enums":   [ { "name": "TestMod3.Team", "values": [ { "name": "red", "value": 1 } ] } ],
+///   "shapes":  [ { "name": "TestMod3.Flag", "fields": [ { "name": "team", "kind": "TestMod3.Team" } ] } ] }
+/// </code>
+/// Each of the three lists may be left out. A member this version does not know is an error, never skipped: a file
+/// written for a later version would otherwise be half read.
 /// </summary>
 #if RM_GENERATOR
 internal
@@ -18,86 +24,131 @@ public
 #endif
 static class ShapeSchemaJson
 {
-    private static readonly Regex Shape = new(@"\{\s*""name""\s*:\s*""([^""]*)""\s*,\s*""fields""\s*:\s*\[(.*?)\]\s*\}", RegexOptions.Singleline);
-    private static readonly Regex Field = new(@"\{\s*""name""\s*:\s*""([^""]*)""\s*,\s*""kind""\s*:\s*""([^""]*)""\s*\}");
-    private static readonly Regex Envelope = new(@"^\s*\{\s*""shapes""\s*:\s*\[(.*)\]\s*\}\s*$", RegexOptions.Singleline);
-
-    public static string Write(IEnumerable<ShapeSchema> shapes)
+    public static string Write(SchemaSet schema)
     {
-        var sb = new StringBuilder("{\n  \"shapes\": [");
-        var first = true;
-        foreach (var shape in shapes)
+        var sb = new StringBuilder("{");
+        var lists = 0;
+
+        void List<T>(string name, IReadOnlyList<T> items, Func<T, string> one)
         {
-            sb.Append(first ? "\n" : ",\n");
-            first = false;
-            sb.Append("    { \"name\": \"").Append(shape.Name).Append("\", \"fields\": [");
-            sb.Append(string.Join(", ", shape.Fields.Select(f => $"{{ \"name\": \"{f.Name}\", \"kind\": \"{ShapeLayout.NameOf(f.Kind)}\" }}")));
-            sb.Append("] }");
+            if (items.Count == 0)
+                return;
+
+            sb.Append(lists++ == 0 ? "\n" : ",\n").Append("  \"").Append(name).Append("\": [\n");
+            sb.Append(string.Join(",\n", items.Select(i => "    " + one(i)))).Append("\n  ]");
         }
 
-        return sb.Append(first ? "]\n}" : "\n  ]\n}").ToString();
+        static string Fields(IEnumerable<ShapeField> fields) =>
+            string.Join(", ", fields.Select(f => $"{{ \"name\": \"{f.Name}\", \"kind\": \"{ShapeLayout.DeclaredKind(f)}\" }}"));
+
+        List("structs", schema.Structs, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
+        List("enums", schema.Enums, e =>
+            $"{{ \"name\": \"{e.Name}\", \"values\": [{string.Join(", ", e.Values.Select(v => $"{{ \"name\": \"{v.Name}\", \"value\": {v.Value.ToString(CultureInfo.InvariantCulture)} }}"))}] }}");
+        List("shapes", schema.Shapes, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
+
+        return sb.Append(lists == 0 ? "}" : "\n}").ToString();
     }
 
-    /// <summary>
-    /// Exactly what <see cref="Write"/> produces, in any spacing: each shape its name then its fields, each field its
-    /// name then its kind. Anything else is an error, never a guess.
-    /// </summary>
-    public static IReadOnlyList<ShapeSchema> Read(string json, out IReadOnlyList<LuaContractError> errors)
+    /// <summary>What <see cref="Write"/> produces, in any spacing and member order. Anything else is an error, never a guess.</summary>
+    public static SchemaSet Read(string json, out IReadOnlyList<LuaContractError> errors)
     {
-        var found = new List<ShapeSchema>();
         var problems = new List<LuaContractError>();
         errors = problems;
+        var shapes = new List<ShapeSchema>();
+        var structs = new List<StructSchema>();
+        var enums = new List<EnumSchema>();
 
-        var envelope = Envelope.Match(json);
-        if (!envelope.Success)
+        var document = MiniJson.Parse(json, out var error, out var errorLine);
+        if (document is null)
         {
-            problems.Add(new LuaContractError(1, "A shapes file is { \"shapes\": [ { \"name\": ..., \"fields\": [ { \"name\": ..., \"kind\": ... } ] } ] }"));
-            return found;
+            problems.Add(new LuaContractError(errorLine, $"The schema file is not JSON: {error}"));
+            return SchemaSet.Empty;
         }
 
-        var body = envelope.Groups[1].Value;
-        var consumed = 0;
-        foreach (Match shape in Shape.Matches(body))
+        if (document.Object is not { } root)
         {
-            consumed += shape.Length;
-            var name = shape.Groups[1].Value;
-            var line = 1 + json.Take(envelope.Groups[1].Index + shape.Index).Count(c => c == '\n');
-            var fields = new List<ShapeField>();
-            var ok = true;
-            var fieldText = shape.Groups[2].Value;
-            var fieldChars = 0;
-            foreach (Match field in Field.Matches(fieldText))
-            {
-                fieldChars += field.Length;
-                if (ShapeLayout.TryKind(field.Groups[2].Value, out var kind))
-                {
-                    fields.Add(new ShapeField(field.Groups[1].Value, kind));
-                }
-                else
-                {
-                    problems.Add(new LuaContractError(line, $"Shape {name}: field {field.Groups[1].Value} is \"{field.Groups[2].Value}\", which is no kind a shape can hold: use {ShapeLayout.KindNames}"));
-                    ok = false;
-                }
-            }
-
-            if (Meaningful(fieldText) != fieldChars - Spaces(Field.Matches(fieldText)))
-            {
-                problems.Add(new LuaContractError(line, $"Shape {name}: a field is not {{ \"name\": ..., \"kind\": ... }}"));
-                ok = false;
-            }
-
-            if (ok)
-                found.Add(new ShapeSchema(name, fields, line));
+            problems.Add(new LuaContractError(document.Line, "A schema file is an object of \"structs\", \"enums\" and \"shapes\", each a list"));
+            return SchemaSet.Empty;
         }
 
-        if (Meaningful(body) != consumed - Spaces(Shape.Matches(body)) && problems.Count == 0)
-            problems.Add(new LuaContractError(1, "A shape in the shapes file is not { \"name\": ..., \"fields\": [ ... ] }"));
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var member in root)
+        {
+            if (member.Key is not ("structs" or "enums" or "shapes"))
+            {
+                problems.Add(new LuaContractError(member.Value.Line, $"A schema file holds \"structs\", \"enums\" and \"shapes\", not \"{member.Key}\""));
+                continue;
+            }
 
-        return found;
+            if (member.Value.Array is not { } items)
+            {
+                problems.Add(new LuaContractError(member.Value.Line, $"\"{member.Key}\" is a list"));
+                continue;
+            }
+
+            var label = member.Key == "structs" ? "Struct" : member.Key == "enums" ? "Enum" : "Shape";
+            var inner = member.Key == "enums" ? "values" : "fields";
+            var second = member.Key == "enums" ? "value" : "kind";
+            foreach (var item in items)
+            {
+                if (Members(item, "name", inner) is not { } declaration || declaration[0].Text is not { } name || declaration[1].Array is not { } entries)
+                {
+                    problems.Add(new LuaContractError(item.Line, $"One of the \"{member.Key}\" is not {{ \"name\": ..., \"{inner}\": [ ... ] }}"));
+                    continue;
+                }
+
+                if (SchemaNames.DottedProblem(label, name) is { } nameProblem)
+                {
+                    problems.Add(new LuaContractError(item.Line, nameProblem));
+                    continue;
+                }
+
+                if (!names.Add(name))
+                {
+                    problems.Add(new LuaContractError(item.Line, $"{label} {name} is declared twice"));
+                    continue;
+                }
+
+                var pairs = new List<(string Key, string Value, int Line)>();
+                var ok = true;
+                foreach (var entry in entries)
+                {
+                    var pair = Members(entry, "name", second);
+                    var value = pair is null ? null
+                        : member.Key != "enums" ? pair[1].Text
+                        : pair[1].Value is double number && number == Math.Floor(number) ? number.ToString("0", CultureInfo.InvariantCulture) : null;
+                    if (pair is null || pair[0].Text is not { } key || value is null)
+                    {
+                        problems.Add(new LuaContractError(entry.Line, $"{label} {name}: one of its {inner} is not {{ \"name\": ..., \"{second}\": ... }}"));
+                        ok = false;
+                        continue;
+                    }
+
+                    pairs.Add((key, value, entry.Line));
+                }
+
+                if (!ok)
+                    continue;
+
+                switch (member.Key)
+                {
+                    case "enums" when SchemaNames.Values(label, name, pairs, problems) is { } values:
+                        enums.Add(new EnumSchema(name, values, item.Line));
+                        break;
+                    case "structs" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
+                        structs.Add(new StructSchema(name, fields, item.Line));
+                        break;
+                    case "shapes" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
+                        shapes.Add(new ShapeSchema(name, fields, item.Line));
+                        break;
+                }
+            }
+        }
+
+        return new SchemaSet(shapes, structs, enums);
     }
 
-    // Characters that are neither spacing nor the commas between entries
-    private static int Meaningful(string text) => text.Count(c => !char.IsWhiteSpace(c) && c != ',');
-
-    private static int Spaces(MatchCollection matches) => matches.Cast<Match>().Sum(m => m.Value.Count(c => char.IsWhiteSpace(c) || c == ','));
+    // The two members of an object that has exactly those two; null for anything else
+    private static MiniJson.Node[]? Members(MiniJson.Node node, string first, string second) =>
+        node.Object is { Count: 2 } members && members.TryGetValue(first, out var a) && members.TryGetValue(second, out var b) ? [a, b] : null;
 }

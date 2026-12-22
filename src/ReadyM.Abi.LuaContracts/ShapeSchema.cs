@@ -13,13 +13,16 @@ public
 #endif
 sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
 
-/// <summary>One field of a shape: its name as declared, in snake_case, and what it holds.</summary>
+/// <summary>
+/// One field of a shape or a struct: its name as declared, in snake_case, and what it holds. <paramref name="Type"/> is
+/// the struct or enum a <see cref="ShapeKind.Named"/> field holds, by its full name.
+/// </summary>
 #if RM_GENERATOR
 internal
 #else
 public
 #endif
-sealed record ShapeField(string Name, ShapeKind Kind);
+sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null);
 
 /// <summary>What a public shape's field may hold: a blittable value, a boolean as one byte, or a string the host keeps.</summary>
 #if RM_GENERATOR
@@ -43,4 +46,45 @@ enum ShapeKind
 
     /// <summary>Stored as a 4-byte identifier of text the host keeps.</summary>
     String,
+
+    /// <summary>A struct or an enum some mod declares, named by the field's type; <see cref="SchemaTypes"/> says which.</summary>
+    Named,
 }
+
+/// <summary>A struct a field may hold: plain data under a dotted name, its fields as a shape's are.</summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record StructSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
+
+/// <summary>An enum a field may hold: named whole numbers, stored as a 32-bit integer.</summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record EnumSchema(string Name, IReadOnlyList<EnumValue> Values, int Line);
+
+/// <summary>One value of an enum, its name in snake_case.</summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record EnumValue(string Name, int Value);
+
+/// <summary>What one file, one mod or one build declares.</summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record SchemaSet(IReadOnlyList<ShapeSchema> Shapes, IReadOnlyList<StructSchema> Structs, IReadOnlyList<EnumSchema> Enums)
+{
+    public static readonly SchemaSet Empty = new([], [], []);
+
+    public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0;
+}
+

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ReadyM.Abi.LuaContracts;
 using ReadyM.Abi.Server;
 
 namespace ReadyM.Abi.Runtime.Tests;
@@ -72,6 +73,30 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         var chunk = NewChunk(name, stride, capacity);
         return (chunk.Id, chunk.Data);
     }
+
+    /// <summary>The same from a shape's schema, which the host then answers questions about, as the relay does.</summary>
+    public (int Shape, nint Data) DeclareShape(ShapeSchema shape, SchemaTypes types, int capacity = 64)
+    {
+        _schemas[shape.Name] = (shape, types);
+        return DeclareShape(shape.Name, ShapeLayout.Of(shape, types, out _), capacity);
+    }
+
+    private readonly Dictionary<string, (ShapeSchema Shape, SchemaTypes Types)> _schemas = [];
+
+    public int ShapeSize(string name) => _schemas.TryGetValue(name, out var found) ? ShapeLayout.Of(found.Shape, found.Types, out _) : -1;
+
+    public int FieldOffset(string shape, string field)
+    {
+        if (!_schemas.TryGetValue(shape, out var found))
+            return -1;
+
+        ShapeLayout.Of(found.Shape, found.Types, out var offsets);
+        return found.Shape.Fields.Select((f, i) => f.Name == field ? offsets[i] : -1).DefaultIfEmpty(-1).Max();
+    }
+
+    public long FieldType(string shape, string field) =>
+        _schemas.TryGetValue(shape, out var found) && found.Shape.Fields.FirstOrDefault(f => f.Name == field) is { } declared
+            ? ShapeLayout.TypeHash(declared, found.Types) : 0;
 
     private Chunk NewChunk(string name, int stride, int capacity)
     {

@@ -285,7 +285,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
     // What the relay hands a part whose mod declares Test.Flag: the shape as the server read it, laid out by the one rule
     private nint FlagMod(RmRuntimeApi* runtime, string name, string lua)
     {
-        var declared = LuaShapeParser.Parse(FlagDeclaration, out var errors).Single();
+        var declared = LuaSchemaParser.Parse(FlagDeclaration, out var errors).Shapes.Single();
         Assert.Empty(errors);
         var stride = ShapeLayout.Of(declared, out var offsets);
         Assert.Equal(sizeof(Flag), stride);
