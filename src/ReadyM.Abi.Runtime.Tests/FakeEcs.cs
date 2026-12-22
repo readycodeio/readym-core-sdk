@@ -5,10 +5,10 @@ using ReadyM.Abi.Server;
 namespace ReadyM.Abi.Runtime.Tests;
 
 /// <summary>
-/// The host's ECS for runtime tests, with no world behind it: chunks of components in native memory, handed out as the
-/// relay hands out an archetype's columns, and the relay's entity rules in small: a delete waits while a query is open,
-/// a create is refused then, and an entity asked to be deleted reads as gone. A test reads the same memory to see what
-/// a mod wrote.
+/// The host's ECS for runtime tests, with no world behind it: archetypes of components in native memory, handed out as
+/// the relay hands out an archetype's columns, and the relay's entity rules in small: a delete waits while a query is
+/// open, a create is refused then, and an entity asked to be deleted reads as gone. A test reads the same memory to see
+/// what a mod wrote.
 /// </summary>
 internal sealed unsafe class FakeEcs : IEcs, IDisposable
 {
@@ -21,12 +21,14 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         public int Stride;
     }
 
-    // One archetype holding one component: its id is the component's and the shape's alike
-    private sealed class Chunk(int id, nint data, int stride, nint entities, int capacity)
+    // One archetype: its components' ids, each one's column and stride, and its entities. Its first component is what
+    // names it: a shape's own, whose id is also the shape's
+    private sealed class Chunk(int[] ids, nint[] data, int[] strides, nint entities, int capacity)
     {
-        public int Id => id;
-        public nint Data => data;
-        public int Stride => stride;
+        public int Id => ids[0];
+        public int[] Ids => ids;
+        public nint[] Data => data;
+        public int[] Strides => strides;
         public nint Entities => entities;
         public int Capacity => capacity;
         public int Count;
@@ -38,6 +40,7 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     private readonly HashSet<long> _pending = [];
     private readonly Dictionary<string, int> _stringIds = new() { [""] = 0 };
     private readonly List<string> _strings = [""];
+    private readonly Dictionary<string, (IReadOnlyList<ShapeField> Fields, SchemaTypes Types)> _declared = [];
     private int _nextEntity = 100;
 
     /// <summary>Hands every column out with no address, as the relay does for a component a mod owns.</summary>
@@ -49,14 +52,17 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     /// <summary>How many queries are open: begun and not yet ended.</summary>
     public int OpenQueries { get; private set; }
 
+    /// <summary>How often a component was asked for by entity: what a walk by identity does for each, and a walk by chunk never.</summary>
+    public int Locates { get; private set; }
+
     /// <summary>Every rule-bearing call, in order, for a test that checks when a delete was applied.</summary>
     public List<string> Calls { get; } = [];
 
     /// <summary>One archetype holding only this component, one entity per value. Returns the column's address.</summary>
     public T* Add<T>(string typeFullName, params T[] values) where T : unmanaged
     {
-        var chunk = NewChunk(typeFullName, sizeof(T), Math.Max(values.Length, 1));
-        var data = (T*)chunk.Data;
+        var chunk = NewChunk([typeFullName], [sizeof(T)], Math.Max(values.Length, 1));
+        var data = (T*)chunk.Data[0];
         for (var i = 0; i < values.Length; i++)
         {
             data[i] = values[i];
@@ -67,43 +73,61 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         return data;
     }
 
-    /// <summary>An empty archetype for a declared shape, with room for entities a mod creates. Returns the shape's id and its column.</summary>
+    /// <summary>An empty archetype of one component, with room for entities a mod creates. Returns the shape's id and its column.</summary>
     public (int Shape, nint Data) DeclareShape(string name, int stride, int capacity = 64)
     {
-        var chunk = NewChunk(name, stride, capacity);
-        return (chunk.Id, chunk.Data);
+        var chunk = NewChunk([name], [stride], capacity);
+        return (chunk.Id, chunk.Data[0]);
     }
 
-    /// <summary>The same from a shape's schema, which the host then answers questions about, as the relay does.</summary>
+    /// <summary>
+    /// An empty archetype for a shape as its schema describes it: its own component and one per mixin it includes. The
+    /// host then answers for each component's fields, as the relay does. Returns the shape's id and its own column.
+    /// </summary>
     public (int Shape, nint Data) DeclareShape(ShapeSchema shape, SchemaTypes types, int capacity = 64)
     {
-        _schemas[shape.Name] = (shape, types);
-        return DeclareShape(shape.Name, ShapeLayout.Of(shape, types, out _), capacity);
+        var components = ShapeLayout.ComponentsOf(shape, types);
+        foreach (var (component, fields, _) in components)
+            _declared[component] = (fields, types);
+
+        var chunk = NewChunk([.. components.Select(c => c.Component)], [.. components.Select(c => ShapeLayout.Of(c.Fields, types, out _, out _))], capacity);
+        return (chunk.Id, chunk.Data[0]);
     }
 
-    private readonly Dictionary<string, (ShapeSchema Shape, SchemaTypes Types)> _schemas = [];
-
-    public int ShapeSize(string name) => _schemas.TryGetValue(name, out var found) ? ShapeLayout.Of(found.Shape, found.Types, out _) : -1;
-
-    public int FieldOffset(string shape, string field)
+    /// <summary>The column of one component of a declared shape's archetype.</summary>
+    public nint ColumnOf(string shape, string component)
     {
-        if (!_schemas.TryGetValue(shape, out var found))
+        var chunk = _chunks.First(c => c.Id == _ids[shape]);
+        return chunk.Data[Array.IndexOf(chunk.Ids, _ids[component])];
+    }
+
+    public int ShapeSize(string component) => _declared.TryGetValue(component, out var found) ? ShapeLayout.Of(found.Fields, found.Types, out _, out _) : -1;
+
+    public int FieldOffset(string component, string field)
+    {
+        if (!_declared.TryGetValue(component, out var found))
             return -1;
 
-        ShapeLayout.Of(found.Shape, found.Types, out var offsets);
-        return found.Shape.Fields.Select((f, i) => f.Name == field ? offsets[i] : -1).DefaultIfEmpty(-1).Max();
+        ShapeLayout.Of(found.Fields, found.Types, out var offsets, out _);
+        return found.Fields.Select((f, i) => f.Name == field ? offsets[i] : -1).DefaultIfEmpty(-1).Max();
     }
 
-    public long FieldType(string shape, string field) =>
-        _schemas.TryGetValue(shape, out var found) && found.Shape.Fields.FirstOrDefault(f => f.Name == field) is { } declared
+    public long FieldType(string component, string field) =>
+        _declared.TryGetValue(component, out var found) && found.Fields.FirstOrDefault(f => f.Name == field) is { } declared
             ? ShapeLayout.TypeHash(declared, found.Types) : 0;
 
-    private Chunk NewChunk(string name, int stride, int capacity)
+    private Chunk NewChunk(string[] names, int[] strides, int capacity)
     {
-        if (!_ids.TryGetValue(name, out var id))
-            _ids[name] = id = _ids.Count + 1;
+        var ids = new int[names.Length];
+        var data = new nint[names.Length];
+        for (var i = 0; i < names.Length; i++)
+        {
+            if (!_ids.TryGetValue(names[i], out ids[i]))
+                _ids[names[i]] = ids[i] = _ids.Count + 1;
+            data[i] = (nint)NativeMemory.AllocZeroed((nuint)capacity, (nuint)strides[i]);
+        }
 
-        var chunk = new Chunk(id, (nint)NativeMemory.AllocZeroed((nuint)capacity, (nuint)stride), stride, (nint)NativeMemory.AllocZeroed((nuint)capacity, sizeof(long)), capacity);
+        var chunk = new Chunk(ids, data, strides, (nint)NativeMemory.AllocZeroed((nuint)capacity, sizeof(long)), capacity);
         _chunks.Add(chunk);
         return chunk;
     }
@@ -126,14 +150,19 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         Queries++;
         try
         {
-            // Every fake archetype holds one component, so only a query for one matches
-            if (count != 1)
-                return;
+            var wanted = new ReadOnlySpan<int>((int*)componentIds, count).ToArray();
+            var columns = stackalloc Column[Math.Max(count, 1)];
 
-            foreach (var held in _chunks.Where(c => c.Id == *(int*)componentIds && c.Count > 0))
+            // Every archetype holding all the components asked for, its columns in the order they were asked in
+            foreach (var held in _chunks.Where(c => c.Count > 0 && wanted.All(id => c.Ids.Contains(id))))
             {
-                var column = new Column { Data = ModOwned ? 0 : held.Data, HeapSelf = ModOwned ? 1 : 0, Stride = held.Stride };
-                chunk(held.Entities, held.Count, (long)(&column));
+                for (var i = 0; i < count; i++)
+                {
+                    var at = Array.IndexOf(held.Ids, wanted[i]);
+                    columns[i] = new Column { Data = ModOwned ? 0 : held.Data[at], HeapSelf = ModOwned ? 1 : 0, Stride = held.Strides[at] };
+                }
+
+                chunk(held.Entities, held.Count, (long)columns);
             }
         }
         finally
@@ -143,25 +172,14 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         }
     }
 
-    /// <summary>How often a component was asked for by entity: what a walk by identity does for each, and a walk by chunk never.</summary>
-    public int Locates { get; private set; }
-
     public long Locate(long entity, int componentId)
     {
         Locates++;
-        if (_dead.Contains(entity))
+        if (_dead.Contains(entity) || !Find(entity, out var chunk, out var row))
             return 0;
 
-        foreach (var held in _chunks.Where(c => c.Id == componentId))
-        {
-            for (var row = 0; row < held.Count; row++)
-            {
-                if (((long*)held.Entities)[row] == entity)
-                    return held.Data + row * held.Stride;
-            }
-        }
-
-        return 0;
+        var at = Array.IndexOf(chunk.Ids, componentId);
+        return at < 0 ? 0 : chunk.Data[at] + row * chunk.Strides[at];
     }
 
     public bool IsAlive(long entity) => !_dead.Contains(entity) && !_pending.Contains(entity) && Find(entity, out _, out _);
@@ -176,7 +194,8 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
             throw new InvalidOperationException("The fake archetype is full");
 
         var row = chunk.Count++;
-        new Span<byte>((void*)(chunk.Data + row * chunk.Stride), chunk.Stride).Clear();
+        for (var i = 0; i < chunk.Ids.Length; i++)
+            new Span<byte>((void*)(chunk.Data[i] + row * chunk.Strides[i]), chunk.Strides[i]).Clear();
         var entity = Identity(_nextEntity++, revision: 1);
         ((long*)chunk.Entities)[row] = entity;
         Calls.Add($"create {shape}");
@@ -246,7 +265,7 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         return false;
     }
 
-    // As the ECS: the last entity moves into the gap
+    // As the ECS: the last entity moves into the gap, in every column
     private void Remove(long entity)
     {
         if (!Find(entity, out var chunk, out var row))
@@ -255,7 +274,8 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         var last = --chunk.Count;
         if (row != last)
         {
-            Buffer.MemoryCopy((void*)(chunk.Data + last * chunk.Stride), (void*)(chunk.Data + row * chunk.Stride), chunk.Stride, chunk.Stride);
+            for (var i = 0; i < chunk.Ids.Length; i++)
+                Buffer.MemoryCopy((void*)(chunk.Data[i] + last * chunk.Strides[i]), (void*)(chunk.Data[i] + row * chunk.Strides[i]), chunk.Strides[i], chunk.Strides[i]);
             ((long*)chunk.Entities)[row] = ((long*)chunk.Entities)[last];
         }
 
@@ -266,7 +286,8 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     {
         foreach (var chunk in _chunks)
         {
-            NativeMemory.Free((void*)chunk.Data);
+            foreach (var column in chunk.Data)
+                NativeMemory.Free((void*)column);
             NativeMemory.Free((void*)chunk.Entities);
         }
 

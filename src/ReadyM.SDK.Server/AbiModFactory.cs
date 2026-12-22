@@ -55,11 +55,12 @@ public sealed class AbiModFactory : IAbiModFactory
         if (!proxies.TryGetValue(typeof(IEcs), out var proxy) || proxy is not IEcs ecs)
             throw new InvalidOperationException($"{mod} uses declared shapes, which this server's host ABI does not export.");
 
+        // A component is a mixin, or a shape's own fields under the shape's name
         int Size(string shape)
         {
             var size = ecs.ShapeSize(shape);
             return size >= 0 ? size : throw new InvalidOperationException(
-                $"{mod} uses the shape {shape}, which no mod on this server declares: install the mod that declares it, or rebuild {mod} against its current declarations.");
+                $"{mod} uses {shape}, which no mod on this server declares: install the mod that declares it, or rebuild {mod} against its current declarations.");
         }
 
         int Field(string shape, string field, long type)

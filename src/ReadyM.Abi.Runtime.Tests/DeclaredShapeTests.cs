@@ -278,7 +278,7 @@ public sealed unsafe class DeclaredShapeTests : IDisposable
         "Refused was built against another type of the field team of Test.Banner than this server holds: rebuild Refused against its current declaration.")]
     [InlineData(
         """readym.shape("Test.Other", { team = "i32" })""",
-        "Refused uses the shape Test.Banner, which no mod on this server declares: install the mod that declares it, or rebuild Refused against its current declarations.")]
+        "Refused uses Test.Banner, which no mod on this server declares: install the mod that declares it, or rebuild Refused against its current declarations.")]
     public void A_mod_built_against_a_field_that_is_gone_or_has_another_type_is_refused_when_it_is_created(string servedShape, string expected)
     {
         Serve(Types + "\n" + servedShape);

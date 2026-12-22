@@ -40,27 +40,52 @@ internal static class DeclaredSchema
     }
 
     /// <summary>
-    /// Everything the files declare that can be used, as one set with its types, and what cannot: a name two files
-    /// declare, a field whose type none of them declares.
+    /// Everything declared that can be used, as one set with its types: by the listed files, by this project's C#
+    /// (<paramref name="here"/>) and by the C# mods it references. And what cannot be used: a name declared twice, a
+    /// field whose type nothing declares, an include of no mixin.
     /// </summary>
-    public static (SchemaSet Schema, SchemaTypes Types, ImmutableArray<Diagnostic> Diagnostics) Resolve(ImmutableArray<File?> files)
+    public static (SchemaSet Schema, SchemaTypes Types, ImmutableArray<Diagnostic> Diagnostics) Resolve(
+        ImmutableArray<File?> files, SchemaSet here, ImmutableArray<SchemaSet> referenced)
     {
         var read = files.Where(f => f is not null).Select(f => f!).OrderBy(f => f.Source.Path, StringComparer.Ordinal).ToList();
         var diagnostics = read.SelectMany(f => f.Diagnostics).ToList();
-        var types = SchemaTypes.Resolve(read.Select(f => f.Schema), out var problems);
+        var sets = read.Select(f => f.Schema).Append(here).Concat(referenced).ToList();
+
+        // A C# include of another mod's mixin is written by its C# name alone: it is the one mixin known by that name
+        var mixins = sets.SelectMany(s => s.Mixins).Select(m => m.Name).Distinct().ToList();
+        here = here with
+        {
+            Shapes = [.. here.Shapes.Select(shape => shape with
+            {
+                Includes = [.. shape.Includes.Select(include =>
+                {
+                    if (!include.Mixin.StartsWith("?", StringComparison.Ordinal))
+                        return include;
+
+                    var simple = include.Mixin.Substring(1);
+                    var matches = mixins.Where(m => m.EndsWith("." + simple, StringComparison.Ordinal)).ToList();
+                    return matches.Count == 1 ? include with { Mixin = matches[0] } : include with { Mixin = "Unknown." + simple };
+                })],
+            })],
+        };
+        sets = [.. read.Select(f => f.Schema), here, .. referenced];
+
+        var types = SchemaTypes.Resolve(sets, out var problems);
 
         var unusable = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (declaration, message) in problems)
         {
             unusable.Add(declaration);
-            var (file, line) = Where(read, declaration);
             var hint = message.Contains("nothing here declares")
-                ? ": list the Lua entry file or the shapes.json of the mod that declares it as an AdditionalFiles item of this project"
+                ? ": list the Lua entry file or the shapes.json of the mod that declares it as an AdditionalFiles item of this project, or reference its C# project with an alias"
                 : "";
-            diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, At(file.Source, file.Text, line), $"{System.IO.Path.GetFileName(file.Source.Path)}:{line}: {message}{hint}"));
+            if (Where(read, declaration) is var (file, line) && file is not null)
+                diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, At(file.Source, file.Text, line), $"{System.IO.Path.GetFileName(file.Source.Path)}:{line}: {message}{hint}"));
+            else
+                diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, Location.None, message + hint));
         }
 
-        // A shape two files declare: the first stays, as a type declared twice does
+        // A shape two sources declare: the first stays, as a type declared twice does
         var shapes = new List<ShapeSchema>();
         foreach (var file in read)
         {
@@ -74,26 +99,51 @@ internal static class DeclaredSchema
             }
         }
 
+        foreach (var shape in referenced.Prepend(here).SelectMany(s => s.Shapes))
+        {
+            if (shapes.Any(s => s.Name == shape.Name))
+                diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, Location.None, $"The shape {shape.Name} is declared twice"));
+            else if (!unusable.Contains(shape.Name))
+                shapes.Add(shape);
+        }
+
         var schema = new SchemaSet(
             shapes,
             // The core's structs are in reach of every field and are no type to write: each language has its own for them
             [.. types.Structs.Where(s => !unusable.Contains(s.Name) && !CoreSchema.Declares(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal)],
-            [.. types.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)]);
+            [.. types.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)])
+        {
+            Mixins = [.. types.Mixins.Where(m => !unusable.Contains(m.Name)).OrderBy(m => m.Name, StringComparer.Ordinal)],
+        };
         return (schema, types, [.. diagnostics]);
     }
 
-    private static (File File, int Line) Where(List<File> files, string declaration)
+    /// <summary>What this project's C# declares, as one set: a struct or an enum two shapes use is declared once.</summary>
+    public static SchemaSet Merge(IEnumerable<SchemaSet> sets)
+    {
+        var all = sets.ToList();
+        return new SchemaSet(
+            [.. all.SelectMany(s => s.Shapes)],
+            [.. all.SelectMany(s => s.Structs).GroupBy(s => s.Name).Select(g => g.First())],
+            [.. all.SelectMany(s => s.Enums).GroupBy(e => e.Name).Select(g => g.First())])
+        {
+            Mixins = [.. all.SelectMany(s => s.Mixins)],
+        };
+    }
+
+    private static (File? File, int Line) Where(List<File> files, string declaration)
     {
         foreach (var file in files)
         {
             var line = file.Schema.Shapes.FirstOrDefault(s => s.Name == declaration)?.Line
+                ?? file.Schema.Mixins.FirstOrDefault(s => s.Name == declaration)?.Line
                 ?? file.Schema.Structs.FirstOrDefault(s => s.Name == declaration)?.Line
                 ?? file.Schema.Enums.LastOrDefault(e => e.Name == declaration)?.Line;
             if (line is { } found)
                 return (file, found);
         }
 
-        return (files[0], 1);
+        return (null, 1);
     }
 
     private static Location At(AdditionalText file, SourceText text, int line)
