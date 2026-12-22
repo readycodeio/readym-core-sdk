@@ -58,7 +58,7 @@ internal sealed class AbiEntities : IEntities
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
 
     // An exported shape is found through the lookup generated on it, one per indexed field: Chest.TryFindBySerial
-    // FixMe(2026-12-22-lua-poc-milestone-7c): the SDK's own lookup refuses. It is for the game's shapes, ported with them.
+    // FixMe(2026-12-22-lua-poc-milestone-7h): the SDK's own lookup refuses. It is for the game's shapes, ported with them.
     public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
         => throw AbiEntityApi.NotYet("A lookup of one of the game's own shapes by an indexed value");
 

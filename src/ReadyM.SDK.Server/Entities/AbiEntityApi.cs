@@ -26,7 +26,7 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
     private readonly Dictionary<Type, int> _idByType = new();
     private readonly Dictionary<Type, int> _shapeIdByType = new();
 
-    // FixMe(2026-12-22-lua-poc-milestone-7c): the texts are kept by identifier for good, which holds only while the host
+    // FixMe(2026-12-22-lua-poc-milestone-7f): the texts are kept by identifier for good, which holds only while the host
     // never frees a string. When it does, an identifier can come to mean another text, and this cache follows the host.
     private readonly List<string?> _texts = [];
 
@@ -238,7 +238,7 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     internal bool IsResident(RawEntity entity) => ecs.IsResident(Bits(entity));
 
-    // FixMe(2026-12-22-lua-poc-milestone-7c): the SDK's own lookup and indexed write of the game's shapes refuse. They work on
+    // FixMe(2026-12-22-lua-poc-milestone-7h): the SDK's own lookup and indexed write of the game's shapes refuse. They work on
     // typed indexed components, which come to SDK 2.0 mods with the game's own shapes.
     public bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity) where TComponent : struct, IIndexedComponent<TKey>
         => throw NotYet("A lookup by an indexed value");
