@@ -15,6 +15,7 @@ internal enum ServerEventKind : byte
     WorldEntityCreated = 10,
     PlayerDimensionChanged = 11,
     EntityDimensionChanged = 12,
+    CharacterSelected = 13,
 }
 
 internal delegate void ServerEventHandlerDelegate(ServerEventKind kind, ServerEventPayload payload);
