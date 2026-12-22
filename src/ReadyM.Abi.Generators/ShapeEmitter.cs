@@ -44,6 +44,16 @@ internal static class ShapeEmitter
             sb.AppendLine();
         }
 
+        if (schema.Shapes.Count > 0)
+        {
+            sb.AppendLine("namespace ReadyM.SDK.Server.Entities");
+            sb.AppendLine("{");
+            foreach (var shape in schema.Shapes)
+                EmitQuery(sb, shape);
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
+
         sb.AppendLine($"namespace {ns}");
         sb.AppendLine("{");
         sb.AppendLine("    /// <summary>The declared shapes this assembly was built against. The SDK calls Bind once, when the mod loads.</summary>");
@@ -194,12 +204,19 @@ internal static class ShapeEmitter
         sb.AppendLine("    }");
         sb.AppendLine();
 
+    }
+
+    // An extension is found through the namespaces the calling code imports, never through its argument's. The SDK's
+    // generic enumerator lives beside EntityQuery, so this one does too: wherever a foreach over a query compiles at
+    // all, the chunk path is in scope, and being the more specific of the two it is the one bound.
+    private static void EmitQuery(StringBuilder sb, ShapeSchema shape)
+    {
+        var self = $"global::{Namespace(shape.Name)}.{TypeName(shape.Name)}";
         sb.AppendLine($"    {Hidden}");
-        sb.AppendLine($"    public static class {name}Query");
+        sb.AppendLine($"    public static class {shape.Name.Replace('.', '_')}_Query");
         sb.AppendLine("    {");
-        sb.AppendLine("        // More specific than the SDK's generic enumerator, so a foreach over the query walks chunks");
-        sb.AppendLine($"        public static {Sdk}.Chunks.ChunkQuery<{view}>.Enumerator GetEnumerator(this {Entities}.EntityQuery<{self}> query)");
-        sb.AppendLine($"            => query.Chunks<{view}>();");
+        sb.AppendLine($"        public static {Sdk}.Chunks.ChunkQuery<{self}View>.Enumerator GetEnumerator(this {Entities}.EntityQuery<{self}> query)");
+        sb.AppendLine($"            => query.Chunks<{self}View>();");
         sb.AppendLine("    }");
         sb.AppendLine();
     }

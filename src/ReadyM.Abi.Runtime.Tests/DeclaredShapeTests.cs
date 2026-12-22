@@ -225,6 +225,47 @@ public sealed unsafe class DeclaredShapeTests : IDisposable
         _host.Destroy(_cs, instance);
     }
 
+    [Fact]
+    public void A_foreach_over_a_declared_shape_walks_chunks_even_where_the_shapes_namespace_is_not_imported()
+    {
+        var rows = (BannerRow*)Serve(Declarations);
+        // No "using Test": the chunk enumerator is found beside the SDK's own, not through the shape's namespace
+        var folder = Build("Walker", """
+            using ReadyM.Abi.Server;
+            using ReadyM.SDK.Server.Entities;
+
+            public sealed class WalkerMod(ILog log, IEntities entities) : IAbiMod
+            {
+                public void Start()
+                {
+                    for (var i = 1; i <= 3; i++)
+                        entities.Create<Test.Banner>();
+                }
+
+                public void Update()
+                {
+                    var sum = 0;
+                    foreach (var each in entities.Query<Test.Banner>())
+                        sum += (int)each.Team;
+                    log.Info($"sum {sum}");
+                }
+            }
+            """, Declarations);
+
+        var (instance, code, message) = _host.Create(_cs, "Test.Walker", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+        for (var i = 0; i < 3; i++)
+            rows[i].Team = i + 1;
+        var locatesBefore = _host.Ecs.Locates;
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Update));
+
+        Assert.Equal(["sum 6"], _host.Log.Lines);
+        Assert.Equal(locatesBefore, _host.Ecs.Locates);   // no entity was asked for one by one
+        _host.Destroy(_cs, instance);
+    }
+
     [Theory]
     [InlineData(
         """readym.shape("Test.Banner", { team = "Test.Team", raised = "bool", label = "string", weight = "f64", position = "Test.Vector3" })""",

@@ -143,8 +143,12 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         }
     }
 
+    /// <summary>How often a component was asked for by entity: what a walk by identity does for each, and a walk by chunk never.</summary>
+    public int Locates { get; private set; }
+
     public long Locate(long entity, int componentId)
     {
+        Locates++;
         if (_dead.Contains(entity))
             return 0;
 
