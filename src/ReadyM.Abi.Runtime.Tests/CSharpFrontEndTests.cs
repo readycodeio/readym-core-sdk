@@ -266,7 +266,10 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
             public struct Hidden { public int Seen; private int _unseen; }
             public struct Texts { public string Name; }
 
+            public struct Marker : Friflo.Engine.ECS.ITag;
+
             [Archetype(Exported = true)]
+            [Tag(typeof(Marker))]
             public readonly partial struct Networked { public partial int X { get; set; } }
 
             [ArchetypeMixin(Replication.OwnershipBased, Exported = true)]
@@ -293,6 +296,7 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
         Assert.Equal(
             [
                 "Bad.Networked: an exported shape cannot be networked yet: state Networked = false",
+                "Bad.Networked: [Tag] is not available on an exported shape yet",
                 "Bad.Fields.Reference: Bad.Reference is a class, which the server cannot hold: an exported shape holds numbers, bools, strings, enums and structs of those",
                 "Bad.Fields.List: System.Collections.Generic.List<int> is nothing an exported shape can hold: use a number, bool, string, an enum, or a struct of those declared in a namespace",
                 "Bad.Fields.Small: the enum Bad.Small is not backed by int, which every exported enum is",
@@ -302,8 +306,8 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
                 "Bad.Fields.ReadOnly: a field of an exported shape is a partial property with get and set",
                 "Bad.Replicated: an exported mixin cannot be replicated yet: declare it with Replication.None",
             ],
-            diagnostics.Select(d => d.GetMessage()).Take(9));
-        Assert.All(diagnostics.Take(9), d => Assert.Equal("RMABI006", d.Id));
+            diagnostics.Select(d => d.GetMessage()).Take(10));
+        Assert.All(diagnostics.Take(10), d => Assert.Equal("RMABI006", d.Id));
         Assert.Null(schema);   // a declaration with a problem is left out whole, so this assembly carries none
     }
 

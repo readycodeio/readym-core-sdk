@@ -47,6 +47,11 @@ internal static class CSharpSchemaReader
                 ? $"{name}: an exported mixin cannot be replicated yet: declare it with Replication.None"
                 : $"{name}: an exported shape cannot be networked yet: state Networked = false");
 
+        // A tag changes what the server does with the entity, and the schema cannot say one yet: dropping it without a
+        // word would change behaviour
+        if (type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == Attributes + "TagAttribute"))
+            Problem(type, $"{name}: [Tag] is not available on an exported {what} yet");
+
         // [Extends(typeof(S))] on a mixin: every entity of S holds it. [IncludeArchetype(typeof(S))] on a shape: it is built on S
         var extends = new List<ExtendSchema>();
         string? built = null;
