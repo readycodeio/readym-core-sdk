@@ -7,10 +7,18 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Server.Entities;
 
-/// <summary>IEntities for an SDK 2.0 mod, over the host ABI. Queries and deletes work; the rest refuses until it is ported.</summary>
-internal sealed class AbiEntities(IEcs ecs) : IEntities
+/// <summary>IEntities for an SDK 2.0 mod, over the host ABI. Queries, creates and deletes work; the rest refuses until it is ported.</summary>
+internal sealed class AbiEntities : IEntities
 {
-    private readonly AbiEntityApi _api = new(ecs);
+    private readonly AbiEntityApi _api;
+
+    public AbiEntities(IEcs ecs)
+    {
+        _api = new AbiEntityApi(ecs);
+        AbiEntityApi.Current = _api;
+    }
+
+    public T Create<T>() where T : struct, IArchetype => new() { Handle = new EntityHandle(_api.Create(typeof(T), default(T).Components), _api) };
 
     public EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable => new(_api);
 
@@ -45,9 +53,8 @@ internal sealed class AbiEntities(IEcs ecs) : IEntities
     public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => _api.Delete(shape.Handle.RawEntity);
 
     // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
-    public T Create<T>() where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
-    public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
-    public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity");
+    public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
+    public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
 
     public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
         => throw AbiEntityApi.NotYet("A lookup by an indexed value");

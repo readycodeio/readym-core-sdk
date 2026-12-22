@@ -36,8 +36,25 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         "{0}",
         "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor Declaration = new(
+        "RMABI005", "A shape, struct or enum declaration that cannot be used",
+        "{0}",
+        "ReadyM.Abi", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    /// <summary>What a project must reference for the typed shapes to mean anything: without the SDK's entities none is emitted.</summary>
+    private const string EntitiesName = "ReadyM.SDK.Server.Entities.IEntities";
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        // Shapes, structs and enums the listed files declare: this mod's own and those of the mods it uses
+        var schema = context.AdditionalTextsProvider
+            .Where(static file => DeclaredSchema.Reads(file))
+            .Select(static (file, ct) => DeclaredSchema.Read(file, ct));
+
+        context.RegisterSourceOutput(
+            schema.Collect().Combine(context.CompilationProvider.Select(static (c, _) => (Namespace: NamespaceOf(c.AssemblyName), Entities: c.GetTypeByMetadataName(EntitiesName) is not null))),
+            static (spc, input) => EmitShapes(spc, input.Left, input.Right.Namespace, input.Right.Entities));
+
         var exports = context.SyntaxProvider.ForAttributeWithMetadataName(
             AttributeName,
             static (node, _) => node is InterfaceDeclarationSyntax,
@@ -56,6 +73,19 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
 
         context.RegisterSourceOutput(all, static (spc, input) => Emit(
             spc, input.Left.Left.Left.AddRange(input.Left.Left.Right.SelectMany(r => r)).AddRange(input.Left.Right), input.Right));
+    }
+
+    private static string NamespaceOf(string? assemblyName) =>
+        string.Join(".", (assemblyName ?? "Generated").Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
+
+    private static void EmitShapes(SourceProductionContext spc, ImmutableArray<DeclaredSchema.File?> files, string ns, bool entities)
+    {
+        var (schema, types, diagnostics) = DeclaredSchema.Resolve(files);
+        foreach (var diagnostic in diagnostics)
+            spc.ReportDiagnostic(diagnostic);
+
+        if (entities && !schema.IsEmpty)
+            spc.AddSource("SdkShapes.g.cs", ShapeEmitter.Emit(ns, schema, types));
     }
 
     internal sealed record BuildResult(ExportModel? Model, ImmutableArray<Diagnostic> Diagnostics);
@@ -204,7 +234,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         var implemented = models.Where(m => m.Declared is null).ToList();
         var declared = models.Where(m => m.Declared is not null).ToList();
 
-        var ns = string.Join(".", assemblyName.Split('.').Select(part => System.Text.RegularExpressions.Regex.Replace(part, "[^A-Za-z0-9_]", "_")));
+        var ns = NamespaceOf(assemblyName);
         spc.AddSource("SdkFn.g.cs", SchemaEmitter.Ids(ns, models));
         spc.AddSource("SdkProxies.g.cs", ProxyEmitter.Emit(ns, models));
         if (implemented.Count > 0)

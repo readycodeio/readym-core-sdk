@@ -10,6 +10,9 @@ namespace ReadyM.SDK.Server;
 /// Builds the entry of an SDK 2.0 mod from a dependency container of its own, as a 1.0 mod has one: every contract's
 /// proxy is in it with nothing written for it, then what the SDK offers over the host ABI, then what the mod registers
 /// in an optional <c>static void Register(IDependencyRegistrar)</c> on its entry; the entry is resolved from it.
+/// Before that, the shapes the mod was built against are bound to where this server holds them: each field by its name,
+/// so a shape that has only gained fields since the mod was built still fits, and one that lost or changed a field
+/// refuses the mod, saying which.
 /// </summary>
 public sealed class AbiModFactory : IAbiModFactory
 {
@@ -22,6 +25,8 @@ public sealed class AbiModFactory : IAbiModFactory
 
     public IAbiMod Create(Type entry, IReadOnlyDictionary<Type, object> proxies)
     {
+        BindShapes(entry, proxies);
+
         var services = new ModContainer();
         services.Init();
 
@@ -35,5 +40,45 @@ public sealed class AbiModFactory : IAbiModFactory
 
         services.Add(entry);
         return (IAbiMod)services.Build(entry);
+    }
+
+    // The generator writes SdkShapes.Bind into a mod that uses declared shapes: it asks for each shape's size and each
+    // field's offset, giving the type the field had when the mod was built
+    private static void BindShapes(Type entry, IReadOnlyDictionary<Type, object> proxies)
+    {
+        var bind = entry.Assembly.GetTypes().FirstOrDefault(t => t is { Name: "SdkShapes", IsAbstract: true, IsSealed: true })
+            ?.GetMethod("Bind", BindingFlags.Static | BindingFlags.Public, [typeof(Func<string, int>), typeof(Func<string, string, long, int>)]);
+        if (bind is null)
+            return;
+
+        var mod = entry.Assembly.GetName().Name;
+        if (!proxies.TryGetValue(typeof(IEcs), out var proxy) || proxy is not IEcs ecs)
+            throw new InvalidOperationException($"{mod} uses declared shapes, which this server's host ABI does not export.");
+
+        int Size(string shape)
+        {
+            var size = ecs.ShapeSize(shape);
+            return size >= 0 ? size : throw new InvalidOperationException(
+                $"{mod} uses the shape {shape}, which no mod on this server declares: install the mod that declares it, or rebuild {mod} against its current declarations.");
+        }
+
+        int Field(string shape, string field, long type)
+        {
+            var offset = ecs.FieldOffset(shape, field);
+            if (offset < 0)
+                throw new InvalidOperationException($"{mod} uses the field {field} of {shape}, which the shape no longer has: rebuild {mod} against its current declaration.");
+
+            return ecs.FieldType(shape, field) == type ? offset : throw new InvalidOperationException(
+                $"{mod} was built against another type of the field {field} of {shape} than this server holds: rebuild {mod} against its current declaration.");
+        }
+
+        try
+        {
+            bind.Invoke(null, [(Func<string, int>)Size, (Func<string, string, long, int>)Field]);
+        }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException refused)
+        {
+            throw refused;
+        }
     }
 }

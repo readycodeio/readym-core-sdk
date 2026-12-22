@@ -126,8 +126,8 @@ public sealed unsafe class EcsQueryTests : IDisposable
 
         Assert.Equal(
             [
-                "Creating an entity is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.",
-                "Writing an indexed value is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.",
+                "Creating an entity of a shape no mod declared is not available to SDK 2.0 mods yet: this server's host ABI does not export it.",
+                "Writing an indexed value is not available to SDK 2.0 mods yet: this server's host ABI does not export it.",
             ],
             _host.Log.Lines);
         Assert.True(cells[0].MasterClient == Player(3));   // the refused write changed nothing

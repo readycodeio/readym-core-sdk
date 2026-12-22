@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace ReadyM.Abi.Generators;
+
+/// <summary>
+/// What the files a project lists declare, read by the front ends the relay reads them with, so both agree on every
+/// layout: a Lua entry file's literal tables, and a shapes.json. The mod's own files and those of the mods it uses.
+/// </summary>
+internal static class DeclaredSchema
+{
+    public const string FileName = "shapes.json";
+
+    /// <summary>One file's declarations with the file they are in, for a diagnostic that points at a line of it.</summary>
+    internal sealed record File(AdditionalText Source, SourceText Text, SchemaSet Schema, ImmutableArray<Diagnostic> Diagnostics);
+
+    public static bool Reads(AdditionalText file) =>
+        file.Path.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(System.IO.Path.GetFileName(file.Path), FileName, StringComparison.OrdinalIgnoreCase);
+
+    public static File? Read(AdditionalText file, CancellationToken ct)
+    {
+        var text = file.GetText(ct);
+        if (text is null)
+            return null;
+
+        IReadOnlyList<LuaContractError> errors;
+        var schema = file.Path.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
+            ? LuaSchemaParser.Parse(text.ToString(), out errors)
+            : ShapeSchemaJson.Read(text.ToString(), out errors);
+
+        var name = System.IO.Path.GetFileName(file.Path);
+        return new File(file, text, schema,
+            [.. errors.Select(e => Diagnostic.Create(SdkExportGenerator.Declaration, At(file, text, e.Line), $"{name}:{e.Line}: {e.Message}"))]);
+    }
+
+    /// <summary>
+    /// Everything the files declare that can be used, as one set with its types, and what cannot: a name two files
+    /// declare, a field whose type none of them declares.
+    /// </summary>
+    public static (SchemaSet Schema, SchemaTypes Types, ImmutableArray<Diagnostic> Diagnostics) Resolve(ImmutableArray<File?> files)
+    {
+        var read = files.Where(f => f is not null).Select(f => f!).OrderBy(f => f.Source.Path, StringComparer.Ordinal).ToList();
+        var diagnostics = read.SelectMany(f => f.Diagnostics).ToList();
+        var types = SchemaTypes.Resolve(read.Select(f => f.Schema), out var problems);
+
+        var unusable = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (declaration, message) in problems)
+        {
+            unusable.Add(declaration);
+            var (file, line) = Where(read, declaration);
+            var hint = message.Contains("nothing here declares")
+                ? ": list the Lua entry file or the shapes.json of the mod that declares it as an AdditionalFiles item of this project"
+                : "";
+            diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, At(file.Source, file.Text, line), $"{System.IO.Path.GetFileName(file.Source.Path)}:{line}: {message}{hint}"));
+        }
+
+        // A shape two files declare: the first stays, as a type declared twice does
+        var shapes = new List<ShapeSchema>();
+        foreach (var file in read)
+        {
+            foreach (var shape in file.Schema.Shapes)
+            {
+                if (shapes.Any(s => s.Name == shape.Name))
+                    diagnostics.Add(Diagnostic.Create(SdkExportGenerator.Declaration, At(file.Source, file.Text, shape.Line),
+                        $"{System.IO.Path.GetFileName(file.Source.Path)}:{shape.Line}: The shape {shape.Name} is declared twice"));
+                else if (!unusable.Contains(shape.Name))
+                    shapes.Add(shape);
+            }
+        }
+
+        var schema = new SchemaSet(
+            shapes,
+            [.. types.Structs.Where(s => !unusable.Contains(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal)],
+            [.. types.Enums.OrderBy(e => e.Name, StringComparer.Ordinal)]);
+        return (schema, types, [.. diagnostics]);
+    }
+
+    private static (File File, int Line) Where(List<File> files, string declaration)
+    {
+        foreach (var file in files)
+        {
+            var line = file.Schema.Shapes.FirstOrDefault(s => s.Name == declaration)?.Line
+                ?? file.Schema.Structs.FirstOrDefault(s => s.Name == declaration)?.Line
+                ?? file.Schema.Enums.LastOrDefault(e => e.Name == declaration)?.Line;
+            if (line is { } found)
+                return (file, found);
+        }
+
+        return (files[0], 1);
+    }
+
+    private static Location At(AdditionalText file, SourceText text, int line)
+    {
+        var span = text.Lines[Math.Max(0, Math.Min(line, text.Lines.Count) - 1)];
+        return Location.Create(file.Path, span.Span, new LinePositionSpan(new LinePosition(span.LineNumber, 0), new LinePosition(span.LineNumber, span.Span.Length)));
+    }
+}

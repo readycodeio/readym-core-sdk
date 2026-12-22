@@ -278,4 +278,34 @@ public sealed class GeneratorDriverTests
 
     private static string[] Constants(string sdkFn) =>
         [.. sdkFn.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("public const ulong", StringComparison.Ordinal))];
+
+    [Fact]
+    public void A_declaration_that_cannot_be_used_is_RMABI005_at_its_file_and_line_and_a_project_without_the_SDK_gets_no_types()
+    {
+        var (diagnostics, sources, errors) = Run(
+            "namespace Mods; public class Nothing;",
+            new LuaFile("/mods/Mine/server/main.lua", """
+                readym.shape("Mine.Flag", { at = "Theirs.Vector3", who = "Nobody.Player" })
+                readym.shape("Mine.Bad", { x = "table" })
+                readym.shape("Theirs.Thing", { x = "u8" })
+                """),
+            new LuaFile("/mods/Theirs/server/shapes.json", """
+                { "structs": [ { "name": "Theirs.Vector3", "fields": [ { "name": "x", "kind": "f32" } ] } ],
+                  "shapes": [ { "name": "Theirs.Thing", "fields": [] } ] }
+                """),
+            new LuaFile("/mods/Theirs/server/notes.json", """{ "shapes": [ { "name": "Ignored.Thing", "fields": [ { "name": "x", "kind": "table" } ] } ] }"""));
+
+        Assert.Equal(
+            [
+                "main.lua(2): main.lua:2: Shape Mine.Bad: field x is \"table\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, or the dotted name of a struct or an enum",
+                "main.lua(1): main.lua:1: Shape Mine.Flag: field who is a Nobody.Player, a type nothing here declares: list the Lua entry file or the shapes.json of the mod that declares it as an AdditionalFiles item of this project",
+                "shapes.json(2): shapes.json:2: The shape Theirs.Thing is declared twice",
+            ],
+            diagnostics.Select(d => $"{Path.GetFileName(d.Location.GetLineSpan().Path)}({d.Location.GetLineSpan().StartLinePosition.Line + 1}): {d.GetMessage()}"));
+        Assert.All(diagnostics, d => Assert.Equal("RMABI005", d.Id));
+
+        // The driver's compilation references no SDK, so the shapes that could be read have no types to be: nothing is emitted
+        Assert.DoesNotContain(sources, source => source.HintName == "SdkShapes.g.cs");
+        Assert.Empty(errors);
+    }
 }

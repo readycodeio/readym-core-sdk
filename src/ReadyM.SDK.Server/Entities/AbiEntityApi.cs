@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Friflo.Engine.ECS;
 using ReadyM.Abi.Server;
@@ -17,23 +18,48 @@ namespace ReadyM.SDK.Server.Entities;
 /// The SDK's entity API over the host's internal ECS exports: the counterpart of <see cref="ServerEntityApi"/> over the
 /// 1.0 host pointers. It reads components the relay owns, whose memory does not move; a mod-owned one is refused.
 /// It keeps no rule of its own: what a delete during a query means is the host's to say, for every language alike.
+/// A type generated from a declared shape is known to the host by the name its <see cref="DeclaredShapeAttribute"/> carries.
 /// </summary>
 internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 {
     private readonly Dictionary<ComponentSet, int[]> _componentIds = new();
     private readonly Dictionary<Type, int> _idByType = new();
+    private readonly Dictionary<Type, int> _shapeIdByType = new();
+
+    // FixMe(2026-12-21-lua-poc-milestone-7): the texts are kept by identifier for good, which holds only while the host
+    // never frees a string. When it does, an identifier can come to mean another text, and this cache follows the host.
+    private readonly List<string?> _texts = [];
+
+    /// <summary>
+    /// This mod's: every mod loads its own copy of this assembly, so the static is one per mod. What a
+    /// <see cref="HostString"/> converts through, since a string inside a struct has no entity to go through.
+    /// </summary>
+    internal static AbiEntityApi? Current { get; set; }
+
+    private static string NameOf(Type type) => type.GetCustomAttribute<DeclaredShapeAttribute>()?.Name ?? type.FullName!;
+
+    internal string Text(uint id)
+    {
+        var index = (int)id;
+        while (_texts.Count <= index)
+            _texts.Add(null);
+
+        return _texts[index] ??= ecs.TextOf(index);
+    }
+
+    internal uint Intern(string text) => (uint)ecs.Intern(text);
 
     internal static NotSupportedException NotYet(string what)
-        => new($"{what} is not available to SDK 2.0 mods yet: this server's host ABI exports queries, reads and deletes only.");
+        => new($"{what} is not available to SDK 2.0 mods yet: this server's host ABI does not export it.");
 
     public int ComponentIdOf(Type type)
     {
         if (_idByType.TryGetValue(type, out var id))
             return id;
 
-        id = ecs.ComponentId(type.FullName!);
+        id = ecs.ComponentId(NameOf(type));
         if (id < 0)
-            throw new InvalidOperationException($"This server knows no component {type.FullName}.");
+            throw new InvalidOperationException($"This server knows no component {NameOf(type)}.");
 
         _idByType.Add(type, id);
         return id;
@@ -123,6 +149,29 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     public bool Delete(RawEntity rawEntity) => ecs.Delete(Bits(rawEntity));
 
+    // The host creates it, its fields zero. Only a declared shape: the game's own carry scopes, owners and indexes,
+    // which a create through the host does not set yet
+    public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null)
+    {
+        if (scope is not null || owner is not null)
+            throw NotYet("Creating an entity in a scope or for an owner");
+
+        if (shape.GetCustomAttribute<DeclaredShapeAttribute>() is null)
+            throw NotYet("Creating an entity of a shape no mod declared");
+
+        if (!_shapeIdByType.TryGetValue(shape, out var id))
+        {
+            id = ecs.ShapeId(NameOf(shape));
+            if (id < 0)
+                throw new InvalidOperationException($"This server has no shape {NameOf(shape)} a mod can create entities of.");
+
+            _shapeIdByType.Add(shape, id);
+        }
+
+        var created = ecs.Create(id);
+        return Unsafe.As<long, RawEntity>(ref created);
+    }
+
     // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
     public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components) => throw NotYet("A query in a scope or a dimension");
     public EntityBuffer CollectInScope(RawEntity scope, ComponentSet components) => throw NotYet("A query in a scope");
@@ -134,7 +183,6 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
     public void ReplaceIndexed<TComponent, TKey>(RawEntity rawEntity, TComponent component) where TComponent : struct, IIndexedComponent<TKey>
         => throw NotYet("Writing an indexed value");
 
-    public RawEntity Create(Type shape, ComponentSet components, RawEntity? scope = null, PlayerId? owner = null) => throw NotYet("Creating an entity");
 
     private static long Bits(RawEntity entity) => Unsafe.As<RawEntity, long>(ref entity);
 
