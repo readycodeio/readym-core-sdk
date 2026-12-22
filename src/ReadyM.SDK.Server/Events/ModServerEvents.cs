@@ -15,7 +15,7 @@ using ReadyM.SDK.Entities;
 namespace ReadyM.SDK.Server.Events;
 
 /// <summary>Hands the host's server events to mods, with the entity each one is about as its shape.</summary>
-internal sealed class ServerEvents : IServerEvents, IDisposable
+internal sealed class ModServerEvents : IServerEvents, IDisposable
 {
     public event Action<Player, Guid>? OnPlayerConnected;
     public event Action<Player, Guid, DisconnectReason>? OnPlayerDisconnected;
@@ -46,7 +46,7 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
     private UnsubscribeServerEventsDelegate? _unsubscribe;
     private bool _disposed;
 
-    public ServerEvents(
+    public ModServerEvents(
         IEntityApi entities,
         INetworkTime netTime,
         IChangeTrackingStore changeTracking,
@@ -63,7 +63,7 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
     public void Bind(NativeBinding binding)
     {
         if (_unsubscribe is not null)
-            throw new InvalidOperationException("ServerEvents is bound once, in BindServerEvents.");
+            throw new InvalidOperationException("ModServerEvents is bound once, in BindModServerEvents.");
 
         var subscribe = Marshal.GetDelegateForFunctionPointer<SubscribeServerEventsDelegate>(binding.Subscribe);
         _unsubscribe = Marshal.GetDelegateForFunctionPointer<UnsubscribeServerEventsDelegate>(binding.Unsubscribe);

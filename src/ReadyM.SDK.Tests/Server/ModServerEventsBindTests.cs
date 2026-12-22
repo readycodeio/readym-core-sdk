@@ -6,7 +6,7 @@ using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server;
 
-public class ServerEventsBindTests : IDisposable
+public class ModServerEventsBindTests : IDisposable
 {
     private readonly FakeRelay _relay = new();
     private readonly List<ServerEventHandlerDelegate> _subscribed = [];
@@ -16,7 +16,7 @@ public class ServerEventsBindTests : IDisposable
     private readonly SubscribeServerEventsDelegate _subscribe;
     private readonly UnsubscribeServerEventsDelegate _unsubscribe;
 
-    public ServerEventsBindTests()
+    public ModServerEventsBindTests()
     {
         _relay.RegisterShapes(typeof(FakeRelay).Assembly);
         _subscribe = _subscribed.Add;
@@ -25,10 +25,10 @@ public class ServerEventsBindTests : IDisposable
 
     public void Dispose() => _relay.Dispose();
 
-    private ServerEvents Build()
+    private ModServerEvents Build()
         => new(_relay.CreateEntityApi(), new StubNetworkTime(), new StubChangeTracking(), new FailOnErrorLogger());
 
-    private ServerEvents.NativeBinding Binding => new()
+    private ModServerEvents.NativeBinding Binding => new()
     {
         Subscribe = Marshal.GetFunctionPointerForDelegate(_subscribe),
         Unsubscribe = Marshal.GetFunctionPointerForDelegate(_unsubscribe),
