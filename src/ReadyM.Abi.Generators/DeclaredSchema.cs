@@ -16,12 +16,16 @@ internal static class DeclaredSchema
 {
     public const string FileName = "shapes.json";
 
+    /// <summary>The file a mod of the SDK before ships its shapes in, for SDK 2.0 mods: read as shapes.json is.</summary>
+    public const string BridgeFileName = "v1-schema.json";
+
     /// <summary>One file's declarations with the file they are in, for a diagnostic that points at a line of it.</summary>
     internal sealed record File(AdditionalText Source, SourceText Text, SchemaSet Schema, ImmutableArray<Diagnostic> Diagnostics);
 
     public static bool Reads(AdditionalText file) =>
         file.Path.EndsWith(".lua", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(System.IO.Path.GetFileName(file.Path), FileName, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(System.IO.Path.GetFileName(file.Path), FileName, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(System.IO.Path.GetFileName(file.Path), BridgeFileName, StringComparison.OrdinalIgnoreCase);
 
     public static File? Read(AdditionalText file, CancellationToken ct)
     {

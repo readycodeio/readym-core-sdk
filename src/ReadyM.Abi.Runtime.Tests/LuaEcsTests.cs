@@ -821,4 +821,47 @@ public sealed unsafe class LuaEcsTests : IDisposable
             ],
             _host.Log.Lines.Take(5).Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Told/main\.lua:\d+: ", "")));
     }
+
+    // --- A shape bridged from the SDK before ----------------------------------------------------------------------------
+
+    [Fact]
+    public void A_field_the_host_marks_read_only_is_read_and_its_write_refused()
+    {
+        // As the relay describes a shape held in a 1.0 component: no id to create with, and true in a field's fifth place
+        var (id, data) = _host.Ecs.DeclareShape("Game.Npc", 8);
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{}}, enums = {{}}, shapes = {{ [\"Game.Npc\"] = {{ components = {{ {id} }}, fields = {{ hp = {{ 1, 0, \"f32\", false, true }}, level = {{ 1, 4, \"i32\" }} }} }} }} }} }}",
+        ]);
+        _host.Ecs.Create(id);
+        *(float*)data = 12.5f;
+
+        var runtime = Runtime();
+        var path = Path.Combine(_root, "Bridged", "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """
+            local Npc, entities = readym.shapes["Game.Npc"], readym.entities
+            local mod = {}
+            function mod.start()
+                for npc in entities.query(Npc) do
+                    print(npc.hp, pcall(function() npc.hp = 1 end))
+                    npc.level = 7
+                    local kept = npc:keep()
+                    print(pcall(function() kept.hp = 1 end))
+                end
+                print(pcall(entities.create, Npc))
+            end
+            return mod
+            """.Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test.Bridged", Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        const string refused = "hp is held in a component of the SDK before, which SDK 2.0 mods read and cannot write yet";
+        Assert.Equal(
+            [$"12.5 false {refused}", $"false {refused}", "false entities.create: a mod cannot create entities of this shape"],
+            _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Bridged/main\.lua:\d+: ", "")));
+        Assert.Equal((12.5f, 7), (*(float*)data, *(int*)(data + 4)));
+    }
 }

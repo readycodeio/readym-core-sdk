@@ -425,4 +425,51 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
             _host.Log.Lines);
         _host.Destroy(_cs, instance);
     }
+
+    [Fact]
+    public void A_C_sharp_mod_reads_a_shape_bridged_from_the_SDK_before_through_types_from_its_file_and_cannot_write_it()
+    {
+        // What a 1.0 mod ships for SDK 2.0 mods: its shapes under names fixed for good, each saying where it is stored
+        const string bridge = """
+            { "mixins": [ { "name": "Game.Vitals", "stored": "Some.VitalsComponent",
+                            "fields": [ { "name": "hp", "kind": "f32", "stored": "_hp" }, { "name": "is_dead", "kind": "bool", "stored": "_dead" },
+                                        { "name": "nickname", "kind": "string", "stored": "_name" } ] } ],
+              "shapes": [ { "name": "Game.Npc", "stored": "", "fields": [], "includes": [ { "mixin": "Game.Vitals", "prefix": "" } ] } ] }
+            """;
+        var (folder, _, _, carried) = Build("Readers", """
+            using ReadyM.Abi.Server;
+            using ReadyM.SDK.Server.Entities;
+
+            public sealed class ReaderMod(ILog log, IEntities entities) : IAbiMod
+            {
+                public void Start()
+                {
+                    foreach (var npc in entities.Query<Game.Npc>())
+                        log.Info($"npc {(int)npc.Hp} dead {npc.IsDead}, as its mixin {(int)npc.As<Game.Vitals>().Hp}");
+
+                    var vitals = typeof(Game.Vitals);
+                    log.Info($"hp can be written: {vitals.GetProperty("Hp")!.CanWrite}; an inline string has a member: {vitals.GetProperty("Nickname") is not null}");
+                }
+
+                public void Update() { }
+            }
+            """, listed: [("/mods/Game/server/v1-schema.json", bridge)]);
+
+        Assert.Null(carried);   // what it read is another mod's: this assembly declares nothing
+        var schema = Read(bridge);
+        var types = Serve(schema);
+        // The server's rows for it: here laid out by the rule, on a relay wherever its own component has them
+        var shape = _host.Ecs.ShapeId("Game.Vitals");
+        _host.Ecs.Create(shape);
+        var row = (byte*)_host.Ecs.ColumnOf("Game.Vitals", "Game.Vitals");
+        *(float*)(row + _host.Ecs.FieldOffset("Game.Vitals", "hp")) = 42f;
+        row[_host.Ecs.FieldOffset("Game.Vitals", "is_dead")] = 1;
+
+        var (instance, code, message) = _host.Create(_cs, "Test.Readers", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+
+        Assert.Equal(["npc 42 dead True, as its mixin 42", "hp can be written: False; an inline string has a member: False"], _host.Log.Lines);
+        _host.Destroy(_cs, instance);
+    }
 }

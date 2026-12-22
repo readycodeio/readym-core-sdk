@@ -25,6 +25,7 @@ namespace
         uint8_t kind;
         const RmStruct* nested;   // K_STRUCT only
         bool indexed;             // found by its value: written through the host, which holds the index
+        bool read_only;           // held in a component of the SDK before: a write would skip what makes it replicate
     };
 
     // A struct of several fields, as a component nests one. fields_ref: Lua table, field name -> RmField* (light)
@@ -403,6 +404,9 @@ namespace
             lua_pop(L, 1);
             lua_geti(L, -1, at + 1);   // true for an indexed field
             field.indexed = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            lua_geti(L, -1, at + 2);   // true for a field SDK 2.0 mods read and cannot write
+            field.read_only = lua_toboolean(L, -1) != 0;
             lua_pop(L, 1);
 
             fields.push_back(field);
@@ -938,6 +942,9 @@ namespace
     // Any field of an entity: an indexed one goes to the host, which holds the index; the rest into memory at base
     void write_any(lua_State* L, RmEcs* ecs, uint64_t entity, int32_t component, const RmField* field, uint8_t* base, int valueIndex, const char* name)
     {
+        if (field->read_only)
+            luaL_error(L, "%s is held in a component of the SDK before, which SDK 2.0 mods read and cannot write yet", name);
+
         if (!field->indexed)
         {
             write_value(L, ecs, field, base + field->offset, valueIndex, name);
