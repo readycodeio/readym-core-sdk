@@ -313,4 +313,73 @@ public sealed class ShapeSchemaTests
             ],
             problems.Select(p => p.Message.StartsWith("Shape ") ? p.Message : $"{p.Declaration}: {p.Message}"));
     }
+
+    [Fact]
+    public void Options_state_what_is_indexed_and_what_a_shape_is_built_on_and_an_extension_adds_a_mixin_to_any_shape()
+    {
+        var schema = LuaSchemaParser.Parse("""
+            local Guarded = readym.mixin("Mod.Guarded", { guards = "i32", post = "string" }, { index = "post" })
+            local Flag = readym.shape("Mod.Flag", { number = "i32", label = "string", height = "f32" }, {
+                index = { "number", "label" },
+            })
+            local Banner = readym.shape("Mod.Banner", { "Mod.Guarded", width = "i32" }, { base = "Mod.Flag" })
+            readym.extend("Mod.Flag", "Other.Trapped")
+            readym.shape("Mod.BadOption", { x = "i32" }, { colour = "red" })
+            readym.shape("Mod.BadIndex", { x = "i32" }, { index = { "y" } })
+            readym.mixin("Mod.BadMixin", { x = "i32" }, { base = "Mod.Flag" })
+            """, out var errors);
+
+        Assert.Equal(
+            [
+                "7: Shape Mod.BadOption: colour is no option: a shape's are index and base",
+                "8: Shape Mod.BadIndex: index names y, which is no field of its own",
+                "9: Mixin Mod.BadMixin: base is no option: a mixin's is index",
+            ],
+            errors.Select(e => $"{e.Line}: {e.Message}"));
+        Assert.Equal(["number", "label"], schema.Shapes[0].Fields.Where(f => f.Indexed).Select(f => f.Name));
+        Assert.Equal(["post"], schema.Mixins.Single().Fields.Where(f => f.Indexed).Select(f => f.Name));
+        Assert.Equal("Mod.Flag", schema.Shapes[1].Base);
+        Assert.Equal([new ExtendSchema("Mod.Flag", "Other.Trapped", 6)], schema.Extends.Select(e => e with { Line = 6 }));
+
+        // The file form carries all of it
+        var read = ShapeSchemaJson.Read(ShapeSchemaJson.Write(schema), out var jsonErrors);
+        Assert.Empty(jsonErrors);
+        Assert.Equal(schema.Shapes[0].Fields, read.Shapes[0].Fields);
+        Assert.Equal(("Mod.Flag", new IncludeSchema("Mod.Guarded")), (read.Shapes[1].Base, read.Shapes[1].Includes.Single()));
+        Assert.Equal(schema.Mixins[0].Fields, read.Mixins.Single().Fields);
+        Assert.Equal(("Mod.Flag", "Other.Trapped"), (read.Extends.Single().Shape, read.Extends.Single().Mixin));
+    }
+
+    [Fact]
+    public void A_shape_built_on_another_holds_what_it_holds_and_extensions_are_held_without_being_shown()
+    {
+        var mine = LuaSchemaParser.Parse("""
+            readym.mixin("Mod.Guarded", { guards = "i32" })
+            readym.mixin("Mod.Trapped", { damage = "i32" })
+            readym.shape("Mod.Chest", { "Mod.Guarded", gold = "i32" })
+            readym.shape("Mod.Strongbox", { "Mod.Guarded", plating = "i32" }, { base = "Mod.Chest" })
+            readym.extend("Mod.Chest", "Mod.Trapped")
+            readym.shape("Mod.Loop", { x = "i32" }, { base = "Mod.Loop" })
+            readym.shape("Mod.Orphan", { x = "i32" }, { base = "Mod.Nowhere" })
+            readym.shape("Mod.Floaty", { x = "f32" }, { index = "x" })
+            readym.extend("Mod.Nowhere", "Mod.Trapped")
+            """, out var errors);
+        Assert.Empty(errors);
+        var types = SchemaTypes.Resolve([mine], out var problems);
+
+        Assert.Equal(
+            [
+                "Shape Mod.Floaty: field x cannot be indexed: an index takes a whole number, an enum or a string",
+                "Shape Mod.Loop is built on itself",
+                "Shape Mod.Orphan is built on Mod.Nowhere, a shape nothing here declares",
+                "Mod.Trapped extends Mod.Nowhere, a shape nothing here declares",
+            ],
+            problems.Select(p => p.Message));
+        var strongbox = mine.Shapes.Single(s => s.Name == "Mod.Strongbox");
+        Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded"], ShapeLayout.ComponentsOf(strongbox, types).Select(c => c.Component));
+        Assert.Equal(["plating", "gold", "guards"], ShapeLayout.ComponentsOf(strongbox, types).SelectMany(c => c.ShownAs));
+        // What extends the chest is held by a strongbox too, and shown by neither
+        Assert.Equal(["Mod.Strongbox", "Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(strongbox, types));
+        Assert.Equal(["Mod.Chest", "Mod.Guarded", "Mod.Trapped"], ShapeLayout.HeldBy(mine.Shapes.Single(s => s.Name == "Mod.Chest"), types));
+    }
 }

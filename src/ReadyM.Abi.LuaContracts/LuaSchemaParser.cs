@@ -21,7 +21,9 @@ namespace ReadyM.Abi.LuaContracts;
 /// Each table has to be a literal, so that the host knows the declaration before any mod runs and a C# mod can be
 /// compiled against it. Fields keep the order they are written in. A field's kind with a dot in it names a struct or an
 /// enum, which may be declared anywhere: later in the file, or by another mod. In a shape's table a name with no field
-/// name before it is a mixin the shape includes.
+/// name before it is a mixin the shape includes. A shape or mixin may state options in a third table, also a literal:
+/// <c>{ index = { "number", "label" }, base = "Other.Shape" }</c>. <c>readym.extend("Other.Shape", "My.Mixin")</c> adds
+/// a mixin to a shape, another mod's included.
 /// </summary>
 #if RM_GENERATOR
 internal
@@ -31,6 +33,87 @@ public
 static class LuaSchemaParser
 {
     private static readonly Regex Call = new(@"\breadym\s*\.\s*(shape|mixin|struct|enum)\s*\(\s*([""'])([^""'\n]*)\2\s*,\s*");
+
+    private static readonly Regex Extend = new(@"\breadym\s*\.\s*extend\s*\(\s*([""'])([^""'\n]*)\1\s*,\s*([""'])([^""'\n]*)\3\s*\)");
+    private static readonly Regex IndexOption = new(@"\bindex\s*=\s*(?:\{([^{}]*)\}|([""'][^""'\n]*[""']))");
+    private static readonly Regex BaseOption = new(@"\bbase\s*=\s*([""'])([^""'\n]*)\1");
+    private static readonly Regex Quoted = new(@"([""'])([^""'\n]*)\1");
+    private static readonly Regex OptionKey = new(@"(?:^|[{,;\s])([A-Za-z_]\w*)\s*=");
+
+    // The options table after a declaration's fields, when there is one: what is indexed, and what a shape is built on
+    private static bool Options(string text, ref int position, ref int line, string label, string name, bool shape, List<ShapeField> fields, out string? built, List<LuaContractError> problems)
+    {
+        built = null;
+        var at = position;
+        var atLine = line;
+        LuaTableReader.Skip(text, ref at, ref atLine);
+        if (at >= text.Length || text[at] != ',')
+            return true;
+
+        at++;
+        LuaTableReader.Skip(text, ref at, ref atLine);
+        if (at >= text.Length || text[at] != '{')
+        {
+            problems.Add(new LuaContractError(atLine, $"{label} {name}: its options must be a table written out here, such as {{ index = {{ \"number\" }} }}"));
+            return false;
+        }
+
+        var depth = 0;
+        var end = at;
+        for (; end < text.Length; end++)
+        {
+            if (text[end] == '{') depth++;
+            else if (text[end] == '}' && --depth == 0) break;
+        }
+
+        if (end >= text.Length)
+        {
+            problems.Add(new LuaContractError(atLine, $"{label} {name}: its options table is not closed"));
+            return false;
+        }
+
+        var options = text.Substring(at + 1, end - at - 1);
+        // Keys inside the index's own list are not options
+        var top = IndexOption.Replace(options, "index = 0");
+        foreach (Match key in OptionKey.Matches(top))
+        {
+            if (key.Groups[1].Value is "index" || shape && key.Groups[1].Value is "base")
+                continue;
+
+            problems.Add(new LuaContractError(atLine, $"{label} {name}: {key.Groups[1].Value} is no option{(shape ? ": a shape's are index and base" : ": a mixin's is index")}"));
+            return false;
+        }
+
+        var ok = true;
+        if (IndexOption.Match(options) is { Success: true } index)
+        {
+            foreach (Match indexed in Quoted.Matches(index.Groups[1].Success ? index.Groups[1].Value : index.Groups[2].Value))
+            {
+                var which = fields.FindIndex(f => f.Name == indexed.Groups[2].Value);
+                if (which < 0)
+                {
+                    problems.Add(new LuaContractError(atLine, $"{label} {name}: index names {indexed.Groups[2].Value}, which is no field of its own"));
+                    ok = false;
+                }
+                else
+                    fields[which] = fields[which] with { Indexed = true };
+            }
+        }
+
+        if (shape && BaseOption.Match(options) is { Success: true } based)
+        {
+            built = based.Groups[2].Value;
+            if (SchemaNames.DottedProblem("", built) is not null)
+            {
+                problems.Add(new LuaContractError(atLine, $"{label} {name}: base \"{built}\" is no shape's dotted name"));
+                ok = false;
+            }
+        }
+
+        line = atLine + options.Count(c => c == '\n');
+        position = end + 1;
+        return ok;
+    }
 
     public static SchemaSet Parse(string text, out IReadOnlyList<LuaContractError> errors)
     {
@@ -89,19 +172,35 @@ static class LuaSchemaParser
             else if (what == "shape")
             {
                 var includes = new List<IncludeSchema>();
-                if (SchemaNames.Fields(label, name, pairs, problems, includes) is { } fields)
-                    shapes.Add(new ShapeSchema(name, fields, line) { Includes = includes });
+                if (SchemaNames.Fields(label, name, pairs, problems, includes) is { } fields && Options(text, ref position, ref at, label, name, true, fields, out var built, problems))
+                    shapes.Add(new ShapeSchema(name, fields, line) { Includes = includes, Base = built });
             }
             else if (SchemaNames.Fields(label, name, pairs, problems) is { } fields)
             {
                 if (what == "mixin")
-                    mixins.Add(new MixinSchema(name, fields, line));
+                {
+                    if (Options(text, ref position, ref at, label, name, false, fields, out _, problems))
+                        mixins.Add(new MixinSchema(name, fields, line));
+                }
                 else
                     structs.Add(new StructSchema(name, fields, line));
             }
         }
 
-        return new SchemaSet(shapes, structs, enums) { Mixins = mixins };
+        var extends = new List<ExtendSchema>();
+        foreach (Match extend in Extend.Matches(text))
+        {
+            if (InComment(text, extend.Index))
+                continue;
+
+            var line = 1 + text.Take(extend.Index).Count(c => c == '\n');
+            if (SchemaNames.DottedProblem("", extend.Groups[2].Value) is not null || SchemaNames.DottedProblem("", extend.Groups[4].Value) is not null)
+                problems.Add(new LuaContractError(line, "readym.extend takes a shape's dotted name, then a mixin's"));
+            else
+                extends.Add(new ExtendSchema(extend.Groups[2].Value, extend.Groups[4].Value, line));
+        }
+
+        return new SchemaSet(shapes, structs, enums) { Mixins = mixins, Extends = extends };
     }
 
     // Whether the position sits after a -- on its own line

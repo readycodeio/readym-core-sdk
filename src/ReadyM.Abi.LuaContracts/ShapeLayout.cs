@@ -70,23 +70,57 @@ static class ShapeLayout
     }
 
     /// <summary>
-    /// The components an entity of the shape holds: its own fields first, under the shape's name, which every shape has
-    /// even with no field so that it is told apart from another including the same mixins; then each included mixin
-    /// under the mixin's name. Each field with the name the shape shows it by.
+    /// The components a shape shows fields of: its own first, under the shape's name, which every shape has even with
+    /// no field so that it is told apart from another holding the same mixins; then those of the shape it is built on,
+    /// that shape's own among them; then each included mixin under the mixin's name. Each field with the name the
+    /// shape shows it by. A component reached twice is held once.
     /// </summary>
     public static List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)> ComponentsOf(ShapeSchema shape, SchemaTypes types)
     {
-        var components = new List<(string, IReadOnlyList<ShapeField>, List<string>)>
+        var components = new List<(string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs)>
         {
             (shape.Name, shape.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(shape.Fields, f => f.Name))),
         };
+
+        void Add((string Component, IReadOnlyList<ShapeField> Fields, List<string> ShownAs) component)
+        {
+            if (!components.Exists(c => c.Component == component.Component))
+                components.Add(component);
+        }
+
+        if (shape.Base is not null)
+        {
+            var built = types.Shape(shape.Base) ?? throw new InvalidOperationException($"Shape {shape.Name} is built on {shape.Base}, which was never resolved");
+            foreach (var component in ComponentsOf(built, types))
+                Add(component);
+        }
+
         foreach (var include in shape.Includes)
         {
             var mixin = types.Mixin(include.Mixin) ?? throw new InvalidOperationException($"Shape {shape.Name} includes {include.Mixin}, which was never resolved");
-            components.Add((mixin.Name, mixin.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(mixin.Fields, f => SchemaTypes.Shown(include, f)))));
+            Add((mixin.Name, mixin.Fields, System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(mixin.Fields, f => SchemaTypes.Shown(include, f)))));
         }
 
         return components;
+    }
+
+    /// <summary>
+    /// Every component an entity of the shape holds: what it shows, and the mixins other mods added to it or to a shape
+    /// it is built on, which it holds without showing. This is what the server registers the shape as.
+    /// </summary>
+    public static List<string> HeldBy(ShapeSchema shape, SchemaTypes types)
+    {
+        var held = System.Linq.Enumerable.ToList(System.Linq.Enumerable.Select(ComponentsOf(shape, types), c => c.Component));
+        for (var at = shape; at is not null; at = types.Shape(at.Base))
+        {
+            foreach (var mixin in types.ExtendersOf(at.Name))
+            {
+                if (!held.Contains(mixin))
+                    held.Add(mixin);
+            }
+        }
+
+        return held;
     }
 
     /// <summary>A field's size and alignment. The types must have resolved: a struct nobody declares has no size.</summary>

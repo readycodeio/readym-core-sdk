@@ -21,6 +21,8 @@ sealed class SchemaTypes
     private readonly Dictionary<string, StructSchema> _structs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, EnumSchema> _enums = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MixinSchema> _mixins = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ShapeSchema> _shapes = new(StringComparer.Ordinal);
+    private readonly List<ExtendSchema> _extends = [];
 
     private SchemaTypes()
     {
@@ -37,6 +39,12 @@ sealed class SchemaTypes
     public MixinSchema? Mixin(string? name) => name is not null && _mixins.TryGetValue(name, out var found) ? found : null;
 
     public IEnumerable<MixinSchema> Mixins => _mixins.Values;
+
+    /// <summary>A shape by its name, for the one another is built on.</summary>
+    public ShapeSchema? Shape(string? name) => name is not null && _shapes.TryGetValue(name, out var found) ? found : null;
+
+    /// <summary>The mixins mods added to the shape itself, each once, in the order they were read.</summary>
+    public IEnumerable<string> ExtendersOf(string shape) => _extends.Where(e => e.Shape == shape).Select(e => e.Mixin).Distinct();
 
     /// <summary>
     /// The types of all the sets together. A problem names the declaration it is in: a type name declared twice, a field
@@ -88,6 +96,22 @@ sealed class SchemaTypes
             }
         }
 
+        foreach (var shape in all.SelectMany(s => s.Shapes))
+        {
+            if (!types._shapes.ContainsKey(shape.Name))
+                types._shapes.Add(shape.Name, shape);
+        }
+
+        // An index takes a whole number, an enum or a string
+        foreach (var (owner, what, fields) in all.SelectMany(s => s.Mixins.Select(d => (d.Name, "Mixin", d.Fields)).Concat(s.Shapes.Select(d => (d.Name, "Shape", d.Fields)))))
+        {
+            foreach (var field in fields.Where(f => f.Indexed && (f.Kind is ShapeKind.Bool or ShapeKind.F32 or ShapeKind.F64 || f.Kind == ShapeKind.Named && types.Struct(f.Type) is not null)))
+            {
+                found.Add((owner, $"{what} {owner}: field {field.Name} cannot be indexed: an index takes a whole number, an enum or a string"));
+                unusable.Add(owner);
+            }
+        }
+
         foreach (var (owner, what, fields) in all.SelectMany(s => s.Structs.Select(d => (d.Name, "Struct", d.Fields)).Concat(s.Mixins.Select(d => (d.Name, "Mixin", d.Fields))).Concat(s.Shapes.Select(d => (d.Name, "Shape", d.Fields)))))
         {
             foreach (var field in fields.Where(f => f.Kind == ShapeKind.Named && types.Struct(f.Type) is null && types.Enum(f.Type) is null))
@@ -121,6 +145,39 @@ sealed class SchemaTypes
                 }
             }
         } while (grew);
+
+        // A base is a shape, and no shape is built on itself
+        foreach (var shape in all.SelectMany(s => s.Shapes).Where(s => s.Base is not null && !unusable.Contains(s.Name)))
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal) { shape.Name };
+            for (var at = shape.Base; at is not null; at = types.Shape(at)!.Base)
+            {
+                if (types.Shape(at) is null)
+                {
+                    found.Add((shape.Name, $"Shape {shape.Name} is built on {at}, a shape nothing here declares"));
+                    unusable.Add(shape.Name);
+                    break;
+                }
+
+                if (!seen.Add(at))
+                {
+                    found.Add((shape.Name, $"Shape {shape.Name} is built on itself"));
+                    unusable.Add(shape.Name);
+                    break;
+                }
+            }
+        }
+
+        // An extension names a shape and a mixin; one that names neither is its own problem, under the shape's name
+        foreach (var extend in all.SelectMany(s => s.Extends))
+        {
+            if (types.Shape(extend.Shape) is null)
+                found.Add((extend.Mixin, $"{extend.Mixin} extends {extend.Shape}, a shape nothing here declares"));
+            else if (types.Mixin(extend.Mixin) is null)
+                found.Add((extend.Shape, $"{extend.Shape} is extended with {extend.Mixin}, a mixin nothing here declares"));
+            else
+                types._extends.Add(extend);
+        }
 
         // Includes: each names a mixin that can be used, and nothing the shape shows has two meanings
         foreach (var shape in all.SelectMany(s => s.Shapes).Where(s => !unusable.Contains(s.Name)))

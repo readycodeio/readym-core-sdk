@@ -15,7 +15,18 @@ public
 sealed record ShapeSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line)
 {
     public IReadOnlyList<IncludeSchema> Includes { get; init; } = [];
+
+    /// <summary>The shape this one is built on: it holds what that one holds, and is matched by a query for it.</summary>
+    public string? Base { get; init; }
 }
+
+/// <summary>A mixin added to a shape by a mod that need not be the shape's: every entity of the shape holds it.</summary>
+#if RM_GENERATOR
+internal
+#else
+public
+#endif
+sealed record ExtendSchema(string Shape, string Mixin, int Line);
 
 /// <summary>
 /// A mixin: fields under a dotted name, as a shape's, with no entity of its own. One component, named as the mixin,
@@ -48,7 +59,14 @@ internal
 #else
 public
 #endif
-sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null);
+sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null)
+{
+    /// <summary>
+    /// Whether entities are found by this field's value. Any number of a shape's or a mixin's fields may be, each on
+    /// its own; only an integer, an enum or a string can. The host holds the index, so it is written through the host.
+    /// </summary>
+    public bool Indexed { get; init; }
+}
 
 /// <summary>What a public shape's field may hold: a blittable value, a boolean as one byte, or a string the host keeps.</summary>
 #if RM_GENERATOR
@@ -113,6 +131,8 @@ sealed record SchemaSet(IReadOnlyList<ShapeSchema> Shapes, IReadOnlyList<StructS
 
     public IReadOnlyList<MixinSchema> Mixins { get; init; } = [];
 
-    public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0 && Mixins.Count == 0;
+    public IReadOnlyList<ExtendSchema> Extends { get; init; } = [];
+
+    public bool IsEmpty => Shapes.Count == 0 && Structs.Count == 0 && Enums.Count == 0 && Mixins.Count == 0 && Extends.Count == 0;
 }
 
