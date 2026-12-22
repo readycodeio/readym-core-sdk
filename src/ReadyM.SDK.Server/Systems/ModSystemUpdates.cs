@@ -8,8 +8,8 @@ namespace ReadyM.SDK.Server.Systems;
 
 /// <summary>
 /// The one central per-frame service system, before any mod's system: the switch phase first, then the updates of the
-/// [Service]s that declared one. Built by the driver's RegisterSystemTickCallbacksFixMe in Bind step 5 with the other
-/// mod systems, which builds every [Service].
+/// [Service]s that declared one. Built with the other mod systems when the BindModTickSystems step resolves
+/// ModTickSystems, which builds every [Service].
 /// </summary>
 /// <remarks>Game thread: OnUpdate runs on the ECS loop's thread.</remarks>
 internal sealed class ModSystemUpdates : ModSystemBase

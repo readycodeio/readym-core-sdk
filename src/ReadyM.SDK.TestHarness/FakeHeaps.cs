@@ -75,7 +75,7 @@ internal sealed class PinnedHeap<T> : FakeHeap where T : struct
 
 /// <summary>
 /// A heap a mod owns: may hold managed references, so it is addressed by heap handle and index and
-/// never by address. This is the branch <c>ServerEntityApi.SlotRef</c> takes when HeapSelf is set.
+/// never by address. This is the branch <c>ModServerEntityApi.SlotRef</c> takes when HeapSelf is set.
 /// </summary>
 internal sealed class ManagedHeap<T> : FakeHeap where T : struct
 {

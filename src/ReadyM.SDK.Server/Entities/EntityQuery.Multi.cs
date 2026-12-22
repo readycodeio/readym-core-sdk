@@ -11,12 +11,12 @@ public readonly ref struct EntityQuery<T1, T2>
     where T1 : struct, IArchetypeQueryable
     where T2 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components);
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(ModServerEntityApi api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -38,11 +38,11 @@ public readonly ref struct EntityQuery<T1, T2>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(ModServerEntityApi? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.
@@ -94,12 +94,12 @@ public readonly ref struct EntityQuery<T1, T2, T3>
     where T2 : struct, IArchetypeMixin
     where T3 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components);
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(ModServerEntityApi api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -121,11 +121,11 @@ public readonly ref struct EntityQuery<T1, T2, T3>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(ModServerEntityApi? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.
@@ -179,12 +179,12 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4>
     where T3 : struct, IArchetypeMixin
     where T4 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components);
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(ModServerEntityApi api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -206,11 +206,11 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(ModServerEntityApi? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.
@@ -266,12 +266,12 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5>
     where T4 : struct, IArchetypeMixin
     where T5 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components, default(T5).Components);
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(ModServerEntityApi api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -293,11 +293,11 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(ModServerEntityApi? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.
@@ -355,12 +355,12 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5, T6>
     where T5 : struct, IArchetypeMixin
     where T6 : struct, IArchetypeMixin
 {
-    private readonly ServerEntityApi? _api;
+    private readonly ModServerEntityApi? _api;
 
     // Combined once per instantiation: Combine allocates, and a query must not.
     private static readonly ComponentSet Components = ComponentSet.Combine(default(T1).Components, default(T2).Components, default(T3).Components, default(T4).Components, default(T5).Components, default(T6).Components);
 
-    internal EntityQuery(ServerEntityApi api) => _api = api;
+    internal EntityQuery(ModServerEntityApi api) => _api = api;
 
     /// <summary>
     /// Narrows the query to one dimension: its area and cell scopes and what they hold, not the shared entities.
@@ -382,11 +382,11 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5, T6>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public struct IdentityEnumerator : IDisposable
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly EntityBuffer? _buffer;
         private int _index;
 
-        internal IdentityEnumerator(ServerEntityApi? api, ComponentSet components)
+        internal IdentityEnumerator(ModServerEntityApi? api, ComponentSet components)
         {
             // A query nobody gave a world to matches nothing, so a property can hand one out
             // when there is nothing to look in.

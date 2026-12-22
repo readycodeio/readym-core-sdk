@@ -7,7 +7,7 @@ namespace ReadyM.Relay.Server.Sdk.Players;
 /// <summary>
 /// Provides access to player events and actions on the server.
 /// </summary>
-internal class PlayerApi : IPlayers
+internal class ModPlayerApi : IPlayers
 {
     public struct NativeBinding
     {
@@ -132,5 +132,6 @@ internal class PlayerApi : IPlayers
     }
 
     private static T Bound<T>(T? member) where T : Delegate
-        => member ?? throw new InvalidOperationException("PlayerApi is bound in BindPlayerApi, and was called before it.");
+        => member ?? throw new InvalidOperationException(
+            "ModPlayerApi is bound in BindModPlayerApi, and was called before it.");
 }

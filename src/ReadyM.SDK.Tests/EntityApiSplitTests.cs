@@ -25,9 +25,9 @@ public class EntityApiSplitTests
     public void Only_the_clients_interface_has_a_Predict()
     {
         Assert.Empty(typeof(IEntityApi).GetMethods().Where(method => method.Name == "Predict"));
-        Assert.Empty(typeof(ServerEntityApi).GetMethods(AllMembers).Where(method => method.Name == "Predict"));
+        Assert.Empty(typeof(ModServerEntityApi).GetMethods(AllMembers).Where(method => method.Name == "Predict"));
 
-        var serverTypes = typeof(ServerEntityApi).Assembly.GetTypes();
+        var serverTypes = typeof(ModServerEntityApi).Assembly.GetTypes();
 
         Assert.Empty(serverTypes.SelectMany(type => type.GetMethods(AllMembers)).Where(method => method.Name == "Predict"));
         Assert.Empty(serverTypes.SelectMany(type => type.GetProperties(AllMembers)).Where(property => property.Name.StartsWith("Predict", StringComparison.Ordinal)));
@@ -41,7 +41,7 @@ public class EntityApiSplitTests
 
     [Fact]
     public void The_server_api_is_the_servers_interface()
-        => Assert.True(typeof(IServerEntityApi).IsAssignableFrom(typeof(ServerEntityApi)));
+        => Assert.True(typeof(IServerEntityApi).IsAssignableFrom(typeof(ModServerEntityApi)));
 
     [Fact]
     public void The_client_api_is_the_clients_interface()
