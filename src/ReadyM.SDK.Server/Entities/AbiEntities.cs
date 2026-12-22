@@ -52,11 +52,13 @@ internal sealed class AbiEntities : IEntities
 
     public bool Delete<T>(in T shape) where T : IEntityShape, allows ref struct => _api.Delete(shape.Handle.RawEntity);
 
-    // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
+    // FixMe(2026-12-22-lua-poc-milestone-9): creating in a scope or for an owner refuses. It waits on ownership, which comes
+    // with replication, and on exported shapes being saved.
     public T Create<T>(Scope scope) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
     public T Create<T>(Scope scope, PlayerId owner) where T : struct, IArchetype => throw AbiEntityApi.NotYet("Creating an entity in a scope");
 
     // An exported shape is found through the lookup generated on it, one per indexed field: Chest.TryFindBySerial
+    // FixMe(2026-12-22-lua-poc-milestone-7c): the SDK's own lookup refuses. It is for the game's shapes, ported with them.
     public bool TryLookup<T, TKey>(TKey key, out T shape) where T : struct, IArchetypeQueryable, IIndexed<TKey>
         => throw AbiEntityApi.NotYet("A lookup of one of the game's own shapes by an indexed value");
 
@@ -74,7 +76,8 @@ internal sealed class AbiEntities : IEntities
     public void EndResidency(in EntityHandle handle) => _api.EndResidency(handle.RawEntity);
     public bool IsResident(in EntityHandle handle) => _api.IsResident(handle.RawEntity);
 
-    // A cell named by its id is a struct of inline texts, which the host ABI cannot carry yet
+    // FixMe(2026-12-22-lua-poc-milestone-8): a cell named by its id is a struct of inline texts, which the host ABI cannot
+    // carry. It comes with the kinds the services need.
     public void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
     public void MakeResident(in EntityHandle handle, FullCellId cellId) => throw AbiEntityApi.NotYet("Making an entity a resident of a cell named by its id");
 }

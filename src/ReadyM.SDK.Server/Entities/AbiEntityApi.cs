@@ -191,7 +191,7 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
         return Unsafe.As<long, RawEntity>(ref created);
     }
 
-    // FixMe(2026-12-21-lua-poc-milestone-7): everything below refuses. Each is ported with the host function it needs.
+    // Over the host functions the 1.0 host answers the same questions with
     public EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
     {
         if (dimension is { } only)
@@ -236,6 +236,8 @@ internal sealed unsafe class AbiEntityApi(IEcs ecs) : IServerQueries
 
     internal bool IsResident(RawEntity entity) => ecs.IsResident(Bits(entity));
 
+    // FixMe(2026-12-22-lua-poc-milestone-7c): the SDK's own lookup and indexed write of the game's shapes refuse. They work on
+    // typed indexed components, which come to SDK 2.0 mods with the game's own shapes.
     public bool TryFindByIndex<TComponent, TKey>(TKey key, out RawEntity entity) where TComponent : struct, IIndexedComponent<TKey>
         => throw NotYet("A lookup by an indexed value");
 
