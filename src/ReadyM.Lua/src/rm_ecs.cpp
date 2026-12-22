@@ -1287,6 +1287,22 @@ namespace
         return 1;
     }
 
+    // readym.extend(shape, mixin): the server read it from this file and gave every entity of the shape the mixin, before
+    // any Lua ran. At run time it only has to name the two
+    int readym_extend(lua_State* L)
+    {
+        for (int i = 1; i <= 2; i++)
+        {
+            const char* name = luaL_checkstring(L, i);
+            lua_pushvalue(L, i);
+            lua_rawget(L, lua_upvalueindex(1));
+            if (lua_isnil(L, -1))
+                return luaL_error(L, "readym.extend: the server knows no %s %s", i == 1 ? "shape" : "mixin", name);
+            lua_pop(L, 1);
+        }
+        return 0;
+    }
+
     // readym.vector2(x, y), readym.vector3(x, y, z), readym.quaternion(x, y, z, w): a value of the core's struct, the
     // members left out zero
     int core_vector(lua_State* L)
@@ -1540,6 +1556,9 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
     lua_pushvalue(L, shapes);
     lua_pushcclosure(L, readym_mixin, 1);
     lua_setfield(L, readymIndex, "mixin");
+    lua_pushvalue(L, shapes);
+    lua_pushcclosure(L, readym_extend, 1);
+    lua_setfield(L, readymIndex, "extend");
 
     lua_pushlightuserdata(L, ecs);
     lua_pushcclosure(L, readym_struct, 1);

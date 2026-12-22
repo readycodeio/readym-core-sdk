@@ -289,6 +289,12 @@ internal static class ShapeEmitter
         sb.AppendLine();
         sb.AppendLine($"        public {self} Keep() => new(Handle);");
         sb.AppendLine();
+        sb.AppendLine("        /// <summary>Whether the entity is also that shape or holds that mixin.</summary>");
+        sb.AppendLine($"        public bool Is<T>() where T : struct, {Sdk}.Archetypes.IArchetypeQueryable => Handle.Is<T>();");
+        sb.AppendLine();
+        sb.AppendLine("        /// <summary>The row's entity as another shape it is, or as a mixin it holds.</summary>");
+        sb.AppendLine($"        public T As<T>() where T : struct, {Sdk}.Archetypes.IArchetypeQueryable => Handle.As<T>();");
+        sb.AppendLine();
         sb.AppendLine("        // A component's type is one byte, so its index is a byte offset: the row is the server's stride times the index");
         for (var i = 0; i < held.Count; i++)
         {

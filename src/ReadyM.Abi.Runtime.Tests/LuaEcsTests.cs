@@ -746,6 +746,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 print(pcall(entities.find, "name", "North"))
                 print(pcall(function() return entities.query(Tower):select("name") end))
                 print(pcall(function() return entities.query(Tower):select(Guarded.post) end))
+                print(pcall(readym.extend, "Test.Tower", "Test.Guarded"), pcall(readym.extend, "Test.Tower", "Test.Nope"))
             end
             return mod
             """);
@@ -766,6 +767,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 "false entities.find takes a field and a value: write the field as a member of its shape, such as Flag.label",
                 "false select takes fields, not string: write the field as a member of its shape, such as Flag.label",
                 "false select: a field of another shape than the one queried",
+                "true false readym.extend: the server knows no mixin Test.Nope",
             ],
             _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Found/main\.lua:\d+: ", "")));
         Assert.Equal(2, _host.Ecs.CountOf("Test.Tower"));   // the tower whose number was taken did not stay behind

@@ -65,6 +65,8 @@ internal static class DeclaredSchema
             })],
             Extends = [.. here.Extends.Select(extend => extend with { Shape = Known(extend.Shape, shapeNames) })],
         };
+        // What a referenced mod adds to a shape this build never sees is that mod's business with the server, not this one's
+        referenced = [.. referenced.Select(set => set with { Extends = [.. set.Extends.Where(e => shapeNames.Contains(e.Shape) && mixins.Contains(e.Mixin))] })];
         sets = [.. read.Select(f => f.Schema), here, .. referenced];
 
         var types = SchemaTypes.Resolve(sets, out var problems);
