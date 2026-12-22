@@ -447,10 +447,10 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
                     foreach (var npc in entities.Query<Game.Npc>())
                         log.Info($"npc {(int)npc.Hp} dead {npc.IsDead}, as its mixin {(int)npc.As<Game.Vitals>().Hp}");
 
-                    var vitals = typeof(Game.Vitals);
-                    log.Info($"an inline string has a member: {vitals.GetProperty("Nickname") is not null}");
                     foreach (var npc in entities.Query<Game.Npc>())
                     {
+                        // A string is read in the form the host says it is stored in, and has no setter
+                        log.Info($"nickname {npc.Nickname}, writable: {typeof(Game.Vitals).GetProperty("Nickname")!.CanWrite}");
                         try { npc.Hp = 1; } catch (System.NotSupportedException e) { log.Info(e.Message); }
                     }
                 }
@@ -468,6 +468,7 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
         var row = (byte*)_host.Ecs.ColumnOf("Game.Vitals", "Game.Vitals");
         *(float*)(row + _host.Ecs.FieldOffset("Game.Vitals", "hp")) = 42f;
         row[_host.Ecs.FieldOffset("Game.Vitals", "is_dead")] = 1;
+        *(int*)(row + _host.Ecs.FieldOffset("Game.Vitals", "nickname")) = _host.Ecs.Intern("Brenna");   // this host keeps its text
 
         var (instance, code, message) = _host.Create(_cs, "Test.Readers", folder, entry: null);
         Assert.True(instance != 0, $"{code}: {message}");
@@ -476,11 +477,65 @@ public sealed unsafe class CSharpFrontEndTests : IDisposable
         Assert.Equal(
             [
                 "npc 42 dead True, as its mixin 42",
-                "an inline string has a member: False",
+                "nickname Brenna, writable: False",
                 // This server gave the field no write recipe, so it stays read only
                 "This field is held in a component of the SDK before and has no write recipe on this server: SDK 2.0 mods read it and cannot write it yet.",
             ],
             _host.Log.Lines);
+        _host.Destroy(_cs, instance);
+    }
+
+    [Fact]
+    public void A_C_sharp_mod_reads_a_bridged_struct_as_a_view_of_the_row_and_a_shifted_number_as_its_value()
+    {
+        // As the host's own file bridges a cell: its id a value of several parts, stored in a type of the server's own
+        const string bridge = """
+            { "core": true,
+              "structs": [ { "name": "ReadyM.FullCellId", "stored": "Some.FullCellId",
+                             "fields": [ { "name": "area_id", "kind": "string", "stored": "_areaId._id" }, { "name": "cell_id", "kind": "string", "stored": "_cellId._id" },
+                                         { "name": "dimension", "kind": "i32", "stored": "_dimension._stored", "bias": 2 } ] } ],
+              "shapes": [ { "name": "ReadyM.Cell", "stored": "Some.CellScopeComponent",
+                            "fields": [ { "name": "full_cell_id", "kind": "ReadyM.FullCellId", "stored": "_fullCellId" }, { "name": "master_client", "kind": "u16", "stored": "_masterClient" },
+                                        { "name": "layer", "kind": "i32", "stored": "_layer._stored", "bias": 2 } ] } ] }
+            """;
+        var (folder, _, _, _) = Build("Cells", """
+            using ReadyM.Abi.Server;
+            using ReadyM.SDK.Server.Entities;
+
+            public sealed class CellMod(ILog log, IEntities entities) : IAbiMod
+            {
+                public void Start()
+                {
+                    foreach (var cell in entities.Query<ReadyM.Cell>())
+                    {
+                        var id = cell.FullCellId;
+                        log.Info($"{id.CellId} in {id.AreaId}, dimension {id.Dimension}, layer {cell.Layer}, simulated by {cell.MasterClient}");
+
+                        // Kept past the loop, the same view over the row the host locates
+                        var kept = cell.Keep();
+                        log.Info($"kept: {kept.FullCellId.CellId}, {kept.FullCellId.Dimension}");
+                        log.Info($"written: {typeof(ReadyM.Cell).GetProperty("Layer")!.CanWrite} {typeof(ReadyM.Cell).GetProperty("FullCellId")!.CanWrite}");
+                    }
+                }
+
+                public void Update() { }
+            }
+            """, listed: [("/relay/v1-schema.json", bridge)]);
+
+        Serve(Read(bridge));
+        _host.Ecs.Create(_host.Ecs.ShapeId("ReadyM.Cell"));
+        var row = (byte*)_host.Ecs.ColumnOf("ReadyM.Cell", "ReadyM.Cell");
+        *(int*)(row + _host.Ecs.FieldOffset("ReadyM.Cell", "full_cell_id.area_id")) = _host.Ecs.Intern("Tamriel");
+        *(int*)(row + _host.Ecs.FieldOffset("ReadyM.Cell", "full_cell_id.cell_id")) = _host.Ecs.Intern("Anvil");
+        *(int*)(row + _host.Ecs.FieldOffset("ReadyM.Cell", "full_cell_id.dimension")) = 2;   // dimension 0, kept shifted
+        *(int*)(row + _host.Ecs.FieldOffset("ReadyM.Cell", "layer")) = 7;
+        *(ushort*)(row + _host.Ecs.FieldOffset("ReadyM.Cell", "master_client")) = 513;
+
+        var (instance, code, message) = _host.Create(_cs, "Test.Cells", folder, entry: null);
+        Assert.True(instance != 0, $"{code}: {message}");
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(_cs, instance, RmPhase.Start));
+
+        Assert.Equal(["Anvil in Tamriel, dimension 0, layer 5, simulated by 513", "kept: Anvil, 0", "written: False False"], _host.Log.Lines);
         _host.Destroy(_cs, instance);
     }
 

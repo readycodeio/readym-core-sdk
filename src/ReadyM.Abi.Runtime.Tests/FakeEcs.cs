@@ -126,13 +126,43 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         if (!_declared.TryGetValue(component, out var found))
             return -1;
 
-        ShapeLayout.Of(found.Fields, found.Types, out var offsets, out _);
-        return found.Fields.Select((f, i) => f.Name == field ? offsets[i] : -1).DefaultIfEmpty(-1).Max();
+        // A part of a struct by its path. This host has no type of its own to store a bridged struct in, so it lays
+        // one out by the rule, as it does everything
+        var fields = found.Fields;
+        var offset = 0;
+        var parts = field.Split('.');
+        for (var at = 0; at < parts.Length; at++)
+        {
+            ShapeLayout.Of(fields, found.Types, out var offsets, out _);
+            var index = fields.Select((f, i) => f.Name == parts[at] ? i : -1).DefaultIfEmpty(-1).Max();
+            if (index < 0)
+                return -1;
+
+            offset += offsets[index];
+            if (at + 1 < parts.Length)
+            {
+                if (found.Types.Struct(fields[index].Type) is not { } inside)
+                    return -1;
+
+                fields = inside.Fields;
+            }
+        }
+
+        return offset;
     }
 
-    public long FieldType(string component, string field) =>
-        _declared.TryGetValue(component, out var found) && found.Fields.FirstOrDefault(f => f.Name == field) is { } declared
-            ? ShapeLayout.TypeHash(declared, found.Types) : 0;
+    public long FieldType(string component, string field)
+    {
+        if (!_declared.TryGetValue(component, out var found))
+            return 0;
+
+        var parts = field.Split('.');
+        var declared = found.Fields.FirstOrDefault(f => f.Name == parts[0]);
+        foreach (var part in parts.Skip(1))
+            declared = found.Types.Struct(declared?.Type)?.Fields.FirstOrDefault(f => f.Name == part);
+
+        return declared is null ? 0 : ShapeLayout.TypeHash(declared, found.Types);
+    }
 
     private Chunk NewChunk(string[] names, int[] strides, int capacity)
     {

@@ -47,6 +47,24 @@ public static unsafe class DeclaredShapeAccess
     public static bool TryFind(Type component, int offset, long key, out EntityHandle found) => Api.TryFind(component, offset, key, out found);
 
     /// <summary>A string as an index's key: the identifier the server keeps for the text.</summary>
+    /// <summary>
+    /// A string of a declared shape, in whichever form the host said it is stored in when the mod bound: 0 as the
+    /// identifier of text the host keeps, otherwise text lying inline in the component: its length in bytes, whether it
+    /// is UTF-16, then the bytes.
+    /// </summary>
+    public static string Text(ref byte field, int form)
+    {
+        if (form == 0)
+            return Unsafe.As<byte, HostString>(ref field).ToString();
+
+        int length = field;
+        if (length == 0)
+            return "";
+
+        var bytes = new ReadOnlySpan<byte>(Unsafe.AsPointer(ref Unsafe.Add(ref field, 2)), length);
+        return Unsafe.Add(ref field, 1) != 0 ? new string(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, char>(bytes)) : System.Text.Encoding.UTF8.GetString(bytes);
+    }
+
     public static long Key(string? text) => string.IsNullOrEmpty(text) ? 0 : Api.Intern(text);
 
     /// <summary>The handle of an entity the host named, for a handler.</summary>

@@ -93,7 +93,37 @@ public static class V1SchemaWriter
             if (twice.Count > 0)
                 throw new InvalidOperationException($"Two declarations would be named {string.Join(", ", twice)}");
 
-            return new SchemaSet(shapes, structs, []) { Mixins = mixins, Extends = extends, Core = core is null };
+            return new SchemaSet(shapes, structs, []) { Mixins = mixins, Extends = Fitted(extends, new SchemaSet(shapes, structs, []) { Mixins = mixins, Core = core is null }), Core = core is null };
+        }
+
+        // In the SDK before, what extends a shape is held by it and shows nothing on it, so two may use one name. Here an
+        // extension shows: one whose field the shape shows already is given its mixin's name as its prefix
+        private List<ExtendSchema> Fitted(List<ExtendSchema> extends, SchemaSet without)
+        {
+            var types = SchemaTypes.Resolve(core is null ? [without] : [core, without], out _);
+            var shown = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            var fitted = new List<ExtendSchema>();
+            foreach (var extend in extends)
+            {
+                if (types.Shape(extend.Shape) is not { } shape || types.Mixin(extend.Mixin) is not { } mixin)
+                {
+                    LeftOut.Add($"{extend.Mixin}: its extension of {extend.Shape}, which is not in the schema");
+                    continue;
+                }
+
+                if (!shown.TryGetValue(shape.Name, out var names))
+                    shown[shape.Name] = names = new HashSet<string>(ShapeLayout.ComponentsOf(shape, types).SelectMany(c => c.ShownAs), StringComparer.Ordinal);
+
+                var as_ = extend;
+                if (mixin.Fields.Any(f => names.Contains(SchemaTypes.Shown(new IncludeSchema(mixin.Name, as_.Prefix), f))))
+                    as_ = extend with { Prefix = Names.Snake(mixin.Name.Substring(mixin.Name.LastIndexOf('.') + 1)) };
+
+                foreach (var field in mixin.Fields)
+                    names.Add(SchemaTypes.Shown(new IncludeSchema(mixin.Name, as_.Prefix), field));
+                fitted.Add(as_);
+            }
+
+            return fitted;
         }
 
         // <prefix>.<Name>, a trailing "Mixin" dropped: RefIdMixin is Oblivion.RefId. It is kept where the SDK has a shape of
