@@ -49,6 +49,28 @@ typedef struct rm_error
     char message[RM_ERROR_MESSAGE_CAPACITY];   /* NUL-terminated UTF-8 */
 } rm_error;
 
+/* What a write of one field is, as the host says it. Applied to the row of the field's component and the row of its
+   times: when the stored value differs from the new one by test, store it and set bit in the dirty mask, and in the API
+   mask when api_offset is not -1; then, changed or not, copy *clock to the field's time when time_component is not -1. */
+#define RM_TEST_EXACT 0
+#define RM_TEST_SCALAR 1   /* a float or a double within tolerance; a change from or to zero always counts */
+#define RM_TEST_VECTOR 2   /* floats: the squared distance within tolerance, and so does any member from or to zero */
+
+typedef struct rm_write_recipe
+{
+    int32_t value_offset;
+    uint8_t value_size;
+    uint8_t test;
+    uint8_t mask_size;       /* 1, 2, 4 or 8; 0 when the component has no masks */
+    uint8_t bit;
+    float tolerance;
+    int32_t dirty_offset;
+    int32_t api_offset;
+    int32_t time_component;
+    int32_t time_offset;
+    int64_t clock;           /* the address of the host's current network time, a uint32_t */
+} rm_write_recipe;
+
 typedef struct rm_call
 {
     uint64_t fn;

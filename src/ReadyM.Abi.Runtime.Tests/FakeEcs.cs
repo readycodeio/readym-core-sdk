@@ -341,6 +341,44 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         }
     }
 
+    // --- Write recipes -----------------------------------------------------------------------------------------------
+
+    private readonly Dictionary<(string Component, string Field), nint> _recipes = [];
+    private uint* _clock = (uint*)NativeMemory.AllocZeroed(sizeof(uint));
+
+    /// <summary>The host's current network time, which a write copies to a field's time.</summary>
+    public uint Clock
+    {
+        get => *_clock;
+        set => *_clock = value;
+    }
+
+    /// <summary>Gives a field a recipe, as the relay gives one to a field it can have written in place. Returns its address.</summary>
+    public nint AllowWrite(string component, string field, RmWriteRecipe recipe)
+    {
+        recipe.Clock = (long)_clock;
+        var made = (RmWriteRecipe*)NativeMemory.Alloc((nuint)sizeof(RmWriteRecipe));
+        *made = recipe;
+        _recipes[(component, field)] = (nint)made;
+        return (nint)made;
+    }
+
+    /// <summary>How many writes went through the host, which a write in place never does.</summary>
+    public int HostWrites { get; private set; }
+
+    public long WriteRecipe(string component, string field) => _recipes.GetValueOrDefault((component, field));
+
+    public void Write(long entity, int componentId, long recipe, long value)
+    {
+        HostWrites++;
+        var made = (RmWriteRecipe*)recipe;
+        var row = Locate(entity, componentId);
+        if (row == 0)
+            throw new InvalidOperationException("The entity is gone, or does not hold that component.");
+
+        RmWriteRecipe.Apply(made, (byte*)row, made->TimeComponent >= 0 ? (byte*)Locate(entity, made->TimeComponent) : null, (byte*)value);
+    }
+
     // The game's own structure: the fake has none
     public void QueryInScope(long scope, long componentIds, int count, Action<long, int> entities) => throw new NotSupportedException("The fake host has no scopes.");
     public void QueryInDimension(int dimension, long componentIds, int count, Action<long, int> entities) => throw new NotSupportedException("The fake host has no dimensions.");
@@ -381,5 +419,10 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         }
 
         _chunks.Clear();
+        foreach (var recipe in _recipes.Values)
+            NativeMemory.Free((void*)recipe);
+        _recipes.Clear();
+        NativeMemory.Free(_clock);
+        _clock = null;
     }
 }

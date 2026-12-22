@@ -102,6 +102,18 @@ internal interface IEcs
 
     bool IsResident(long entity);
 
+    /// <summary>
+    /// The address of the field's write recipe, an RmWriteRecipe that stays where it is while the server runs; 0 for a
+    /// field that cannot be written in place, which an SDK 2.0 mod then reads and does not write.
+    /// </summary>
+    long WriteRecipe(string component, string field);
+
+    /// <summary>
+    /// Writes one field of an entity by its recipe, the new value read from an address: for an entity that is not under
+    /// a query's cursor, where the runtime has no row to write.
+    /// </summary>
+    void Write(long entity, int componentId, long recipe, long value);
+
     /// <summary>The identifier a string field holds for this text. The same text always gets the same identifier; 0 is the empty text.</summary>
     int Intern(string text);
 
