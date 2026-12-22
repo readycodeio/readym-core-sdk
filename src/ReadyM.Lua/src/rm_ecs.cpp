@@ -14,7 +14,7 @@
 
 namespace
 {
-    enum Kind : uint8_t { K_BOOL, K_I8, K_U8, K_I16, K_U16, K_I32, K_U32, K_I64, K_U64, K_F32, K_F64, K_STR256, K_STRING, K_STRUCT };
+    enum Kind : uint8_t { K_BOOL, K_I8, K_U8, K_I16, K_U16, K_I32, K_U32, K_I64, K_U64, K_F32, K_F64, K_STR256, K_STRING, K_STRUCT, K_STR64 };
 
     struct RmStruct;
 
@@ -160,7 +160,7 @@ namespace
         static const struct { const char* name; uint8_t kind; } kinds[] = {
             { "bool", K_BOOL }, { "i8", K_I8 }, { "u8", K_U8 }, { "i16", K_I16 }, { "u16", K_U16 }, { "i32", K_I32 }, { "u32", K_U32 },
             { "i64", K_I64 }, { "u64", K_U64 }, { "f32", K_F32 }, { "f64", K_F64 }, { "str256", K_STR256 }, { "string", K_STRING },
-            { "str64", K_STR256 },   // the shorter inline string is laid out as the longer: its length, its width, its bytes
+            { "str64", K_STR64 },   // laid out as the longer: its length, its width, its bytes
         };
         for (const auto& k : kinds)
             if (std::strcmp(text, k.name) == 0)
@@ -229,7 +229,7 @@ namespace
             case K_U64: lua_pushinteger(L, static_cast<lua_Integer>(read<uint64_t>(p))); break;
             case K_F32: lua_pushnumber(L, read<float>(p)); break;
             case K_F64: lua_pushnumber(L, read<double>(p)); break;
-            case K_STR256: push_str256(L, p); break;
+            case K_STR256: case K_STR64: push_str256(L, p); break;
             default: lua_pushnil(L); break;
         }
     }
@@ -294,7 +294,7 @@ namespace
     template <typename T> void store(uint8_t* p, T value) { std::memcpy(p, &value, sizeof(T)); }
 
     // The value at valueIndex into a field, strictly: the right Lua type, an integer in the field's range
-    void write_field(lua_State* L, RmEcs* ecs, uint8_t kind, uint8_t* p, int valueIndex, const char* name)
+    void write_field(lua_State* L, RmEcs* ecs, uint8_t kind, uint8_t* p, int valueIndex, const char* name, int32_t bias = 0)
     {
         int type = lua_type(L, valueIndex);
         switch (kind)
@@ -311,6 +311,7 @@ namespace
                 lua_Integer v = type == LUA_TNUMBER ? lua_tointegerx(L, valueIndex, &whole) : 0;
                 if (!whole)
                     luaL_error(L, "%s is an integer, got %s", name, type == LUA_TNUMBER ? "a number with a fraction" : luaL_typename(L, valueIndex));
+                v += bias;   // a number kept shifted is stored as the value and what it is shifted by
                 lua_Integer low = 0, high = 0;
                 switch (kind)
                 {
@@ -354,6 +355,22 @@ namespace
                 if (!host_call(ecs, ecs->intern, &arg, 1, &ret, &error))
                     luaL_error(L, "%s could not be written: %s", name, error.message);
                 store(p, static_cast<uint32_t>(ret.i));
+                return;
+            }
+            case K_STR256:
+            case K_STR64:
+            {
+                // Text lying inline: UTF-8, its length before it. Refused when it does not fit, never cut
+                if (type != LUA_TSTRING)
+                    luaL_error(L, "%s is a string, got %s", name, luaL_typename(L, valueIndex));
+                size_t length = 0;
+                const char* text = lua_tolstring(L, valueIndex, &length);
+                size_t size = kind == K_STR256 ? 256 : 64;
+                if (length > size - 2)
+                    luaL_error(L, "%s holds %d bytes of text, got %d", name, static_cast<int>(size - 2), static_cast<int>(length));
+                std::memset(p, 0, size);
+                p[0] = static_cast<uint8_t>(length);
+                std::memcpy(p + 2, text, length);
                 return;
             }
             default:
@@ -849,7 +866,7 @@ namespace
         if (field->kind == K_STRUCT)
             write_struct(L, ecs, field->nested, p, valueIndex, name);
         else
-            write_field(L, ecs, field->kind, p, valueIndex, name);
+            write_field(L, ecs, field->kind, p, valueIndex, name, field->bias);
     }
 
     // view.member = value, into the host's memory at the cursor's row; copy.member = value, into the mod's own copy
@@ -1032,7 +1049,7 @@ namespace
                 write_struct(L, ecs, field->nested, value, valueIndex, name);
             }
             else
-                write_field(L, ecs, field->kind, value, valueIndex, name);
+                write_field(L, ecs, field->kind, value, valueIndex, name, field->bias);
 
             if (cursor != nullptr)
             {
@@ -1444,7 +1461,7 @@ namespace
             const RmField* field = find_field(L, type->fields_ref, lua_gettop(L));
             lua_pop(L, 1);
             if (field != nullptr)
-                write_field(L, type->ecs, field->kind, bytes + field->offset, i + 1, members[i]);
+                write_field(L, type->ecs, field->kind, bytes + field->offset, i + 1, members[i], field->bias);
         }
         return 1;
     }

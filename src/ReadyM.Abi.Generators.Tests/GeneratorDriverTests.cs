@@ -297,7 +297,7 @@ public sealed class GeneratorDriverTests
 
         Assert.Equal(
             [
-                "main.lua(2): main.lua:2: Shape Mine.Bad: field x is \"table\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, or the dotted name of a struct or an enum",
+                "main.lua(2): main.lua:2: Shape Mine.Bad: field x is \"table\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, str64, str256, or the dotted name of a struct or an enum",
                 "main.lua(1): main.lua:1: Shape Mine.Flag: field who is a Nobody.Player, a type nothing here declares: list the Lua entry file or the shapes.json of the mod that declares it as an AdditionalFiles item of this project, or reference its C# project with an alias",
                 "shapes.json(2): shapes.json:2: The shape Theirs.Thing is declared twice",
             ],

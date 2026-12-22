@@ -59,12 +59,7 @@ internal static class ShapeEmitter
             foreach (var declared in schema.Enums.Where(e => Namespace(e.Name) == space && !here.Contains(e.Name)))
                 EmitEnum(sb, declared);
             foreach (var declared in schema.Structs.Where(s => Namespace(s.Name) == space && !here.Contains(s.Name)))
-            {
-                if (declared.Stored is null)
-                    EmitStruct(sb, declared, types);
-                else
-                    EmitBridgedStruct(sb, declared, types);
-            }
+                EmitStruct(sb, declared, types);
             foreach (var (name, fields) in components.Where(c => Namespace(c.Name) == space))
                 EmitComponent(sb, name, fields);
             foreach (var declared in schema.Mixins.Where(m => Namespace(m.Name) == space))
@@ -109,9 +104,8 @@ internal static class ShapeEmitter
         sb.AppendLine("        /// time. A component that only gained fields since still fits; the server refuses a field that is gone or");
         sb.AppendLine("        /// has another type.");
         sb.AppendLine("        /// </summary>");
-        sb.AppendLine("        public static void Bind(global::System.Func<string, int> size, global::System.Func<string, string, long, int> field, global::System.Func<string, string, long> recipe, global::System.Func<string, string, int> form)");
+        sb.AppendLine("        public static void Bind(global::System.Func<string, int> size, global::System.Func<string, string, long, int> field, global::System.Func<string, string, long> recipe)");
         sb.AppendLine("        {");
-        var placed = new HashSet<string>();
         foreach (var (name, fields) in components)
         {
             sb.AppendLine($"            {Type(name)}Layout.Size = size(\"{name}\");");
@@ -121,22 +115,6 @@ internal static class ShapeEmitter
                 // A field of a component of the SDK before is written by the recipe the host has for it, when it has one
                 if (field.Stored is not null)
                     sb.AppendLine($"            {Type(name)}Layout.{LayoutMember(field.Name)}Write = (nint)recipe(\"{name}\", \"{field.Name}\");");
-                // A string of such a component is in the form the host says
-                if (field.Stored is not null && field.Kind == ShapeKind.String)
-                    sb.AppendLine($"            {Type(name)}Layout.{LayoutMember(field.Name)}Form = form(\"{name}\", \"{field.Name}\");");
-
-                // A bridged struct's parts are placed once, through the first component found holding one: where a part
-                // is in the struct is its place in the component less the struct's
-                if (field.Kind == ShapeKind.Named && types.Struct(field.Type) is { Stored: not null } bridged && placed.Add(bridged.Name))
-                {
-                    foreach (var part in bridged.Fields.Where(p => Simple(p, types)))
-                    {
-                        var path = field.Name + "." + part.Name;
-                        sb.AppendLine($"            {Type(bridged.Name)}Layout.{LayoutMember(part.Name)} = field(\"{name}\", \"{path}\", {ShapeLayout.TypeHash(part, types).ToString(CultureInfo.InvariantCulture)}L) - {Type(name)}Layout.{LayoutMember(field.Name)};");
-                        if (part.Kind == ShapeKind.String)
-                            sb.AppendLine($"            {Type(bridged.Name)}Layout.{LayoutMember(part.Name)}Form = form(\"{name}\", \"{path}\");");
-                    }
-                }
             }
 
             if (fields.Any(f => f.Stored is not null))
@@ -188,62 +166,30 @@ internal static class ShapeEmitter
         sb.AppendLine($"    public struct {TypeName(declared.Name)}");
         sb.AppendLine("    {");
         foreach (var field in declared.Fields)
-            sb.AppendLine($"        public {StoredType(field, types)} {Member(field.Name, declared.Name, typed: false)};");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-    }
-
-    // A part of a bridged struct a view shows: anything but another bridged struct
-    private static bool Simple(ShapeField part, SchemaTypes types) => !(part.Kind == ShapeKind.Named && types.Struct(part.Type) is { Stored: not null });
-
-    // A struct stored in the server's own type: no copy of it could have its bytes, so it is a view of the row, each
-    // part read where the server says it is. Bound when the mod loads, through a component that holds one
-    private static void EmitBridgedStruct(StringBuilder sb, StructSchema declared, SchemaTypes types)
-    {
-        var name = TypeName(declared.Name);
-        var parts = declared.Fields.Where(p => Simple(p, types)).ToList();
-        sb.AppendLine($"    /// <summary>Where this server holds each part of {declared.Name}, in bytes from its start. Set when the mod loads.</summary>");
-        sb.AppendLine($"    {Hidden}");
-        sb.AppendLine($"    public static class {name}Layout");
-        sb.AppendLine("    {");
-        foreach (var part in parts)
         {
-            sb.AppendLine($"        public static int {LayoutMember(part.Name)};");
-            if (part.Kind == ShapeKind.String)
-                sb.AppendLine($"        public static int {LayoutMember(part.Name)}Form;");
-        }
+            var member = Member(field.Name, declared.Name, typed: false);
+            if (field.Bias == 0)
+            {
+                sb.AppendLine($"        public {StoredType(field, types)} {member};");
+                continue;
+            }
 
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine($"    /// <summary>The struct {declared.Name}, read where the server holds it: a view of an entity's row, not a copy.</summary>");
-        sb.AppendLine($"    public readonly ref struct {name}");
-        sb.AppendLine("    {");
-        sb.AppendLine("        private readonly ref byte _at;");
-        sb.AppendLine();
-        sb.AppendLine($"        {Hidden}");
-        sb.AppendLine($"        public {name}(ref byte at) => _at = ref at;");
-        foreach (var part in parts)
-        {
-            var at = $"ref {Unsafe}.Add(ref _at, {name}Layout.{LayoutMember(part.Name)})";
-            sb.AppendLine();
-            sb.AppendLine($"        public {ReadType(part, types)} {Member(part.Name, declared.Name, typed: false)} => {Read(part, types, at, $"{name}Layout.{LayoutMember(part.Name)}Form")};");
+            // A number kept shifted: the bytes hold the stored number, the member is the value it stands for
+            var type = StoredType(field, types);
+            var shift = field.Bias.ToString(CultureInfo.InvariantCulture);
+            sb.AppendLine($"        private {type} _{member};");
+            sb.AppendLine($"        public {type} {member} {{ readonly get => ({type})(_{member} - {shift}); set => _{member} = ({type})(value + {shift}); }}");
         }
 
         sb.AppendLine("    }");
         sb.AppendLine();
     }
 
-    // What a bridged field reads as, and the read itself: a string in the form the host said, a number less what it is
-    // kept shifted by
-    private static string ReadType(ShapeField field, SchemaTypes types) => field.Kind == ShapeKind.String ? "string" : StoredType(field, types);
-
-    private static string Read(ShapeField field, SchemaTypes types, string at, string form) => field.Kind switch
-    {
-        ShapeKind.String => $"{Entities}.DeclaredShapeAccess.Text({at}, {form})",
-        ShapeKind.Bool => $"{Unsafe}.As<byte, byte>({at}) != 0",
-        _ when field.Bias != 0 => $"({StoredType(field, types)})({Unsafe}.As<byte, {StoredType(field, types)}>({at}) - {field.Bias.ToString(CultureInfo.InvariantCulture)})",
-        _ => $"{Unsafe}.As<byte, {StoredType(field, types)}>({at})",
-    };
+    // A field of a component of the SDK before that is read and never written in place: text lying inline, a struct
+    // a mod declares, a number kept shifted
+    private static bool ReadOnly(ShapeField field, SchemaTypes types) =>
+        field.Kind is ShapeKind.Str64 or ShapeKind.Str256 || field.Bias != 0
+        || field.Kind == ShapeKind.Named && types.Struct(field.Type) is not null && !CoreSchema.Declares(field.Type!);
 
     // What names a component to the SDK, and where the server holds its fields
     private static void EmitComponent(StringBuilder sb, string name, IReadOnlyList<ShapeField> fields)
@@ -266,8 +212,6 @@ internal static class ShapeEmitter
             sb.AppendLine($"        public static int {LayoutMember(field.Name)};");
             if (field.Stored is not null)
                 sb.AppendLine($"        public static nint {LayoutMember(field.Name)}Write;");
-            if (field.Stored is not null && field.Kind == ShapeKind.String)
-                sb.AppendLine($"        public static int {LayoutMember(field.Name)}Form;");
         }
 
         if (fields.Any(f => f.Stored is not null))
@@ -456,14 +400,12 @@ internal static class ShapeEmitter
                     continue;
                 }
 
-                // What is read and never written in place: a bridged struct, which is a view of the row; a string lying
-                // inline; a number kept shifted
-                if (field.Stored is not null && (field.Kind == ShapeKind.String || field.Bias != 0 || !Simple(field, types)))
+                if (field.Stored is not null && ReadOnly(field, types))
                 {
-                    if (!Simple(field, types))
-                        sb.AppendLine($"        public {Type(field.Type!)} {member} => new({at});");
-                    else
-                        sb.AppendLine($"        public {ReadType(field, types)} {member} => {Read(field, types, at, offset + "Form")};");
+                    var read = StoredType(field, types);
+                    sb.AppendLine(field.Bias != 0
+                        ? $"        public {read} {member} => ({read})({Unsafe}.As<byte, {read}>({at}) - {field.Bias.ToString(CultureInfo.InvariantCulture)});"
+                        : $"        public {read} {member} => {Unsafe}.As<byte, {read}>({at});");
                     continue;
                 }
 
@@ -542,6 +484,8 @@ internal static class ShapeEmitter
         ShapeKind.F32 => "float",
         ShapeKind.F64 => "double",
         ShapeKind.String => $"{Entities}.HostString",
+        ShapeKind.Str64 => "global::ReadyM.Abi.InlineString64",
+        ShapeKind.Str256 => "global::ReadyM.Abi.InlineString256",
         // The core's vectors are System.Numerics': the same members in the same order
         _ when CoreSchema.Declares(field.Type!) => "global::System.Numerics." + field.Type!.Substring(CoreSchema.Prefix.Length),
         _ => Type(field.Type!),

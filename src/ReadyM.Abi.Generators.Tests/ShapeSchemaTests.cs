@@ -53,7 +53,7 @@ public sealed class ShapeSchemaTests
             [
                 "2: Shape Mod.Computed: its fields must be a table written out here, name = \"kind\" pairs, so the server can read it before the mod runs",
                 "3: Shape Undotted needs a dotted name, such as <Mod>.Undotted, so declarations of different mods never clash",
-                "5: Shape Mod.BadKind: field team is \"table\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, or the dotted name of a struct or an enum",
+                "5: Shape Mod.BadKind: field team is \"table\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, str64, str256, or the dotted name of a struct or an enum",
                 "7: Shape Mod.NotText: team must be a kind in quotes, such as \"i32\", found '5 })'",
                 "8: Shape Mod.Pascal: field TeamId must be snake_case",
                 "9: Shape Mod.Twice: field team is declared twice",
@@ -122,7 +122,7 @@ public sealed class ShapeSchemaTests
                 "1: Enum Mod.Empty has no values",
                 "5: Enum Mod.Twice: value red is declared twice",
                 "6: Struct Mod.Twice is declared twice",
-                "7: Struct Mod.Bad: field x is \"vector\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, or the dotted name of a struct or an enum",
+                "7: Struct Mod.Bad: field x is \"vector\", which is nothing a field can hold: use bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, str64, str256, or the dotted name of a struct or an enum",
             ],
             errors.Select(e => $"{e.Line}: {e.Message}"));
     }

@@ -23,13 +23,16 @@ public static class V1SchemaWriter
     /// <paramref name="core"/> is the host's own schema, when this one is written for a game: what the host declares is
     /// named as the host names it, and not declared again. Without it the schema written is the host's.
     /// </summary>
-    public static (SchemaSet Schema, IReadOnlyList<string> LeftOut) Read(string prefix, SchemaSet? core, params Assembly[] sdk)
+    /// <paramref name="offsetOf"/> and <paramref name="sizeOf"/> measure a type as the runtime lays it out: a value of
+    /// several parts is a struct of the schema only where the one layout rule agrees with them.
+    public static (SchemaSet Schema, IReadOnlyList<string> LeftOut) Read(
+        string prefix, SchemaSet? core, Func<Type, FieldInfo, int> offsetOf, Func<Type, int> sizeOf, params Assembly[] sdk)
     {
-        var writer = new Writer(prefix, core);
+        var writer = new Writer(prefix, core, offsetOf, sizeOf);
         return (writer.Read(sdk), writer.LeftOut);
     }
 
-    private sealed class Writer(string prefix, SchemaSet? core)
+    private sealed class Writer(string prefix, SchemaSet? core, Func<Type, FieldInfo, int> offsetOf, Func<Type, int> sizeOf)
     {
         public readonly List<string> LeftOut = [];
         private readonly Dictionary<Type, StructSchema?> _structs = [];
@@ -126,6 +129,10 @@ public static class V1SchemaWriter
             return fitted;
         }
 
+        // The struct with the structs found so far, which it may hold, as a schema to lay it out in
+        private SchemaSet Declared(StructSchema made) =>
+            new([], [.. _structs.Values.Where(s => s is not null).Select(s => s!), made], []) { Core = core is null };
+
         // <prefix>.<Name>, a trailing "Mixin" dropped: RefIdMixin is Oblivion.RefId. It is kept where the SDK has a shape of
         // the shorter name, which is what the suffix was there to tell apart: ItemValuesMixin beside the shape ItemValues.
         // A shape or a mixin the host declares is named as the host names it
@@ -214,9 +221,11 @@ public static class V1SchemaWriter
                 case "System.Numerics.Quaternion": return (ShapeKind.Named, CoreSchema.Quaternion);
             }
 
-            // An inline string of either size is a string: the host says which form a field is stored in
-            if (type.Name is "NativeString256" or "NativeString64")
-                return (ShapeKind.String, null);
+            // Text lying inline is its own kind, of the size it takes
+            if (type.Name == "NativeString256")
+                return (ShapeKind.Str256, null);
+            if (type.Name == "NativeString64")
+                return (ShapeKind.Str64, null);
 
             var held = type.IsValueType ? type.GetFields(Any) : [];
             if (held.Length == 1)
@@ -241,15 +250,17 @@ public static class V1SchemaWriter
             if (held.Length > 1 && StructOf(type) is { } bridged)
                 return (ShapeKind.Named, bridged.Name);
 
-            why = type.IsValueType ? $"a {type.Name}, which holds {held.Length} values, not all of them something the schema can say" : $"a {type.Name}, which is no value";
+            why = type.IsValueType ? $"a {type.Name}, which holds {held.Length} values the one layout rule does not lay out as the type does, or not all something the schema can say" : $"a {type.Name}, which is no value";
             return null;
         }
 
-        // A value of several parts as a bridged struct: stored in its own type, each part by its path there. Null when a
-        // part is nothing the schema can say. One the host declares is named as the host names it, and not declared here
+        // A value of several parts as a struct of the schema: its parts in the type's order, each a kind the schema has.
+        // Only where the one layout rule puts every part where the type has it, and gives the type's size: a struct is
+        // its bytes, the same in a component and in a call. Null otherwise. One the host declares is named as the host
+        // names it, and not declared here
         private StructSchema? StructOf(Type type)
         {
-            if (core?.Structs.FirstOrDefault(s => s.Stored == type.FullName) is { } hosts)
+            if (core?.Structs.FirstOrDefault(s => s.Name == CoreSchema.Prefix + type.Name) is { } hosts && type.Namespace?.StartsWith("ReadyM.", StringComparison.Ordinal) == true)
                 return hosts;
 
             if (_structs.TryGetValue(type, out var known))
@@ -257,15 +268,32 @@ public static class V1SchemaWriter
 
             _structs[type] = null;   // a value that holds itself is no struct
             var parts = new List<ShapeField>();
-            foreach (var part in type.GetFields(Any))
+            var places = new List<int>();
+            foreach (var part in type.GetFields(Any).OrderBy(p => offsetOf(type, p)))
             {
                 if (KindOf(part.FieldType, part.Name, out var path, out var bias, out _) is not var (kind, named))
                     return null;
 
-                parts.Add(new ShapeField(Names.Snake(char.ToUpperInvariant(part.Name.TrimStart('_')[0]) + part.Name.TrimStart('_').Substring(1)), kind, named) { Stored = path, Bias = bias });
+                // Where the value is: the part's place, and the place in it of what the part wraps
+                var at = 0;
+                var holder = type;
+                foreach (var step in path.Split('.'))
+                {
+                    var stepped = holder.GetField(step, Any)!;
+                    at += offsetOf(holder, stepped);
+                    holder = stepped.FieldType;
+                }
+
+                places.Add(at);
+                parts.Add(new ShapeField(Names.Snake(char.ToUpperInvariant(part.Name.TrimStart('_')[0]) + part.Name.TrimStart('_').Substring(1)), kind, named) { Bias = bias });
             }
 
-            return _structs[type] = new StructSchema(prefix + "." + type.Name, parts, 0) { Stored = type.FullName };
+            var made = new StructSchema(prefix + "." + type.Name, parts, 0);
+            var types = SchemaTypes.Resolve(core is null ? [Declared(made)] : [core, Declared(made)], out var problems);
+            if (problems.Count > 0 || ShapeLayout.Of(parts, types, out var offsets, out _) != sizeOf(type) || !offsets.SequenceEqual(places))
+                return null;
+
+            return _structs[type] = made;
         }
     }
 }

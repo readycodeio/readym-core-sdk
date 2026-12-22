@@ -77,7 +77,7 @@ public sealed class AbiModFactory : IAbiModFactory
 
         var mod = entry.Assembly.GetName().Name;
         var bind = shapes.GetMethod("Bind", BindingFlags.Static | BindingFlags.Public,
-                [typeof(Func<string, int>), typeof(Func<string, string, long, int>), typeof(Func<string, string, long>), typeof(Func<string, string, int>)])
+                [typeof(Func<string, int>), typeof(Func<string, string, long, int>), typeof(Func<string, string, long>)])
             ?? throw new InvalidOperationException($"{mod} was built against another version of the SDK than this server runs: rebuild {mod}.");
         if (!proxies.TryGetValue(typeof(IEcs), out var proxy) || proxy is not IEcs ecs)
             throw new InvalidOperationException($"{mod} uses declared shapes, which this server's host ABI does not export.");
@@ -103,7 +103,7 @@ public sealed class AbiModFactory : IAbiModFactory
         try
         {
             // A field's write recipe, where it has one: 0 leaves the field read only
-            bind.Invoke(null, [(Func<string, int>)Size, (Func<string, string, long, int>)Field, (Func<string, string, long>)ecs.WriteRecipe, (Func<string, string, int>)ecs.StringForm]);
+            bind.Invoke(null, [(Func<string, int>)Size, (Func<string, string, long, int>)Field, (Func<string, string, long>)ecs.WriteRecipe]);
         }
         catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException refused)
         {

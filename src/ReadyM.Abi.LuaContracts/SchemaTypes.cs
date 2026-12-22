@@ -121,18 +121,6 @@ sealed class SchemaTypes
             }
         }
 
-        // A struct stored in the server's own type has no layout of the one rule: only what is stored there too holds it
-        foreach (var (owner, what, fields) in all.SelectMany(s => s.Structs.Where(d => d.Stored is null).Select(d => (d.Name, "Struct", d.Fields))
-                     .Concat(s.Mixins.Where(d => d.Stored is null).Select(d => (d.Name, "Mixin", d.Fields)))
-                     .Concat(s.Shapes.Where(d => d.Stored is null).Select(d => (d.Name, "Shape", d.Fields)))))
-        {
-            foreach (var field in fields.Where(f => f.Kind == ShapeKind.Named && types.Struct(f.Type) is { Stored: not null }))
-            {
-                found.Add((owner, $"{what} {owner}: field {field.Name} is a {field.Type}, which is stored in the server's own type and can be held only by what is stored there too"));
-                unusable.Add(owner);
-            }
-        }
-
         foreach (var declared in types._structs.Values.Where(d => types.Holds(d, d.Name, [])))
         {
             found.Add((declared.Name, $"Struct {declared.Name} holds itself, so it has no size"));

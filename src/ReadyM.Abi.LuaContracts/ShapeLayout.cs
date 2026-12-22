@@ -21,10 +21,11 @@ static class ShapeLayout
         ["bool"] = ShapeKind.Bool, ["i8"] = ShapeKind.I8, ["u8"] = ShapeKind.U8, ["i16"] = ShapeKind.I16, ["u16"] = ShapeKind.U16,
         ["i32"] = ShapeKind.I32, ["u32"] = ShapeKind.U32, ["i64"] = ShapeKind.I64, ["u64"] = ShapeKind.U64,
         ["f32"] = ShapeKind.F32, ["f64"] = ShapeKind.F64, ["string"] = ShapeKind.String,
+        ["str64"] = ShapeKind.Str64, ["str256"] = ShapeKind.Str256,
     };
 
     /// <summary>The kinds a declaration may name, for an error that lists them.</summary>
-    public const string KindNames = "bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, or the dotted name of a struct or an enum";
+    public const string KindNames = "bool, i8, u8, i16, u16, i32, u32, i64, u64, f32, f64, string, str64, str256, or the dotted name of a struct or an enum";
 
     public static bool TryKind(string name, out ShapeKind kind) => ByName.TryGetValue(name, out kind);
 
@@ -34,12 +35,15 @@ static class ShapeLayout
         ShapeKind.Bool => "bool", ShapeKind.I8 => "i8", ShapeKind.U8 => "u8", ShapeKind.I16 => "i16", ShapeKind.U16 => "u16",
         ShapeKind.I32 => "i32", ShapeKind.U32 => "u32", ShapeKind.I64 => "i64", ShapeKind.U64 => "u64",
         ShapeKind.F32 => "f32", ShapeKind.F64 => "f64", ShapeKind.String => "string",
+        ShapeKind.Str64 => "str64", ShapeKind.Str256 => "str256",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), "A named type has no kind name of its own"),
     };
 
-    /// <summary>A field's size in bytes, which is also its alignment.</summary>
+    /// <summary>A field's size in bytes, which is also its alignment, but for an inline string: bytes, aligned to one.</summary>
     public static int SizeOf(ShapeKind kind) => kind switch
     {
+        ShapeKind.Str64 => 64,
+        ShapeKind.Str256 => 256,
         ShapeKind.Bool or ShapeKind.I8 or ShapeKind.U8 => 1,
         ShapeKind.I16 or ShapeKind.U16 => 2,
         ShapeKind.I64 or ShapeKind.U64 or ShapeKind.F64 => 8,
@@ -128,6 +132,12 @@ static class ShapeLayout
     /// <summary>A field's size and alignment. The types must have resolved: a struct nobody declares has no size.</summary>
     public static int SizeOf(ShapeField field, SchemaTypes types, out int alignment)
     {
+        if (field.Kind is ShapeKind.Str64 or ShapeKind.Str256)
+        {
+            alignment = 1;
+            return SizeOf(field.Kind);
+        }
+
         if (field.Kind != ShapeKind.Named || types.Enum(field.Type) is not null)
             return alignment = SizeOf(field.Kind == ShapeKind.Named ? ShapeKind.I32 : field.Kind);
 
@@ -158,7 +168,6 @@ static class ShapeLayout
             return "enum " + field.Type;
 
         var inner = types.Struct(field.Type) ?? throw new InvalidOperationException($"Field {field.Name} is a {field.Type}, which was never resolved");
-        // A bridged struct's parts are found by name when a mod binds, so where they are stored is no part of this
         return "struct " + inner.Name + "{" + string.Join(",", System.Linq.Enumerable.Select(inner.Fields, f => f.Name + ":" + Describe(f, types))) + "}";
     }
 }

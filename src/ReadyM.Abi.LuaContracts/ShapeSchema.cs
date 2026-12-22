@@ -92,7 +92,11 @@ sealed record ShapeField(string Name, ShapeKind Kind, string? Type = null)
     public int Bias { get; init; }
 }
 
-/// <summary>What a public shape's field may hold: a blittable value, a boolean as one byte, or a string the host keeps.</summary>
+/// <summary>
+/// What a public shape's field may hold: a blittable value, a boolean as one byte, a string the host keeps, or text
+/// lying inline in a fixed number of bytes. Every one is bytes, so a struct of them is the same bytes as a field of a
+/// component and as an argument of a call.
+/// </summary>
 #if RM_GENERATOR
 internal
 #else
@@ -115,6 +119,12 @@ enum ShapeKind
     /// <summary>Stored as a 4-byte identifier of text the host keeps.</summary>
     String,
 
+    /// <summary>Text lying inline, in 64 bytes: its length in bytes, whether it is UTF-16, then the bytes.</summary>
+    Str64,
+
+    /// <summary>The same in 256 bytes.</summary>
+    Str256,
+
     /// <summary>A struct or an enum some mod declares, named by the field's type; <see cref="SchemaTypes"/> says which.</summary>
     Named,
 }
@@ -125,17 +135,8 @@ internal
 #else
 public
 #endif
-sealed record StructSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line)
-{
-    /// <summary>
-    /// The full name of the server's own type the struct is stored as, when it is bridged from the SDK before: its
-    /// parts are where that type has them, each by its stored path, and it is as large as that type. Null for a struct
-    /// laid out by the one rule. A bridged struct is a field of bridged shapes only.
-    /// </summary>
-    public string? Stored { get; init; }
-}
+sealed record StructSchema(string Name, IReadOnlyList<ShapeField> Fields, int Line);
 
-/// <summary>An enum a field may hold: named whole numbers, stored as a 32-bit integer.</summary>
 #if RM_GENERATOR
 internal
 #else

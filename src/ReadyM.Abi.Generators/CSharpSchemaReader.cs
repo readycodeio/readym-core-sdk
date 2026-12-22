@@ -172,6 +172,8 @@ internal static class CSharpSchemaReader
             case "System.Numerics.Vector3": return new ShapeField(name, ShapeKind.Named, CoreSchema.Vector3);
             case "System.Numerics.Quaternion": return new ShapeField(name, ShapeKind.Named, CoreSchema.Quaternion);
             case HostString when inStruct: return new ShapeField(name, ShapeKind.String);
+            case "ReadyM.Abi.InlineString64": return new ShapeField(name, ShapeKind.Str64);
+            case "ReadyM.Abi.InlineString256": return new ShapeField(name, ShapeKind.Str256);
         }
 
         if (type is not INamedTypeSymbol { IsGenericType: false, ContainingType: null } named || named.ContainingNamespace.IsGlobalNamespace)

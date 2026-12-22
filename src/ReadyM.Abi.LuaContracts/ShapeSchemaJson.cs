@@ -17,8 +17,7 @@ namespace ReadyM.Abi.LuaContracts;
 ///                  "includes": [ { "mixin": "TestMod3.Guarded", "prefix": "" } ] } ] }
 /// </code>
 /// A shape or mixin bridged from the SDK before also says where it is stored today, and each of its fields in which
-/// stored field: <c>"stored": "Some.Component"</c> on it, <c>"stored": "_hp"</c> on a field. A struct may be bridged the
-/// same way, and a bridged number kept shifted says by how much: <c>"bias": 2</c>. The host's own file says <c>"core": true</c>.
+/// stored field: <c>"stored": "Some.Component"</c> on it, <c>"stored": "_hp"</c> on a field. A number kept shifted says by how much: <c>"bias": 2</c>. The host's own file says <c>"core": true</c>.
 /// Each of the four lists may be left out, and so may a shape's includes. A member this version does not know is an error, never skipped: a file
 /// written for a later version would otherwise be half read.
 /// </summary>
@@ -48,7 +47,7 @@ static class ShapeSchemaJson
 
         if (schema.Core)
             sb.Append(lists++ == 0 ? "\n" : ",\n").Append("  \"core\": true");
-        List("structs", schema.Structs, s => $"{{ \"name\": \"{s.Name}\"{(s.Stored is null ? "" : $", \"stored\": \"{s.Stored}\"")}, \"fields\": [{Fields(s.Fields)}] }}");
+        List("structs", schema.Structs, s => $"{{ \"name\": \"{s.Name}\", \"fields\": [{Fields(s.Fields)}] }}");
         List("enums", schema.Enums, e =>
             $"{{ \"name\": \"{e.Name}\", \"values\": [{string.Join(", ", e.Values.Select(v => $"{{ \"name\": \"{v.Name}\", \"value\": {v.Value.ToString(CultureInfo.InvariantCulture)} }}"))}] }}");
         List("mixins", schema.Mixins, s => $"{{ \"name\": \"{s.Name}\"{(s.Stored is null ? "" : $", \"stored\": \"{s.Stored}\"")}, \"fields\": [{Fields(s.Fields)}] }}");
@@ -135,11 +134,11 @@ static class ShapeSchemaJson
                 string? built = null;
                 string? storedIn = null;
                 var item2 = item;
-                if (member.Key is "shapes" or "mixins" or "structs" && item.Object is { } withStored && withStored.TryGetValue("stored", out var storedNode))
+                if (member.Key is "shapes" or "mixins" && item.Object is { } withStored && withStored.TryGetValue("stored", out var storedNode))
                 {
                     if (storedNode.Text is not { } storedName)
                     {
-                        problems.Add(new LuaContractError(storedNode.Line, "\"stored\" is the full name of a component or of a stored type, or the empty text"));
+                        problems.Add(new LuaContractError(storedNode.Line, "\"stored\" is the full name of a component, or the empty text"));
                         continue;
                     }
 
@@ -248,7 +247,7 @@ static class ShapeSchemaJson
                         enums.Add(new EnumSchema(name, values, item.Line));
                         break;
                     case "structs" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
-                        structs.Add(new StructSchema(name, [.. fields.Select(Placed)], item.Line) { Stored = storedIn });
+                        structs.Add(new StructSchema(name, [.. fields.Select(Placed)], item.Line));
                         break;
                     case "mixins" when SchemaNames.Fields(label, name, pairs, problems) is { } fields:
                         mixins.Add(new MixinSchema(name, [.. fields.Select(Placed)], item.Line) { Stored = storedIn });
