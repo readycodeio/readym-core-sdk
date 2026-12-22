@@ -864,4 +864,79 @@ public sealed unsafe class LuaEcsTests : IDisposable
             _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Bridged/main\.lua:\d+: ", "")));
         Assert.Equal((12.5f, 7), (*(float*)data, *(int*)(data + 4)));
     }
+
+    // --- Writing by recipe ----------------------------------------------------------------------------------------------
+
+    // A component as a networked one of the SDK before lays it out: its two masks, then its fields
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Lock
+    {
+        public byte Dirty, Api;
+        public int Level;
+        public float Wear;
+    }
+
+    [Fact]
+    public void A_field_with_a_write_recipe_is_written_by_it_in_place_under_a_cursor_and_through_the_host_when_kept()
+    {
+        // As the relay describes a bridged shape whose fields can be written: the recipe's address in a field's sixth
+        // place, and in its seventh the column of the component of times, here the second of the two
+        var locks = _host.Ecs.DeclareShape(new ShapeSchema("Game.Lock", [new ShapeField("masks", ShapeKind.U16), new ShapeField("level", ShapeKind.I32), new ShapeField("wear", ShapeKind.F32)], 0) { Includes = [new IncludeSchema("Game.Times")] },
+            SchemaTypes.Resolve([new SchemaSet([], [], []) { Mixins = [new MixinSchema("Game.Times", [new ShapeField("level_at", ShapeKind.U32), new ShapeField("wear_at", ShapeKind.U32)], 0)] }], out _));
+        Assert.Equal(sizeof(Lock), _host.Ecs.ShapeSize("Game.Lock"));
+        int id = _host.Ecs.ComponentId("Game.Lock"), timesId = _host.Ecs.ComponentId("Game.Times");
+        var level = _host.Ecs.AllowWrite("Game.Lock", "level", new RmWriteRecipe { ValueOffset = 4, ValueSize = 4, Test = RmWriteRecipe.Exact, MaskSize = 1, Bit = 0, DirtyOffset = 0, ApiOffset = 1, TimeComponent = timesId, TimeOffset = 0 });
+        var wear = _host.Ecs.AllowWrite("Game.Lock", "wear", new RmWriteRecipe { ValueOffset = 8, ValueSize = 4, Test = RmWriteRecipe.Scalar, Tolerance = 0.1f, MaskSize = 1, Bit = 1, DirtyOffset = 0, ApiOffset = 1, TimeComponent = timesId, TimeOffset = 4 });
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{}}, enums = {{}}, shapes = {{ [\"Game.Lock\"] = {{ components = {{ {id}, {timesId} }}, fields = {{ "
+            + $"level = {{ 1, 4, \"i32\", false, false, {level}, 2 }}, wear = {{ 1, 8, \"f32\", false, false, {wear}, 2 }} }} }} }} }} }}",
+        ]);
+        _host.Ecs.Create(locks.Shape);
+        _host.Ecs.Create(locks.Shape);
+        var rows = (Lock*)locks.Data;
+        var times = (uint*)_host.Ecs.ColumnOf("Game.Lock", "Game.Times");
+        rows[0].Wear = 50f;
+        _host.Ecs.Clock = 777;
+
+        var runtime = Runtime();
+        var path = Path.Combine(_root, "Writes", "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """
+            local Lock, entities = readym.shapes["Game.Lock"], readym.entities
+            local mod = {}
+            function mod.start()
+                local first = true
+                for lock in entities.query(Lock) do
+                    if first then
+                        lock.level = 40          -- a change: the value, both bits, the time
+                        lock.wear = 50.05        -- within the tolerance: nothing but the time
+                        mod.kept = lock:keep()
+                    end
+                    first = false
+                end
+            end
+            function mod.update()
+                mod.kept.wear = 60               -- a kept entity: through the host, by the same recipe
+                print(mod.kept.level, mod.kept.wear, pcall(function() mod.kept.level = "high" end))
+            end
+            return mod
+            """.Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test.Writes", Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal((40, 50f, (byte)1, (byte)1), (rows[0].Level, rows[0].Wear, rows[0].Dirty, rows[0].Api));   // level's bit alone
+        Assert.Equal((777u, 777u), (times[0], times[1]));                                                          // both writes were made now
+        Assert.Equal((0, (byte)0, 0u), (rows[1].Level, rows[1].Dirty, times[2]));                                 // the other row untouched
+        Assert.Equal(0, _host.Ecs.HostWrites);                                                                     // in place: no host call
+
+        _host.Ecs.Clock = 778;
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Update));
+
+        Assert.Equal((60f, (byte)3, (byte)3, 778u, 777u), (rows[0].Wear, rows[0].Dirty, rows[0].Api, times[1], times[0]));
+        Assert.Equal(1, _host.Ecs.HostWrites);
+        Assert.Equal(["40 60.0 false level is an integer, got string"], _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Writes/main\.lua:\d+: ", "")));
+    }
 }

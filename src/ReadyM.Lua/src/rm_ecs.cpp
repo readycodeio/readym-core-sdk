@@ -1,6 +1,7 @@
 // readym.shapes and readym.entities: the ECS read from Lua, over the host's internal exports. One accessor serves every
 // shape: a field is a column, an offset and a kind from the schema's __shapes, read straight from the host's memory.
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +27,8 @@ namespace
         const RmStruct* nested;   // K_STRUCT only
         bool indexed;             // found by its value: written through the host, which holds the index
         bool read_only;           // held in a component of the SDK before: a write would skip what makes it replicate
+        const rm_write_recipe* recipe;   // how the host says such a field is written, when it can be; the host's memory
+        uint16_t times_column;    // the column of its component's times, from 1; 0 when the times are no column
     };
 
     // A struct of several fields, as a component nests one. fields_ref: Lua table, field name -> RmField* (light)
@@ -78,7 +81,7 @@ struct RmEcs
     // The host's entity rules and strings; fn 0 when the host exports none
     RmFnDesc create{}, del{}, begin_query{}, end_query{}, intern{}, text_of{};
     // Indexes, handlers, and the game's own structure
-    RmFnDesc write_indexed{}, find{}, on_created{}, on_deleted{}, off_entity{};
+    RmFnDesc write_indexed{}, find{}, on_created{}, on_deleted{}, off_entity{}, write{};
     RmFnDesc query_in_scope{}, query_in_dimension{}, scope_of{}, make_resident{}, end_residency{}, is_resident{};
     int strings_ref = LUA_NOREF;      // Lua table: string id -> its Lua string, so a repeated read allocates nothing
     bool available = false;
@@ -407,6 +410,12 @@ namespace
             lua_pop(L, 1);
             lua_geti(L, -1, at + 2);   // true for a field SDK 2.0 mods read and cannot write
             field.read_only = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            lua_geti(L, -1, at + 3);   // the address of the field's write recipe
+            field.recipe = reinterpret_cast<const rm_write_recipe*>(static_cast<intptr_t>(lua_tointeger(L, -1)));
+            lua_pop(L, 1);
+            lua_geti(L, -1, at + 4);
+            field.times_column = static_cast<uint16_t>(lua_tointeger(L, -1));
             lua_pop(L, 1);
 
             fields.push_back(field);
@@ -939,9 +948,101 @@ namespace
         }
     }
 
-    // Any field of an entity: an indexed one goes to the host, which holds the index; the rest into memory at base
-    void write_any(lua_State* L, RmEcs* ecs, uint64_t entity, int32_t component, const RmField* field, uint8_t* base, int valueIndex, const char* name)
+    bool recipe_changed(const rm_write_recipe* recipe, const uint8_t* stored, const uint8_t* value)
     {
+        if (recipe->test == RM_TEST_SCALAR && recipe->value_size == 4)
+        {
+            float a = read<float>(stored), b = read<float>(value);
+            return (a == 0) != (b == 0) || std::fabs(a - b) > recipe->tolerance;
+        }
+        if (recipe->test == RM_TEST_SCALAR)
+        {
+            double a = read<double>(stored), b = read<double>(value);
+            return (a == 0) != (b == 0) || std::fabs(a - b) > recipe->tolerance;
+        }
+        if (recipe->test == RM_TEST_VECTOR)
+        {
+            float squared = 0;
+            for (int i = 0; i < recipe->value_size / 4; i++)
+            {
+                float a = read<float>(stored + i * 4), b = read<float>(value + i * 4);
+                if ((a == 0) != (b == 0))
+                    return true;
+                squared += (a - b) * (a - b);
+            }
+            return squared > recipe->tolerance;
+        }
+        return std::memcmp(stored, value, recipe->value_size) != 0;
+    }
+
+    void set_bit(uint8_t* mask, int size, int bit)
+    {
+        uint64_t bits = 0;
+        std::memcpy(&bits, mask, static_cast<size_t>(size));
+        bits |= uint64_t{1} << bit;
+        std::memcpy(mask, &bits, static_cast<size_t>(size));
+    }
+
+    // The host's rule for a write, applied as the host says it: the routine, once, for every field of every shape. The
+    // same as RmWriteRecipe.Apply in the C# runtime and in the host
+    void apply_recipe(const rm_write_recipe* recipe, uint8_t* row, uint8_t* times, const uint8_t* value)
+    {
+        uint8_t* stored = row + recipe->value_offset;
+        if (recipe_changed(recipe, stored, value))
+        {
+            std::memcpy(stored, value, recipe->value_size);
+            if (recipe->mask_size != 0)
+            {
+                set_bit(row + recipe->dirty_offset, recipe->mask_size, recipe->bit);
+                if (recipe->api_offset >= 0)
+                    set_bit(row + recipe->api_offset, recipe->mask_size, recipe->bit);
+            }
+        }
+        if (recipe->time_component >= 0 && times != nullptr)
+            std::memcpy(times + recipe->time_offset, reinterpret_cast<const void*>(static_cast<intptr_t>(recipe->clock)), sizeof(uint32_t));
+    }
+
+    // Any field of an entity: an indexed one goes to the host, which holds the index; one with a write recipe is written
+    // by it, in place when a cursor is on the entity's row and through the host when not; the rest into memory at base
+    void write_any(lua_State* L, RmEcs* ecs, uint64_t entity, int32_t component, const RmField* field, uint8_t* base, int valueIndex, const char* name,
+        RmQuery* cursor = nullptr)
+    {
+        if (field->recipe != nullptr)
+        {
+            uint8_t value[16] = {};
+            if (field->kind == K_STRUCT)
+            {
+                if (field->nested->size > sizeof value)
+                    luaL_error(L, "%s is too large a value to write", name);
+                write_struct(L, ecs, field->nested, value, valueIndex, name);
+            }
+            else
+                write_field(L, ecs, field->kind, value, valueIndex, name);
+
+            if (cursor != nullptr)
+            {
+                uint8_t* times = field->times_column > 0
+                    ? const_cast<uint8_t*>(row_address(L, cursor, static_cast<uint16_t>(field->times_column - 1), 0))
+                    : nullptr;
+                apply_recipe(field->recipe, base, times, value);
+                return;
+            }
+
+            rm_value args[4] = {};
+            args[0].kind = RM_I64;
+            args[0].i = static_cast<int64_t>(entity);
+            args[1].kind = RM_I32;
+            args[1].i = component;
+            args[2].kind = RM_I64;
+            args[2].i = static_cast<int64_t>(reinterpret_cast<intptr_t>(field->recipe));
+            args[3].kind = RM_I64;
+            args[3].i = static_cast<int64_t>(reinterpret_cast<intptr_t>(&value[0]));
+            rm_error error = {};
+            if (!host_call(ecs, ecs->write, args, 4, nullptr, &error))
+                luaL_error(L, "%s could not be written: %s", name, error.message);
+            return;
+        }
+
         if (field->read_only)
             luaL_error(L, "%s is held in a component of the SDK before, which SDK 2.0 mods read and cannot write yet", name);
 
@@ -1158,7 +1259,7 @@ namespace
         if (field == nullptr)
             return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
         write_any(L, query->ecs, query->chunks[query->chunk].entities[static_cast<size_t>(query->row)], query->shape->components[field->column], field,
-            const_cast<uint8_t*>(row_address(L, query, field->column, 0)), 3, key);
+            const_cast<uint8_t*>(row_address(L, query, field->column, 0)), 3, key, query);
         return 0;
     }
 
@@ -1478,6 +1579,7 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
         internal_fn(L, internalIndex, "on_created", &ecs->on_created);
         internal_fn(L, internalIndex, "on_deleted", &ecs->on_deleted);
         internal_fn(L, internalIndex, "off_entity", &ecs->off_entity);
+        internal_fn(L, internalIndex, "write", &ecs->write);
         internal_fn(L, internalIndex, "query_in_scope", &ecs->query_in_scope);
         internal_fn(L, internalIndex, "query_in_dimension", &ecs->query_in_dimension);
         internal_fn(L, internalIndex, "scope_of", &ecs->scope_of);
