@@ -9,6 +9,7 @@ using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -31,7 +32,7 @@ public class ClientWritePolicyTests : IDisposable
     private RawEntity AnEntity() => _store.CreateEntity(new TelemetryComponent()).RawEntity;
 
     private ClientEntityApi ApiWith(IMappingDataPolicy<Entity>? policy)
-        => new(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, policy is null ? null : new Directory(policy));
+        => new(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]), policy is null ? null : new Directory(policy));
 
     /// <summary>The question a mirror asks is whether the game may copy into the ECS.</summary>
     [Fact]

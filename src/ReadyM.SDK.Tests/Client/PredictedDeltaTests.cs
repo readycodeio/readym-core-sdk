@@ -18,6 +18,7 @@ using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -64,6 +65,7 @@ public class PredictedDeltaTests : IDisposable
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
+        _container.RegisterSingleton<ShapeMappingRegistry>();
         _container.RegisterSingleton<ClientEntityApi>();
         _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();

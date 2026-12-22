@@ -9,6 +9,12 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
 
     private readonly Dictionary<(Type Component, Type Context, int Field, Way Way), object> _collections = [];
 
+    public ShapeMappingRegistry(IEnumerable<IShapeMappings> declared)
+    {
+        foreach (var mappings in declared)
+            mappings.Register(this);
+    }
+
     public IShapeMappingScope<TShape, TContext> For<TShape, TContext>()
         where TShape : struct, IArchetypeQueryable
         => new Scope<TShape, TContext>(this);
