@@ -150,7 +150,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 end
                 print(first.x, first.name)
 
-                for thing, master, name, place in entities.query(Thing):select("master", "place.name", "place") do
+                for thing, master, name, place in entities.query(Thing):select(Thing.master, Thing.place.name, Thing.place) do
                     print(master, name, place.x, place == first, thing.level)
                 end
             end
@@ -322,7 +322,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
                     print(flag.team, flag.captured, flag.label, flag.weight)
                     flag.weight = flag.team * 10
                 end
-                for _, weight, label in entities.query(Flag):select("weight", "label") do print(weight, label) end
+                for _, weight, label in entities.query(Flag):select(Flag.weight, Flag.label) do print(weight, label) end
             end
             return mod
             """);
@@ -666,5 +666,157 @@ public sealed unsafe class LuaEcsTests : IDisposable
                 "false readym.mixin: the server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
             ],
             _host.Log.Lines);
+    }
+
+    // --- Indexes, fields as values, handlers, and the entity as its mixin -----------------------------------------------
+
+    private nint Declared(RmRuntimeApi* runtime, string name, string declarations, string lua)
+    {
+        var declared = LuaSchemaParser.Parse(declarations, out var errors);
+        Assert.Empty(errors);
+        var types = SchemaTypes.Resolve([declared], out var problems);
+        Assert.Empty(problems);
+
+        // As the relay describes them: a shape's fields across its components, a mixin as a shape to query by, and
+        // true after a field that is indexed
+        var ids = new Dictionary<string, int>();
+        foreach (var shape in declared.Shapes)
+        {
+            var (id, _) = _host.Ecs.DeclareShape(shape, types);
+            ids[shape.Name] = id;
+        }
+
+        string Fields(IReadOnlyList<ShapeField> fields, List<string> shown, int column)
+        {
+            ShapeLayout.Of(fields, types, out var offsets, out _);
+            return string.Join(", ", fields.Select((f, i) => $"{shown[i]} = {{ {column}, {offsets[i]}, \"{ShapeLayout.RuntimeKind(f, types)}\"{(f.Indexed ? ", true" : "")} }}"));
+        }
+
+        var shapes = declared.Shapes.Select(shape =>
+        {
+            var held = ShapeLayout.ComponentsOf(shape, types);
+            return $"[\"{shape.Name}\"] = {{ shape = {ids[shape.Name]}, components = {{ {string.Join(", ", held.Select(c => _host.Ecs.ComponentId(c.Component)))} }}, "
+                + $"fields = {{ {string.Join(", ", held.Select((c, column) => Fields(c.Fields, c.ShownAs, column + 1)).Where(text => text.Length > 0))} }} }}";
+        }).Concat(declared.Mixins.Select(mixin =>
+            $"[\"{mixin.Name}\"] = {{ components = {{ {_host.Ecs.ComponentId(mixin.Name)} }}, fields = {{ {Fields(mixin.Fields, [.. mixin.Fields.Select(f => f.Name)], 1)} }} }}"));
+        var schema = SdkSchemaComposer.Compose([
+            global::ReadyM.Abi.Server.SdkSchema.Lua,
+            $"return {{ __shapes = {{ structs = {{}}, enums = {{}}, shapes = {{ {string.Join(", ", shapes)} }} }} }}",
+        ]);
+
+        var path = Path.Combine(_root, name, "main.lua");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, (declarations + "\nlocal entities = readym.entities\n" + lua).Replace("\r\n", "\n"));
+        var (instance, code, message) = _host.Create(runtime, "Test." + name, Path.GetDirectoryName(path)!, path, schema);
+        Assert.True(instance != 0, $"{code}: {message}");
+        return instance;
+    }
+
+    private const string Towers = """
+        local Guarded = readym.mixin("Test.Guarded", { post = "string", guards = "i32" }, { index = "post" })
+        local Tower = readym.shape("Test.Tower", { "Test.Guarded", number = "i32", name = "string", height = "f64" }, { index = { "number", "name" } })
+        """;
+
+    [Fact]
+    public void An_entity_is_found_by_any_indexed_field_named_through_its_shape_and_an_indexed_write_goes_through_the_host()
+    {
+        var runtime = Runtime();
+        var instance = Declared(runtime, "Found", Towers, """
+            local mod = {}
+            function mod.start()
+                local north = entities.create(Tower, { number = 1, name = "North", post = "gate", height = 30 })
+                entities.create(Tower, { number = 2, name = "South" })
+
+                print(entities.find(Tower.number, 2).name, entities.find(Tower.name, "North").number, entities.find(Tower.post, "gate").height)
+                print(entities.find(Tower.number, 9), entities.find(Tower.name, ""))
+
+                north.number = 5                                    -- moves it in that index
+                for tower in entities.query(Tower) do
+                    if tower.number == 2 then tower.name = "Southern" end
+                end
+                print(entities.find(Tower.number, 1), entities.find(Tower.number, 5).name, entities.find(Tower.name, "Southern").number, entities.find(Tower.name, "South"))
+
+                print(pcall(function() north.number = 2 end))       -- another tower's number
+                print(pcall(entities.create, Tower, { number = 5 }))
+                print(north.number)
+
+                print(pcall(function() return Tower.hieght end))
+                print(pcall(entities.find, Tower.height, 30))
+                print(pcall(entities.find, Tower.name, 7))
+                print(pcall(entities.find, "name", "North"))
+                print(pcall(function() return entities.query(Tower):select("name") end))
+                print(pcall(function() return entities.query(Tower):select(Guarded.post) end))
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+
+        Assert.Equal(
+            [
+                "South 1 30.0",
+                "nil nil",
+                "nil North 2 nil",
+                "false number could not be written: InvalidOperationException: Another entity holds this value of Test.Tower.number already: an indexed value names one entity.",
+                "false number could not be written: InvalidOperationException: Another entity holds this value of Test.Tower.number already: an indexed value names one entity.",
+                "5",
+                "false this shape has no field 'hieght'",
+                "false entities.find: that field is not indexed: its shape's options name the fields that are",
+                "false the value is a string, got number",
+                "false entities.find takes a field and a value: write the field as a member of its shape, such as Flag.label",
+                "false select takes fields, not string: write the field as a member of its shape, such as Flag.label",
+                "false select: a field of another shape than the one queried",
+            ],
+            _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Found/main\.lua:\d+: ", "")));
+        Assert.Equal(2, _host.Ecs.CountOf("Test.Tower"));   // the tower whose number was taken did not stay behind
+    }
+
+    [Fact]
+    public void Handlers_are_told_of_creates_when_the_mod_returns_and_of_deletes_at_once_and_an_entity_reads_as_its_mixin()
+    {
+        var runtime = Runtime();
+        var instance = Declared(runtime, "Told", Towers, """
+            local mod, seen = {}, {}
+            function mod.start()
+                local created = entities.on_created(Tower, function(tower) seen[#seen + 1] = "created " .. tower.name end)
+                entities.on_created(Guarded, function(guarded) seen[#seen + 1] = "guarded by " .. guarded.guards end)
+                entities.on_deleted(Tower, function(tower) seen[#seen + 1] = "deleted " .. tower.name end)
+
+                local north = entities.create(Tower)
+                north.name = "North"                 -- set after the create: the handler still sees it
+                north.guards = 3
+                print("before returning:", #seen)
+
+                local guarded = north:as(Guarded)    -- the same entity, read as the mixin it holds
+                guarded.guards = 4
+                print(north.guards, north:as(Tower) ~= nil, entities.scope_of(north, Tower))
+                mod.north, mod.created = north, created
+            end
+            function mod.update()
+                print(table.concat(seen, "; "))
+                seen = {}
+                if mod.done then return end
+                mod.done = true
+                entities.off(mod.created)
+                entities.create(Tower, { name = "South" })
+                entities.delete(mod.north)
+                print(table.concat(seen, "; "), pcall(entities.off, mod.created))
+            end
+            return mod
+            """);
+
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Update));
+        Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Update));
+
+        Assert.Equal(
+            [
+                "before returning: 0",
+                "4 true nil",
+                "created North; guarded by 4",
+                "deleted North false entities.off: ArgumentException: No subscription 1: it was ended already, or never made",
+                "deleted North; guarded by 0",   // then the second tower: its create handler was ended, the mixin's was not
+            ],
+            _host.Log.Lines.Take(5).Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Told/main\.lua:\d+: ", "")));
     }
 }

@@ -24,6 +24,7 @@ namespace
         uint32_t offset;
         uint8_t kind;
         const RmStruct* nested;   // K_STRUCT only
+        bool indexed;             // found by its value: written through the host, which holds the index
     };
 
     // A struct of several fields, as a component nests one. fields_ref: Lua table, field name -> RmField* (light)
@@ -75,6 +76,9 @@ struct RmEcs
     RmFnDesc query{}, locate{}, is_alive{};
     // The host's entity rules and strings; fn 0 when the host exports none
     RmFnDesc create{}, del{}, begin_query{}, end_query{}, intern{}, text_of{};
+    // Indexes, handlers, and the game's own structure
+    RmFnDesc write_indexed{}, find{}, on_created{}, on_deleted{}, off_entity{};
+    RmFnDesc query_in_scope{}, query_in_dimension{}, scope_of{}, make_resident{}, end_residency{}, is_resident{};
     int strings_ref = LUA_NOREF;      // Lua table: string id -> its Lua string, so a repeated read allocates nothing
     bool available = false;
     std::deque<RmStruct> structs;
@@ -92,6 +96,10 @@ struct RmQuery
     bool open = false;
     std::vector<Selected> selected;
     std::string collect_error;
+    // Narrowed to what one scope holds, or to one dimension: the host then hands out entities, not columns
+    uint64_t scope = 0;
+    int64_t dimension = -1;
+    std::vector<uint64_t> found;
 };
 
 namespace
@@ -101,6 +109,18 @@ namespace
     const char* const SubViewMeta = "readym.struct_view";
     const char* const ValueMeta = "readym.struct";
     const char* const EntityMeta = "readym.entity";
+    const char* const FieldMeta = "readym.field";
+
+    // A field as a value: Flag.label, or Flag.position.z for a member of a struct field. What a lookup and a select take
+    struct RmFieldRef
+    {
+        const RmShape* shape;
+        uint16_t column;
+        uint32_t offset;
+        uint8_t kind;
+        const RmStruct* nested;
+        bool indexed;
+    };
 
     // A struct field of the current row: follows its query's cursor. User value: the query, kept alive
     struct RmSubView
@@ -381,6 +401,9 @@ namespace
                     luaL_error(L, "schema: a shape names the struct %s, which is not described", kind);
             }
             lua_pop(L, 1);
+            lua_geti(L, -1, at + 1);   // true for an indexed field
+            field.indexed = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
 
             fields.push_back(field);
             lua_pushvalue(L, -2);
@@ -427,6 +450,23 @@ namespace
         return chunk.columns[column] + static_cast<size_t>(query->row) * static_cast<size_t>(chunk.strides[column]) + offset;
     }
 
+    int64_t ask_host(lua_State* L, RmEcs* ecs, const RmFnDesc& fn, uint64_t entity, int32_t component);
+    int entity_as(lua_State* L);
+    int query_in_scope(lua_State* L);
+    int query_in_dimension(lua_State* L);
+
+    // A narrowed query's callback: entities*, count. Only noted here; their components are asked for once the host's
+    // call has returned
+    int collect_entities(lua_State* L)
+    {
+        auto* query = static_cast<RmQuery*>(lua_touserdata(L, lua_upvalueindex(1)));
+        auto* entities = reinterpret_cast<const uint64_t*>(static_cast<intptr_t>(lua_tointeger(L, 1)));
+        auto count = static_cast<int>(lua_tointeger(L, 2));
+        if (count > 0 && entities != nullptr)
+            query->found.insert(query->found.end(), entities, entities + count);
+        return 0;
+    }
+
     // The host calls this once per matching archetype, through the runtime's call: entities*, count, columns*
     int collect_chunk(lua_State* L)
     {
@@ -462,23 +502,37 @@ namespace
         if (ecs->begin_query.fn != 0 && !host_call(ecs, ecs->begin_query, nullptr, 0, nullptr, &begun))
             luaL_error(L, "entities.query: %s", begun.message);
 
+        bool narrowed = query->scope != 0 || query->dimension >= 0;
+        query->found.clear();
         lua_pushlightuserdata(L, query);
-        lua_pushcclosure(L, collect_chunk, 1);
+        lua_pushcclosure(L, narrowed ? collect_entities : collect_chunk, 1);
         int ref = luaL_ref(L, LUA_REGISTRYINDEX);   // the host releases it when the query returns
 
-        rm_value args[3] = {};
-        args[0].kind = RM_I64;
-        args[0].i = static_cast<int64_t>(reinterpret_cast<intptr_t>(query->shape->components.data()));
-        args[1].kind = RM_I32;
-        args[1].i = static_cast<int64_t>(query->shape->components.size());
-        args[2].kind = RM_REF;
-        args[2].i = ref;
+        // Narrowed: what it is narrowed to goes first
+        rm_value args[4] = {};
+        int first = narrowed ? 1 : 0;
+        if (query->scope != 0)
+        {
+            args[0].kind = RM_I64;
+            args[0].i = static_cast<int64_t>(query->scope);
+        }
+        else if (narrowed)
+        {
+            args[0].kind = RM_I32;
+            args[0].i = query->dimension;
+        }
+        args[first].kind = RM_I64;
+        args[first].i = static_cast<int64_t>(reinterpret_cast<intptr_t>(query->shape->components.data()));
+        args[first + 1].kind = RM_I32;
+        args[first + 1].i = static_cast<int64_t>(query->shape->components.size());
+        args[first + 2].kind = RM_REF;
+        args[first + 2].i = ref;
 
         rm_error error = {};
         rm_call call = {};
-        call.fn = ecs->query.fn;
+        call.fn = query->scope != 0 ? ecs->query_in_scope.fn : narrowed ? ecs->query_in_dimension.fn : ecs->query.fn;
         call.caller = ecs->instance;
-        call.argc = 3;
+        call.argc = first + 3;
         call.args = args;
         call.error = &error;
         if (ecs->instance->host->invoke(&call) != RM_OK)
@@ -497,6 +551,20 @@ namespace
             host_call(ecs, ecs->end_query, nullptr, 0, nullptr, &ended);
             luaL_error(L, "entities.query: %s", query->collect_error.c_str());
         }
+
+        // A narrowed query's entities, each as a chunk of one row: the host is asked where each component is
+        for (uint64_t entity : query->found)
+        {
+            RmChunk chunk;
+            chunk.entities.push_back(entity);
+            for (int32_t component : query->shape->components)
+            {
+                chunk.columns.push_back(reinterpret_cast<const uint8_t*>(static_cast<intptr_t>(ask_host(L, ecs, ecs->locate, entity, component))));
+                chunk.strides.push_back(0);
+            }
+            query->chunks.push_back(std::move(chunk));
+        }
+        query->found.clear();
 
         query->open = true;
         query->chunk = 0;
@@ -572,34 +640,36 @@ namespace
         return 1;
     }
 
-    // Resolves "a.b.c" against a shape to the leaf's column, offset and kind
-    Selected resolve_path(lua_State* L, const RmShape* shape, const char* path)
+    void push_field_ref(lua_State* L, const RmShape* shape, uint16_t column, uint32_t offset, const RmField* field)
     {
-        Selected result{};
-        int fields_ref = shape->fields_ref;
-        const char* part = path;
-        bool first = true;
-        for (;;)
-        {
-            const char* dot = std::strchr(part, '.');
-            lua_pushlstring(L, part, dot != nullptr ? static_cast<size_t>(dot - part) : std::strlen(part));
-            const RmField* field = find_field(L, fields_ref, lua_gettop(L));
-            lua_pop(L, 1);
-            if (field == nullptr)
-                luaL_error(L, "select: no field '%s'", path);
-            if (first)
-                result.column = field->column;
-            first = false;
-            result.offset += field->offset;
-            result.kind = field->kind;
-            result.nested = field->nested;
-            if (dot == nullptr)
-                return result;
-            if (field->kind != K_STRUCT)
-                luaL_error(L, "select: '%s' goes through a field that is not a struct", path);
-            fields_ref = field->nested->fields_ref;
-            part = dot + 1;
-        }
+        auto* ref = static_cast<RmFieldRef*>(lua_newuserdatauv(L, sizeof(RmFieldRef), 0));
+        *ref = { shape, column, offset + field->offset, field->kind, field->nested, field->indexed };
+        luaL_setmetatable(L, FieldMeta);
+    }
+
+    // Flag.label: the field itself, so that a name the shape has not is an error where it is written
+    int shape_index(lua_State* L)
+    {
+        auto* shape = static_cast<const RmShape*>(lua_touserdata(L, 1));
+        const RmField* field = find_field(L, shape->fields_ref, 2);
+        if (field == nullptr)
+            return luaL_error(L, "this shape has no field '%s'", lua_tostring(L, 2) != nullptr ? lua_tostring(L, 2) : "?");
+        push_field_ref(L, shape, field->column, 0, field);
+        return 1;
+    }
+
+    // Flag.position.z: a member of a struct field
+    int field_index(lua_State* L)
+    {
+        auto* ref = static_cast<const RmFieldRef*>(lua_touserdata(L, 1));
+        const char* key = lua_tostring(L, 2);
+        if (ref->kind != K_STRUCT)
+            return luaL_error(L, "this field is not a struct, so it has no member '%s'", key != nullptr ? key : "?");
+        const RmField* member = find_field(L, ref->nested->fields_ref, 2);
+        if (member == nullptr)
+            return luaL_error(L, "%s has no field '%s'", ref->nested->name.c_str(), key != nullptr ? key : "?");
+        push_field_ref(L, ref->shape, ref->column, ref->offset, member);
+        return 1;
     }
 
     int query_select(lua_State* L)
@@ -609,7 +679,14 @@ namespace
             return luaL_error(L, "select: the query is running");
         query->selected.clear();
         for (int i = 2; i <= lua_gettop(L); i++)
-            query->selected.push_back(resolve_path(L, query->shape, luaL_checkstring(L, i)));
+        {
+            auto* ref = static_cast<const RmFieldRef*>(luaL_testudata(L, i, FieldMeta));
+            if (ref == nullptr)
+                return luaL_error(L, "select takes fields, not %s: write the field as a member of its shape, such as Flag.label", luaL_typename(L, i));
+            if (ref->shape != query->shape)
+                return luaL_error(L, "select: a field of another shape than the one queried");
+            query->selected.push_back({ ref->column, ref->offset, ref->kind, ref->nested });
+        }
         lua_pushvalue(L, 1);
         return 1;
     }
@@ -632,6 +709,9 @@ namespace
         const char* key = lua_tostring(L, 2);
         if (key != nullptr && std::strcmp(key, "keep") == 0) { lua_pushcfunction(L, query_keep); return 1; }
         if (key != nullptr && std::strcmp(key, "select") == 0) { lua_pushcfunction(L, query_select); return 1; }
+        if (key != nullptr && std::strcmp(key, "as") == 0) { lua_pushcfunction(L, entity_as); return 1; }
+        if (key != nullptr && std::strcmp(key, "in_scope") == 0) { lua_pushcfunction(L, query_in_scope); return 1; }
+        if (key != nullptr && std::strcmp(key, "in_dimension") == 0) { lua_pushcfunction(L, query_in_dimension); return 1; }
         return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
     }
 
@@ -826,6 +906,7 @@ namespace
 
         const char* key = lua_tostring(L, 2);
         if (key != nullptr && std::strcmp(key, "is_alive") == 0) { lua_pushcfunction(L, entity_is_alive); return 1; }
+        if (key != nullptr && std::strcmp(key, "as") == 0) { lua_pushcfunction(L, entity_as); return 1; }
         return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
     }
 
@@ -837,6 +918,230 @@ namespace
         return 1;
     }
 
+    // The value at valueIndex as the key of an indexed field: its number, or a string's identifier
+    int64_t key_of(lua_State* L, RmEcs* ecs, uint8_t kind, int valueIndex, const char* name)
+    {
+        uint8_t bytes[8] = {};
+        write_field(L, ecs, kind, bytes, valueIndex, name);
+        switch (kind)
+        {
+            case K_I8: return read<int8_t>(bytes);
+            case K_U8: return read<uint8_t>(bytes);
+            case K_I16: return read<int16_t>(bytes);
+            case K_U16: return read<uint16_t>(bytes);
+            case K_I32: return read<int32_t>(bytes);
+            case K_U32: case K_STRING: return read<uint32_t>(bytes);
+            default: return read<int64_t>(bytes);
+        }
+    }
+
+    // Any field of an entity: an indexed one goes to the host, which holds the index; the rest into memory at base
+    void write_any(lua_State* L, RmEcs* ecs, uint64_t entity, int32_t component, const RmField* field, uint8_t* base, int valueIndex, const char* name)
+    {
+        if (!field->indexed)
+        {
+            write_value(L, ecs, field, base + field->offset, valueIndex, name);
+            return;
+        }
+
+        rm_value args[4] = {};
+        args[0].kind = RM_I64;
+        args[0].i = static_cast<int64_t>(entity);
+        args[1].kind = RM_I32;
+        args[1].i = component;
+        args[2].kind = RM_I32;
+        args[2].i = field->offset;
+        args[3].kind = RM_I64;
+        args[3].i = key_of(L, ecs, field->kind, valueIndex, name);
+        rm_error error = {};
+        if (!host_call(ecs, ecs->write_indexed, args, 4, nullptr, &error))
+            luaL_error(L, "%s could not be written: %s", name, error.message);
+    }
+
+    // The entity an argument names: a query's cursor on its row, or a kept entity
+    uint64_t entity_at(lua_State* L, int index, const char* what)
+    {
+        if (auto* query = static_cast<RmQuery*>(luaL_testudata(L, index, QueryMeta)))
+        {
+            if (!query->open || query->row < 0)
+                luaL_error(L, "%s: the query has ended", what);
+            return query->chunks[query->chunk].entities[static_cast<size_t>(query->row)];
+        }
+        if (auto* entity = static_cast<RmEntity*>(luaL_testudata(L, index, EntityMeta)))
+            return entity->entity;
+        luaL_error(L, "%s: an entity expected, a query's cursor or a kept entity", what);
+        return 0;
+    }
+
+    void push_entity(lua_State* L, RmEcs* ecs, const RmShape* shape, uint64_t id)
+    {
+        auto* entity = static_cast<RmEntity*>(lua_newuserdatauv(L, sizeof(RmEntity), 0));
+        *entity = { ecs, shape, id };
+        luaL_setmetatable(L, EntityMeta);
+    }
+
+    // entity:as(Shape): the same entity read as a mixin it holds or another shape it is; nil when it is neither
+    int entity_as(lua_State* L)
+    {
+        RmEcs* ecs = nullptr;
+        if (auto* query = static_cast<RmQuery*>(luaL_testudata(L, 1, QueryMeta))) ecs = query->ecs;
+        else if (auto* kept = static_cast<RmEntity*>(luaL_testudata(L, 1, EntityMeta))) ecs = kept->ecs;
+        uint64_t id = entity_at(L, 1, "as");
+        auto* shape = static_cast<const RmShape*>(luaL_checkudata(L, 2, ShapeMeta));
+        for (int32_t component : shape->components)
+        {
+            if (ask_host(L, ecs, ecs->locate, id, component) == 0)
+            {
+                lua_pushnil(L);
+                return 1;
+            }
+        }
+        push_entity(L, ecs, shape, id);
+        return 1;
+    }
+
+    // entities.find(Flag.label, "Flag 2"): the entity whose indexed field holds the value, kept; nil when none does
+    int entities_find(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        auto* ref = static_cast<const RmFieldRef*>(luaL_testudata(L, 1, FieldMeta));
+        if (ref == nullptr)
+            return luaL_error(L, "entities.find takes a field and a value: write the field as a member of its shape, such as Flag.label");
+        if (!ref->indexed)
+            return luaL_error(L, "entities.find: that field is not indexed: its shape's options name the fields that are");
+
+        rm_value args[3] = {};
+        args[0].kind = RM_I32;
+        args[0].i = ref->shape->components[ref->column];
+        args[1].kind = RM_I32;
+        args[1].i = ref->offset;
+        args[2].kind = RM_I64;
+        args[2].i = key_of(L, ecs, ref->kind, 2, "the value");
+        rm_value ret = {};
+        rm_error error = {};
+        if (!host_call(ecs, ecs->find, args, 3, &ret, &error))
+            return luaL_error(L, "entities.find: %s", error.message);
+        if (ret.i == 0)
+            lua_pushnil(L);
+        else
+            push_entity(L, ecs, ref->shape, static_cast<uint64_t>(ret.i));
+        return 1;
+    }
+
+    // What the host calls for a handler: the entity's identity. The mod's function gets it as a kept entity of the shape
+    int handler_thunk(lua_State* L)
+    {
+        auto* ecs = static_cast<RmEcs*>(lua_touserdata(L, lua_upvalueindex(1)));
+        auto* shape = static_cast<const RmShape*>(lua_touserdata(L, lua_upvalueindex(2)));
+        lua_pushvalue(L, lua_upvalueindex(3));
+        push_entity(L, ecs, shape, static_cast<uint64_t>(lua_tointeger(L, 1)));
+        lua_call(L, 1, 0);
+        return 0;
+    }
+
+    // entities.on_created(Shape, fn) and entities.on_deleted(Shape, fn): a subscription, which entities.off ends
+    int entities_on(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        bool created = lua_toboolean(L, lua_upvalueindex(2)) != 0;
+        auto* shape = static_cast<const RmShape*>(luaL_checkudata(L, 1, ShapeMeta));
+        luaL_checktype(L, 2, LUA_TFUNCTION);
+
+        lua_pushlightuserdata(L, ecs);
+        lua_pushlightuserdata(L, const_cast<RmShape*>(shape));
+        lua_pushvalue(L, 2);
+        lua_pushcclosure(L, handler_thunk, 3);
+        int ref = luaL_ref(L, LUA_REGISTRYINDEX);   // the host releases it when the subscription ends
+
+        rm_value args[2] = {};
+        args[0].kind = RM_I32;
+        args[0].i = shape->components[0];   // a shape's own component, or a mixin's
+        args[1].kind = RM_REF;
+        args[1].i = ref;
+        rm_value ret = {};
+        rm_error error = {};
+        if (!host_call(ecs, created ? ecs->on_created : ecs->on_deleted, args, 2, &ret, &error))
+            return luaL_error(L, "entities.%s: %s", created ? "on_created" : "on_deleted", error.message);
+        lua_pushinteger(L, ret.i);
+        return 1;
+    }
+
+    int entities_off(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        rm_value arg = {};
+        arg.kind = RM_I32;
+        arg.i = luaL_checkinteger(L, 1);
+        rm_error error = {};
+        if (!host_call(ecs, ecs->off_entity, &arg, 1, nullptr, &error))
+            return luaL_error(L, "entities.off: %s", error.message);
+        return 0;
+    }
+
+    // query:in_scope(entity): only what that scope holds. query:in_dimension(id): only that dimension
+    int query_in_scope(lua_State* L)
+    {
+        auto* query = static_cast<RmQuery*>(luaL_checkudata(L, 1, QueryMeta));
+        if (query->open)
+            return luaL_error(L, "in_scope: the query is running");
+        query->scope = entity_at(L, 2, "in_scope");
+        lua_pushvalue(L, 1);
+        return 1;
+    }
+
+    int query_in_dimension(lua_State* L)
+    {
+        auto* query = static_cast<RmQuery*>(luaL_checkudata(L, 1, QueryMeta));
+        if (query->open)
+            return luaL_error(L, "in_dimension: the query is running");
+        query->dimension = luaL_checkinteger(L, 2);
+        luaL_argcheck(L, query->dimension >= 0, 2, "a dimension's id is not negative");
+        lua_pushvalue(L, 1);
+        return 1;
+    }
+
+    // entities.scope_of(entity, Shape): the scope the entity is in, as that shape; nil when it is in none, or in
+    // another kind of scope
+    int entities_scope_of(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        uint64_t id = entity_at(L, 1, "entities.scope_of");
+        auto* shape = static_cast<const RmShape*>(luaL_checkudata(L, 2, ShapeMeta));
+        rm_value arg = {};
+        arg.kind = RM_I64;
+        arg.i = static_cast<int64_t>(id);
+        rm_value ret = {};
+        rm_error error = {};
+        if (!host_call(ecs, ecs->scope_of, &arg, 1, &ret, &error))
+            return luaL_error(L, "entities.scope_of: %s", error.message);
+        auto scope = static_cast<uint64_t>(ret.i);
+        if (scope == 0 || ask_host(L, ecs, ecs->locate, scope, shape->components[0]) == 0)
+            lua_pushnil(L);
+        else
+            push_entity(L, ecs, shape, scope);
+        return 1;
+    }
+
+    // entities.make_resident, end_residency and is_resident: upvalue 2 says which
+    int entities_resident(lua_State* L)
+    {
+        RmEcs* ecs = ecs_of(L);
+        auto which = lua_tointeger(L, lua_upvalueindex(2));
+        static const char* const names[] = { "make_resident", "end_residency", "is_resident" };
+        rm_value arg = {};
+        arg.kind = RM_I64;
+        arg.i = static_cast<int64_t>(entity_at(L, 1, names[which]));
+        rm_value ret = {};
+        rm_error error = {};
+        const RmFnDesc& fn = which == 0 ? ecs->make_resident : which == 1 ? ecs->end_residency : ecs->is_resident;
+        if (!host_call(ecs, fn, &arg, 1, &ret, &error))
+            return luaL_error(L, "entities.%s: %s", names[which], error.message);
+        if (which != 2)
+            return 0;
+        lua_pushboolean(L, ret.i != 0);
+        return 1;
+    }
+
     // cursor.field = value: straight into the host's memory, at the row the cursor is on
     int query_newindex(lua_State* L)
     {
@@ -845,7 +1150,8 @@ namespace
         const RmField* field = find_field(L, query->shape->fields_ref, 2);
         if (field == nullptr)
             return luaL_error(L, "this shape has no field '%s'", key != nullptr ? key : "?");
-        write_value(L, query->ecs, field, const_cast<uint8_t*>(row_address(L, query, field->column, field->offset)), 3, key);
+        write_any(L, query->ecs, query->chunks[query->chunk].entities[static_cast<size_t>(query->row)], query->shape->components[field->column], field,
+            const_cast<uint8_t*>(row_address(L, query, field->column, 0)), 3, key);
         return 0;
     }
 
@@ -860,7 +1166,7 @@ namespace
         auto address = ask_host(L, entity->ecs, entity->ecs->locate, entity->entity, entity->shape->components[field->column]);
         if (address == 0)
             return luaL_error(L, "the entity is gone");
-        write_value(L, entity->ecs, field, reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address)) + field->offset, 3, key);
+        write_any(L, entity->ecs, entity->entity, entity->shape->components[field->column], field, reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address)), 3, key);
         return 0;
     }
 
@@ -904,7 +1210,7 @@ namespace
                             luaL_error(L, "entities.create: the new entity has no such component");
                         bases[field->column] = reinterpret_cast<uint8_t*>(static_cast<intptr_t>(address));
                     }
-                    write_value(L, ecs, field, bases[field->column] + field->offset, value, key);
+                    write_any(L, ecs, created, shape->components[field->column], field, bases[field->column], value, key);
                     lua_pop(L, 1);
                 }
             }
@@ -1121,7 +1427,8 @@ void rm_ecs_close_queries(lua_State* L, RmEcs* ecs)
 
 void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex, int shapesIndex)
 {
-    metatable(L, ShapeMeta, nullptr, nullptr, shape_gc, nullptr);
+    metatable(L, ShapeMeta, shape_index, nullptr, shape_gc, nullptr);
+    metatable(L, FieldMeta, field_index, nullptr, nullptr, nullptr);
     metatable(L, QueryMeta, query_index, nullptr, query_gc, query_step, query_newindex);
     metatable(L, SubViewMeta, struct_index, struct_eq, nullptr, nullptr, struct_newindex);
     metatable(L, ValueMeta, struct_index, struct_eq, nullptr, nullptr, struct_newindex);
@@ -1143,6 +1450,17 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
         internal_fn(L, internalIndex, "end_query", &ecs->end_query);
         internal_fn(L, internalIndex, "intern", &ecs->intern);
         internal_fn(L, internalIndex, "text_of", &ecs->text_of);
+        internal_fn(L, internalIndex, "write_indexed", &ecs->write_indexed);
+        internal_fn(L, internalIndex, "find", &ecs->find);
+        internal_fn(L, internalIndex, "on_created", &ecs->on_created);
+        internal_fn(L, internalIndex, "on_deleted", &ecs->on_deleted);
+        internal_fn(L, internalIndex, "off_entity", &ecs->off_entity);
+        internal_fn(L, internalIndex, "query_in_scope", &ecs->query_in_scope);
+        internal_fn(L, internalIndex, "query_in_dimension", &ecs->query_in_dimension);
+        internal_fn(L, internalIndex, "scope_of", &ecs->scope_of);
+        internal_fn(L, internalIndex, "make_resident", &ecs->make_resident);
+        internal_fn(L, internalIndex, "end_residency", &ecs->end_residency);
+        internal_fn(L, internalIndex, "is_resident", &ecs->is_resident);
     }
 
     lua_newtable(L);   // readym.shapes
@@ -1304,5 +1622,30 @@ void rm_ecs_install(lua_State* L, RmEcs* ecs, int readymIndex, int internalIndex
     lua_pushlightuserdata(L, ecs);
     lua_pushcclosure(L, entities_delete, 1);
     lua_setfield(L, -2, "delete");
+    lua_pushlightuserdata(L, ecs);
+    lua_pushcclosure(L, entities_find, 1);
+    lua_setfield(L, -2, "find");
+    lua_pushlightuserdata(L, ecs);
+    lua_pushboolean(L, 1);
+    lua_pushcclosure(L, entities_on, 2);
+    lua_setfield(L, -2, "on_created");
+    lua_pushlightuserdata(L, ecs);
+    lua_pushboolean(L, 0);
+    lua_pushcclosure(L, entities_on, 2);
+    lua_setfield(L, -2, "on_deleted");
+    lua_pushlightuserdata(L, ecs);
+    lua_pushcclosure(L, entities_off, 1);
+    lua_setfield(L, -2, "off");
+    lua_pushlightuserdata(L, ecs);
+    lua_pushcclosure(L, entities_scope_of, 1);
+    lua_setfield(L, -2, "scope_of");
+    static const char* const resident[] = { "make_resident", "end_residency", "is_resident" };
+    for (int which = 0; which < 3; which++)
+    {
+        lua_pushlightuserdata(L, ecs);
+        lua_pushinteger(L, which);
+        lua_pushcclosure(L, entities_resident, 2);
+        lua_setfield(L, -2, resident[which]);
+    }
     lua_setfield(L, readymIndex, "entities");
 }
