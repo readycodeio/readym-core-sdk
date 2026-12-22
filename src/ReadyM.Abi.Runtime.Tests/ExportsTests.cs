@@ -122,7 +122,7 @@ public sealed unsafe class ExportsTests : IDisposable
         _host.Phase(lua, luaFan, RmPhase.Update);
 
         Assert.Equal(
-            ["Hello, Fan, #1", "Hello, Lua, #2\t2", "2", $"false\tgreeter.greet: No function {FnOf("Greet"):x16}"],
+            ["Hello, Fan, #1", "Hello, Lua, #2 2", "2", $"false greeter.greet: No function {FnOf("Greet"):x16}"],
             _host.Log.Lines);
         _host.Destroy(lua, luaFan);
         _host.Destroy(_cs, fan);
@@ -210,7 +210,7 @@ public sealed unsafe class ExportsTests : IDisposable
                 "2 cs at 2",
                 "Test.Counter/main.lua:15: counting went wrong",
                 "counter.bad_return must return a 32-bit integer, got a string",
-                "5	lua at 5",
+                "5 lua at 5",
             ],
             _host.Log.Lines.Select(l => l.Replace(_root + "/", "")));
         _host.Destroy(lua, luaFan);

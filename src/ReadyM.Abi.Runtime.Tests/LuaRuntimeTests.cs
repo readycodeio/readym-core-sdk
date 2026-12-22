@@ -132,7 +132,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
     }
 
     [Fact]
-    public void Print_writes_its_arguments_tab_separated_to_the_log_and_the_players_export_answers()
+    public void Print_writes_its_arguments_space_separated_to_the_log_and_the_players_export_answers()
     {
         var runtime = Runtime();
         var host = Host();
@@ -149,7 +149,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         Assert.True(instance != 0, $"{code}: {message}");
         runtime->Destroy(instance);
 
-        Assert.Equal(["a	1	nil	true	2.5", "WARN careful", "ERROR broken", "3	4f2c-readym-id	[]"], host.Log.Lines);
+        Assert.Equal(["a 1 nil true 2.5", "WARN careful", "ERROR broken", "3 4f2c-readym-id []"], host.Log.Lines);
         Assert.Equal([9u], host.Players.Kicked);
     }
 
@@ -179,7 +179,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         host.Destroy(runtime, instance);
         host.Players.Join(8);   // after destroy: nothing reaches the mod
 
-        Assert.Equal(["joined	7", "left	7", "timer	1", "joined	13"], host.Log.Lines);
+        Assert.Equal(["joined 7", "left 7", "timer 1", "joined 13"], host.Log.Lines);
         Assert.Equal(["No function is registered under that ref: it was released", "Test.Events/main.lua:5: unlucky 13"], host.CallbackErrors);
     }
 
@@ -205,7 +205,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         host.Players.Join(11);
         host.Destroy(runtime, instance);
 
-        Assert.Equal(["still here	11"], host.Log.Lines);
+        Assert.Equal(["still here 11"], host.Log.Lines);
         Assert.Empty(host.CallbackErrors);
     }
 
@@ -231,7 +231,7 @@ public sealed unsafe class LuaRuntimeTests : IDisposable
         host.Players.Leave(2);
         host.Destroy(runtime, instance);
 
-        Assert.Equal(["subscriptions	1	2", "joined	1", "left	2"], host.Log.Lines);
+        Assert.Equal(["subscriptions 1 2", "joined 1", "left 2"], host.Log.Lines);
         Assert.Single(host.Released);
         Assert.Equal(1, host.Players.Subscriptions);
     }

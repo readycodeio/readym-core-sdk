@@ -125,10 +125,10 @@ public sealed unsafe class LuaEcsTests : IDisposable
 
         Assert.Equal(
             [
-                "true\t-3\t3\t-200\t4000000000\t1.5\t2.25\t7", "10\t-5000000000\tAnvil",
-                "true\t-3\t4\t-200\t4000000000\t1.5\t2.25\t7", "20\t-5000000000\tBrüma",
-                "true\t-3\t3\t-200\t4000000000\t1.5\t2.25\t7", "10\t-5000000000\tAnvil",
-                "views\t1\tnil\tnil\tnil",   // one sub-view object for the whole loop, and nothing internal in readym
+                "true -3 3 -200 4000000000 1.5 2.25 7", "10 -5000000000 Anvil",
+                "true -3 4 -200 4000000000 1.5 2.25 7", "20 -5000000000 Brüma",
+                "true -3 3 -200 4000000000 1.5 2.25 7", "10 -5000000000 Anvil",
+                "views 1 nil nil nil",   // one sub-view object for the whole loop, and nothing internal in readym
             ],
             _host.Log.Lines);
         Assert.Equal(1, _host.Ecs.Queries);
@@ -161,9 +161,9 @@ public sealed unsafe class LuaEcsTests : IDisposable
 
         Assert.Equal(
             [
-                "true\ttrue\ttrue\tfalse", "false\ttrue\ttrue\tfalse", "true\ttrue\ttrue\tfalse",
-                "10\tAnvil",
-                "3\tAnvil\t10\ttrue\t-200", "4\tBrüma\t20\tfalse\t-200", "3\tAnvil\t10\ttrue\t-200",
+                "true true true false", "false true true false", "true true true false",
+                "10 Anvil",
+                "3 Anvil 10 true -200", "4 Brüma 20 false -200", "3 Anvil 10 true -200",
             ],
             _host.Log.Lines);
         Assert.Equal(2, _host.Ecs.Queries);
@@ -195,7 +195,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
         _host.Ecs.Kill(_host.Ecs.EntityAt(0, 1));
         _host.Phase(runtime, instance, RmPhase.Update);
 
-        Assert.Equal(["true\t4\tBrüma\ttrue", "true\ttrue\t9", "false\tfalse\tthe entity is gone"], _host.Log.Lines.Select(l => l.Replace("Test.Kept/main.lua:10: ", "")));
+        Assert.Equal(["true 4 Brüma true", "true true 9", "false false the entity is gone"], _host.Log.Lines.Select(l => l.Replace("Test.Kept/main.lua:10: ", "")));
         _host.Destroy(runtime, instance);
     }
 
@@ -233,9 +233,9 @@ public sealed unsafe class LuaEcsTests : IDisposable
         const string ended = "the query this view belongs to has ended: keep() an entity or copy() a struct to use it after the loop";
         Assert.Equal(
             [
-                $"false\t{ended}", $"false\t{ended}",
-                "3\t10", "false\tthis shape has no field 'nope'",
-                $"false\t{ended}", $"false\t{ended}", "3",
+                $"false {ended}", $"false {ended}",
+                "3 10", "false this shape has no field 'nope'",
+                $"false {ended}", $"false {ended}", "3",
             ],
             _host.Log.Lines.Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"Test\.Ended/main\.lua:\d+: ", "")));
         _host.Destroy(runtime, instance);
@@ -263,7 +263,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
 
         Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Start));
 
-        Assert.Equal(["false\tTest.ModOwned/main.lua:8: this field's component is a mod's own, which Lua mods cannot read yet", "3\ttrue"], _host.Log.Lines);
+        Assert.Equal(["false Test.ModOwned/main.lua:8: this field's component is a mod's own, which Lua mods cannot read yet", "3 true"], _host.Log.Lines);
         _host.Destroy(runtime, instance);
     }
 
@@ -331,9 +331,9 @@ public sealed unsafe class LuaEcsTests : IDisposable
 
         Assert.Equal(
             [
-                "1\tfalse\tRed base\t2.5",
-                "1\ttrue\tRed keep\t2.5", "2\tfalse\tBlue base\t0.0", "0\tfalse\t\t0.0",
-                "10.0\tRed keep", "20.0\tBlue base", "0.0\t",
+                "1 false Red base 2.5",
+                "1 true Red keep 2.5", "2 false Blue base 0.0", "0 false  0.0",
+                "10.0 Red keep", "20.0 Blue base", "0.0 ",
             ],
             _host.Log.Lines);
 
@@ -377,7 +377,7 @@ public sealed unsafe class LuaEcsTests : IDisposable
         Assert.Equal((RmStatus.Ok, ""), _host.Phase(runtime, instance, RmPhase.Update));
 
         Assert.Equal(
-            ["true\tfalse\t1", "false\tentities.create: InvalidOperationException: An entity cannot be created while a query is open: create it after the loop.", "3\t2"],
+            ["true false 1", "false entities.create: InvalidOperationException: An entity cannot be created while a query is open: create it after the loop.", "3 2"],
             _host.Log.Lines);
         Assert.Equal(["delete deferred", "delete applied"], _host.Ecs.Calls);
         Assert.Equal(0, _host.Ecs.OpenQueries);
@@ -413,16 +413,16 @@ public sealed unsafe class LuaEcsTests : IDisposable
 
         Assert.Equal(
             [
-                "false\tteam is an integer, got string",
-                "false\tteam is an integer, got a number with a fraction",
-                "false\tteam cannot hold 1099511627776: out of range",
-                "false\tcaptured is a boolean, got number",
-                "false\tlabel is a string, got number",
-                "false\tweight is a number, got string",
-                "false\tthis shape has no field 'nope'",
-                "false\tthis shape has no field 'nope'",   // from entities.create: the helper drops the prefix up to the first colon
-                "false\tteam is an integer, got string",
-                "false\tthe server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
+                "false team is an integer, got string",
+                "false team is an integer, got a number with a fraction",
+                "false team cannot hold 1099511627776: out of range",
+                "false captured is a boolean, got number",
+                "false label is a string, got number",
+                "false weight is a number, got string",
+                "false this shape has no field 'nope'",
+                "false this shape has no field 'nope'",   // from entities.create: the helper drops the prefix up to the first colon
+                "false team is an integer, got string",
+                "false the server did not read Test.Unknown from this mod: declare it in the entry file, with its fields written out as a table in the call",
                 "7",
             ],
             _host.Log.Lines);

@@ -126,7 +126,7 @@ namespace
             "  print = function(...)\n"
             "    local parts = {}\n"
             "    for i = 1, select('#', ...) do parts[i] = tostring((select(i, ...))) end\n"
-            "    log.info(table.concat(parts, '\\t'))\n"
+            "    log.info(table.concat(parts, ' '))\n"
             "  end\n"
             "end\n";
         if (luaL_loadbufferx(L, print_chunk, sizeof print_chunk - 1, "=print", "t") != LUA_OK)
