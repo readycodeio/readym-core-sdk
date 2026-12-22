@@ -22,7 +22,9 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
     public event Action<Area>? OnAreaCreated;
     public event Action<Area>? OnAreaDeleted;
     public event Action<PlayerId, FullAreaId>? OnPlayerJoinedArea;
+    public event Action<PlayerId, FullAreaId>? OnPlayerLeavingArea;
     public event Action<PlayerId, FullAreaId>? OnPlayerLeftArea;
+    public event Action<EntityHandle, PlayerId>? OnEntityOwnerChanged;
     public event Action<Cell>? OnCellCreated;
     public event Action<Cell>? OnCellDeleted;
     public event Action<PlayerId, FullCellId>? OnPlayerActivatedCell;
@@ -133,6 +135,12 @@ internal sealed class ServerEvents : IServerEvents, IDisposable
                 break;
             case ServerEventKind.EntityDimensionChanged:
                 OnEntityDimensionChanged?.Invoke(new EntityHandle(payload.Entity, _entities), payload.PreviousDimension, dimension);
+                break;
+            case ServerEventKind.PlayerLeavingArea:
+                OnPlayerLeavingArea?.Invoke(payload.Player, new FullAreaId(dimension, payload.Area));
+                break;
+            case ServerEventKind.EntityOwnerChanged:
+                OnEntityOwnerChanged?.Invoke(new EntityHandle(payload.Entity, _entities), payload.Player);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unhandled server event kind");

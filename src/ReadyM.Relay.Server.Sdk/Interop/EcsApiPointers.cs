@@ -61,6 +61,18 @@ public struct EcsApiPointers
     /// <summary>Whether an entity is a resident.</summary>
     public required IntPtr IsResident;
 
-    /// <summary>Makes an entity in no scope a resident standing in a cell, which need not be in memory. Zero on a host that keeps no residents.</summary>
-    public required IntPtr MakeResidentOfCell;
+    /// <summary>The cell a resident stands in. Zero on a host that keeps no residents.</summary>
+    public required IntPtr TryGetResidentCell;
+
+    /// <summary>Stands an entity in a cell as a resident, which need not be in memory. Zero on a host that keeps no residents.</summary>
+    public required IntPtr PlaceEntityInCell;
+
+    /// <summary>Takes an entity out of every player's sight as a resident. Zero on a host that keeps no residents.</summary>
+    public required IntPtr HideEntity;
+
+    /// <summary>Gives an entity another owner.</summary>
+    public required IntPtr SetEntityOwner;
+
+    /// <summary>Makes an entity keep its owner when the owner leaves its scope, or stop keeping it.</summary>
+    public required IntPtr SetEntityKeepsOwner;
 }

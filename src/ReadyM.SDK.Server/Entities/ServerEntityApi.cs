@@ -39,7 +39,11 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
     private readonly MakeResidentDelegate? _makeResident;
     private readonly EndResidencyDelegate? _endResidency;
     private readonly IsResidentDelegate? _isResident;
-    private readonly MakeResidentOfCellDelegate? _makeResidentOfCell;
+    private readonly TryGetResidentCellDelegate? _tryGetResidentCell;
+    private readonly PlaceEntityInCellDelegate? _placeEntityInCell;
+    private readonly HideEntityDelegate? _hideEntity;
+    private readonly SetEntityOwnerDelegate _setEntityOwner;
+    private readonly SetEntityKeepsOwnerDelegate _setEntityKeepsOwner;
     // A shape's archetype is the one under its name, which the twin answers from bind step 4b
     private readonly IArchetypeNames _names;
     private readonly ModAllComponentRegistry _registry;
@@ -86,18 +90,60 @@ internal sealed class ServerEntityApi : IEntityApi, IChunkSource
         _isResident = pointers.IsResident == IntPtr.Zero
             ? null
             : Marshal.GetDelegateForFunctionPointer<IsResidentDelegate>(pointers.IsResident);
-        _makeResidentOfCell = pointers.MakeResidentOfCell == IntPtr.Zero
+        _tryGetResidentCell = pointers.TryGetResidentCell == IntPtr.Zero
             ? null
-            : Marshal.GetDelegateForFunctionPointer<MakeResidentOfCellDelegate>(pointers.MakeResidentOfCell);
+            : Marshal.GetDelegateForFunctionPointer<TryGetResidentCellDelegate>(pointers.TryGetResidentCell);
+        _placeEntityInCell = pointers.PlaceEntityInCell == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<PlaceEntityInCellDelegate>(pointers.PlaceEntityInCell);
+        _hideEntity = pointers.HideEntity == IntPtr.Zero
+            ? null
+            : Marshal.GetDelegateForFunctionPointer<HideEntityDelegate>(pointers.HideEntity);
+        _setEntityOwner = Marshal.GetDelegateForFunctionPointer<SetEntityOwnerDelegate>(pointers.SetEntityOwner);
+        _setEntityKeepsOwner = Marshal.GetDelegateForFunctionPointer<SetEntityKeepsOwnerDelegate>(pointers.SetEntityKeepsOwner);
     }
 
-    public void MakeResident(RawEntity rawEntity, FullCellId cellId)
+    public unsafe bool TryGetResidentCell(RawEntity rawEntity, out FullCellId cellId)
     {
-        if (_makeResidentOfCell is null)
+        FullCellId found;
+        if (_tryGetResidentCell is null || _tryGetResidentCell(rawEntity, &found) == 0)
+        {
+            cellId = default;
+            return false;
+        }
+
+        cellId = found;
+        return true;
+    }
+
+    public void PlaceInCell(RawEntity rawEntity, FullCellId cellId)
+    {
+        if (_placeEntityInCell is null)
             throw new NotSupportedException("This server keeps no residents.");
 
-        if (_makeResidentOfCell(rawEntity, cellId) == 0)
-            throw new InvalidOperationException($"Entity {rawEntity.Id} is in a scope or is a resident already. Only an entity in no scope can be made a resident of a named cell.");
+        if (_placeEntityInCell(rawEntity, cellId) == 0)
+            throw new InvalidOperationException($"Entity {rawEntity.Id} is in a scope that is not a cell. Only an entity in a cell, a resident or an entity in no scope can be placed in a cell.");
+    }
+
+    public void Hide(RawEntity rawEntity)
+    {
+        if (_hideEntity is null)
+            throw new NotSupportedException("This server keeps no residents.");
+
+        if (_hideEntity(rawEntity) == 0)
+            throw new InvalidOperationException($"Entity {rawEntity.Id} is neither in a cell nor a resident. Only those can be hidden.");
+    }
+
+    public void SetOwner(RawEntity rawEntity, PlayerId owner)
+    {
+        if (_setEntityOwner(rawEntity, owner) == 0)
+            throw new InvalidEntityException($"Entity {rawEntity.Id} does not exist.");
+    }
+
+    public void SetKeepsOwner(RawEntity rawEntity, bool keepsOwner)
+    {
+        if (_setEntityKeepsOwner(rawEntity, keepsOwner ? (byte)1 : (byte)0) == 0)
+            throw new InvalidEntityException($"Entity {rawEntity.Id} does not exist.");
     }
 
     public void MakeResident(RawEntity rawEntity)

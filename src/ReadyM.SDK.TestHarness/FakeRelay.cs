@@ -54,8 +54,24 @@ internal sealed class FakeRelay : IDisposable
     private readonly MakeResidentDelegate _makeResident;
     private readonly EndResidencyDelegate _endResidency;
     private readonly IsResidentDelegate _isResident;
-    private readonly MakeResidentOfCellDelegate _makeResidentOfCell;
+    private readonly TryGetResidentCellDelegate _tryGetResidentCell;
+    private readonly PlaceEntityInCellDelegate _placeEntityInCell;
+    private readonly HideEntityDelegate _hideEntity;
+    private readonly SetEntityOwnerDelegate _setEntityOwner;
+    private readonly SetEntityKeepsOwnerDelegate _setEntityKeepsOwner;
     private readonly HashSet<int> _residents = [];
+
+    /// <summary>The cell each entity was last placed in.</summary>
+    internal Dictionary<int, FullCellId> PlacedIn { get; } = [];
+
+    /// <summary>The entities hidden and not placed since.</summary>
+    internal HashSet<int> Hidden { get; } = [];
+
+    /// <summary>The owner each entity was last given.</summary>
+    internal Dictionary<int, PlayerId> GivenOwners { get; } = [];
+
+    /// <summary>The entities told to keep their owner.</summary>
+    internal HashSet<int> KeepingOwner { get; } = [];
     private readonly GetComponentIdByNameDelegate _getComponentIdByName;
     private readonly RegisterArchetypeDelegate _registerArchetype;
     private readonly ModifyArchetypeDelegate _modifyArchetype;
@@ -118,7 +134,11 @@ internal sealed class FakeRelay : IDisposable
         _makeResident = MakeResidentImpl;
         _endResidency = EndResidencyImpl;
         _isResident = IsResidentImpl;
-        _makeResidentOfCell = MakeResidentOfCellImpl;
+        _tryGetResidentCell = TryGetResidentCellImpl;
+        _placeEntityInCell = PlaceEntityInCellImpl;
+        _hideEntity = HideEntityImpl;
+        _setEntityOwner = SetEntityOwnerImpl;
+        _setEntityKeepsOwner = SetEntityKeepsOwnerImpl;
         _createLocalEntityInScope = CreateLocalEntityInScopeImpl;
         _getComponentSlot = GetComponentSlotImpl;
         _isEntityAlive = IsEntityAliveImpl;
@@ -197,7 +217,11 @@ internal sealed class FakeRelay : IDisposable
         MakeResident = Marshal.GetFunctionPointerForDelegate(_makeResident),
         EndResidency = Marshal.GetFunctionPointerForDelegate(_endResidency),
         IsResident = Marshal.GetFunctionPointerForDelegate(_isResident),
-        MakeResidentOfCell = Marshal.GetFunctionPointerForDelegate(_makeResidentOfCell)
+        TryGetResidentCell = Marshal.GetFunctionPointerForDelegate(_tryGetResidentCell),
+        PlaceEntityInCell = Marshal.GetFunctionPointerForDelegate(_placeEntityInCell),
+        HideEntity = Marshal.GetFunctionPointerForDelegate(_hideEntity),
+        SetEntityOwner = Marshal.GetFunctionPointerForDelegate(_setEntityOwner),
+        SetEntityKeepsOwner = Marshal.GetFunctionPointerForDelegate(_setEntityKeepsOwner)
     };
 
     internal DimensionApiPointers Dimensions => new()
@@ -310,9 +334,52 @@ internal sealed class FakeRelay : IDisposable
         return 1;
     }
 
-    // The harness keeps no cells, so the resident of a named cell stays in no scope
-    private byte MakeResidentOfCellImpl(RawEntity entity, FullCellId cellId)
-        => !_scopes.ContainsKey(entity.Id) && _residents.Add(entity.Id) ? (byte)1 : (byte)0;
+    /// <summary>Says which cell an entity stands in, which the harness cannot tell from its scope.</summary>
+    internal void StandIn(RawEntity entity, FullCellId cellId) => PlacedIn[entity.Id] = cellId;
+
+    private unsafe byte TryGetResidentCellImpl(RawEntity entity, FullCellId* cellId)
+    {
+        if (!_residents.Contains(entity.Id) || !PlacedIn.TryGetValue(entity.Id, out var cell))
+            return 0;
+
+        *cellId = cell;
+        return 1;
+    }
+
+    // The harness keeps no cells, so a placed entity stays in the scope it had and the cell is only recorded
+    private byte PlaceEntityInCellImpl(RawEntity entity, FullCellId cellId)
+    {
+        _residents.Add(entity.Id);
+        Hidden.Remove(entity.Id);
+        PlacedIn[entity.Id] = cellId;
+        return 1;
+    }
+
+    private byte HideEntityImpl(RawEntity entity)
+    {
+        if (!_scopes.ContainsKey(entity.Id) && !_residents.Contains(entity.Id))
+            return 0;
+
+        _residents.Add(entity.Id);
+        Hidden.Add(entity.Id);
+        return 1;
+    }
+
+    private byte SetEntityOwnerImpl(RawEntity entity, PlayerId owner)
+    {
+        GivenOwners[entity.Id] = owner;
+        return 1;
+    }
+
+    private byte SetEntityKeepsOwnerImpl(RawEntity entity, byte keepsOwner)
+    {
+        if (keepsOwner != 0)
+            KeepingOwner.Add(entity.Id);
+        else
+            KeepingOwner.Remove(entity.Id);
+
+        return 1;
+    }
 
     private byte EndResidencyImpl(RawEntity entity)
         => _scopes.ContainsKey(entity.Id) && _residents.Remove(entity.Id) ? (byte)1 : (byte)0;

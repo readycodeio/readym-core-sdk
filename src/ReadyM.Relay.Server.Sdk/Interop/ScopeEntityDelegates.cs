@@ -33,11 +33,23 @@ internal unsafe delegate byte TryGetEntityScopeDelegate(RawEntity entity, RawEnt
 /// <summary>1 if the entity is a resident now, 0 if it is not in a cell.</summary>
 internal delegate byte MakeResidentDelegate(RawEntity entity);
 
-/// <summary>1 if the entity is a resident standing in <paramref name="cellId"/> now, 0 if it is in a scope or is a resident already.</summary>
-internal delegate byte MakeResidentOfCellDelegate(RawEntity entity, FullCellId cellId);
+/// <summary>1 if the entity is a resident standing in <paramref name="cellId"/> now, 0 if it is in a scope that is not a cell.</summary>
+internal delegate byte PlaceEntityInCellDelegate(RawEntity entity, FullCellId cellId);
+
+/// <summary>1 if the entity waits out of every player's sight now, 0 if it is neither in a cell nor a resident.</summary>
+internal delegate byte HideEntityDelegate(RawEntity entity);
+
+/// <summary>1 if the entity has that owner now, 0 if it does not exist.</summary>
+internal delegate byte SetEntityOwnerDelegate(RawEntity entity, PlayerId owner);
+
+/// <summary>1 if the entity keeps its owner as asked, 0 if it does not exist.</summary>
+internal delegate byte SetEntityKeepsOwnerDelegate(RawEntity entity, byte keepsOwner);
 
 /// <summary>1 if the entity is no longer a resident, 0 if it is not a resident standing in a cell.</summary>
 internal delegate byte EndResidencyDelegate(RawEntity entity);
 
 /// <summary>1 if the entity is a resident, else 0.</summary>
 internal delegate byte IsResidentDelegate(RawEntity entity);
+
+/// <summary>1 and the cell the resident stands in written to <paramref name="cellId"/>, 0 if the entity is no resident.</summary>
+internal unsafe delegate byte TryGetResidentCellDelegate(RawEntity entity, FullCellId* cellId);

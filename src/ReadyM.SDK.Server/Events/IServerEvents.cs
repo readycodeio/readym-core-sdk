@@ -26,8 +26,14 @@ public interface IServerEvents
     /// <summary>Fires when any player enters an area, the first one included.</summary>
     event Action<PlayerId, FullAreaId>? OnPlayerJoinedArea;
 
+    /// <summary>Fires before a player leaves an area, while its entities there are still where they were.</summary>
+    event Action<PlayerId, FullAreaId>? OnPlayerLeavingArea;
+
     /// <summary>Fires when any player leaves an area.</summary>
     event Action<PlayerId, FullAreaId>? OnPlayerLeftArea;
+
+    /// <summary>Fires when an entity got another owner: entity, new owner.</summary>
+    event Action<EntityHandle, PlayerId>? OnEntityOwnerChanged;
 
     /// <summary>Fires when a cell comes into use, as the first player loads it.</summary>
     event Action<Cell>? OnCellCreated;

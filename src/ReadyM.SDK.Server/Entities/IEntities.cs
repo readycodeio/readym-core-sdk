@@ -26,11 +26,24 @@ public interface IEntities : IEntitiesBase
     void MakeResident<T>(in T shape) where T : IEntityShape, allows ref struct;
 
     /// <summary>
-    /// Makes an entity that is in no scope a resident standing in the given cell: the cell holds it while it is in
-    /// memory, and it stays on the server, out of every player's sight, while it is not.
+    /// Stands an entity in the given cell as a resident: the cell holds it while it is in memory, and it stays on the
+    /// server, out of every player's sight, while it is not. An entity that was in no scope becomes the server's.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The entity is in a scope, or is a resident already.</exception>
-    void MakeResident<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct;
+    /// <exception cref="InvalidOperationException">The entity is in a scope that is not a cell.</exception>
+    void PlaceInCell<T>(in T shape, FullCellId cellId) where T : IEntityShape, allows ref struct;
+
+    /// <summary>
+    /// Takes an entity out of every player's sight. It becomes a resident of the cell it stands in, keeps its owner
+    /// and waits on the server until it is placed in a cell.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The entity is neither in a cell nor a resident.</exception>
+    void Hide<T>(in T shape) where T : IEntityShape, allows ref struct;
+
+    /// <summary>Gives an entity to a player, or to the server.</summary>
+    void SetOwner<T>(in T shape, PlayerId owner) where T : IEntityShape, allows ref struct;
+
+    /// <summary>Whether an entity stays with its owner when the owner leaves the scope the entity is in.</summary>
+    void SetKeepsOwner<T>(in T shape, bool keepsOwner) where T : IEntityShape, allows ref struct;
 
     /// <summary>Makes a resident the content of the cell it stands in again.</summary>
     /// <exception cref="InvalidOperationException">The entity is not a resident, or its cell is not in memory.</exception>
@@ -39,11 +52,27 @@ public interface IEntities : IEntitiesBase
     /// <summary>Whether an entity is a resident.</summary>
     bool IsResident<T>(in T shape) where T : IEntityShape, allows ref struct;
 
+    /// <summary>The cell a resident stands in, also while that cell is not in memory.</summary>
+    /// <returns><c>false</c> if the entity is not a resident.</returns>
+    bool TryGetResidentCell<T>(in T shape, out FullCellId cellId) where T : IEntityShape, allows ref struct;
+
+    /// <inheritdoc cref="TryGetResidentCell{T}(in T, out FullCellId)"/>
+    bool TryGetResidentCell(in EntityHandle handle, out FullCellId cellId);
+
     /// <inheritdoc cref="MakeResident{T}(in T)"/>
     void MakeResident(in EntityHandle handle);
 
-    /// <inheritdoc cref="MakeResident{T}(in T, FullCellId)"/>
-    void MakeResident(in EntityHandle handle, FullCellId cellId);
+    /// <inheritdoc cref="PlaceInCell{T}(in T, FullCellId)"/>
+    void PlaceInCell(in EntityHandle handle, FullCellId cellId);
+
+    /// <inheritdoc cref="Hide{T}(in T)"/>
+    void Hide(in EntityHandle handle);
+
+    /// <inheritdoc cref="SetOwner{T}(in T, PlayerId)"/>
+    void SetOwner(in EntityHandle handle, PlayerId owner);
+
+    /// <inheritdoc cref="SetKeepsOwner{T}(in T, bool)"/>
+    void SetKeepsOwner(in EntityHandle handle, bool keepsOwner);
 
     /// <inheritdoc cref="EndResidency{T}(in T)"/>
     void EndResidency(in EntityHandle handle);

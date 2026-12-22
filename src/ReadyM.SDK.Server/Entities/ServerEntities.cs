@@ -48,11 +48,36 @@ internal class ServerEntities(ServerEntityApi api) : IEntities
 
     public void MakeResident(in EntityHandle handle) => api.MakeResident(handle.RawEntity);
 
-    public void MakeResident<T>(in T shape, FullCellId cellId)
+    public bool TryGetResidentCell<T>(in T shape, out FullCellId cellId)
         where T : IEntityShape, allows ref struct
-        => api.MakeResident(shape.Handle.RawEntity, cellId);
+        => api.TryGetResidentCell(shape.Handle.RawEntity, out cellId);
 
-    public void MakeResident(in EntityHandle handle, FullCellId cellId) => api.MakeResident(handle.RawEntity, cellId);
+    public bool TryGetResidentCell(in EntityHandle handle, out FullCellId cellId)
+        => api.TryGetResidentCell(handle.RawEntity, out cellId);
+
+    public void PlaceInCell<T>(in T shape, FullCellId cellId)
+        where T : IEntityShape, allows ref struct
+        => api.PlaceInCell(shape.Handle.RawEntity, cellId);
+
+    public void PlaceInCell(in EntityHandle handle, FullCellId cellId) => api.PlaceInCell(handle.RawEntity, cellId);
+
+    public void Hide<T>(in T shape)
+        where T : IEntityShape, allows ref struct
+        => api.Hide(shape.Handle.RawEntity);
+
+    public void Hide(in EntityHandle handle) => api.Hide(handle.RawEntity);
+
+    public void SetOwner<T>(in T shape, PlayerId owner)
+        where T : IEntityShape, allows ref struct
+        => api.SetOwner(shape.Handle.RawEntity, owner);
+
+    public void SetOwner(in EntityHandle handle, PlayerId owner) => api.SetOwner(handle.RawEntity, owner);
+
+    public void SetKeepsOwner<T>(in T shape, bool keepsOwner)
+        where T : IEntityShape, allows ref struct
+        => api.SetKeepsOwner(shape.Handle.RawEntity, keepsOwner);
+
+    public void SetKeepsOwner(in EntityHandle handle, bool keepsOwner) => api.SetKeepsOwner(handle.RawEntity, keepsOwner);
 
     public void EndResidency(in EntityHandle handle) => api.EndResidency(handle.RawEntity);
 
