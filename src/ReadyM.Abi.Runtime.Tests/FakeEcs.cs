@@ -41,7 +41,11 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
     private readonly Dictionary<string, int> _stringIds = new() { [""] = 0 };
     private readonly List<string> _strings = [""];
     private readonly Dictionary<string, (IReadOnlyList<ShapeField> Fields, SchemaTypes Types)> _declared = [];
+    private readonly Dictionary<(int Component, int Offset, long Key), long> _indexed = [];
+    private readonly List<(int Id, int Component, bool Created, Action<long> Handler)> _handlers = [];
+    private readonly List<long> _created = [];
     private int _nextEntity = 100;
+    private int _nextSubscription;
 
     /// <summary>Hands every column out with no address, as the relay does for a component a mod owns.</summary>
     public bool ModOwned { get; set; }
@@ -199,6 +203,7 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         var entity = Identity(_nextEntity++, revision: 1);
         ((long*)chunk.Entities)[row] = entity;
         Calls.Add($"create {shape}");
+        _created.Add(entity);
         return entity;
     }
 
@@ -265,11 +270,93 @@ internal sealed unsafe class FakeEcs : IEcs, IDisposable
         return false;
     }
 
+    // --- The host's indexes and handlers, in small ------------------------------------------------------------------
+
+    public void WriteIndexed(long entity, int componentId, int offset, long key)
+    {
+        var address = Locate(entity, componentId);
+        if (address == 0)
+            throw new InvalidOperationException("The entity is gone, or does not hold that component.");
+
+        var (name, declared) = _declared.First(d => _ids[d.Key] == componentId);
+        ShapeLayout.Of(declared.Fields, declared.Types, out var offsets, out _);
+        var field = declared.Fields[Array.IndexOf(offsets, offset)];
+        if (!field.Indexed)
+            throw new ArgumentException("No indexed field is there.");
+        if (key != 0 && _indexed.TryGetValue((componentId, offset, key), out var holder) && holder != entity)
+            throw new InvalidOperationException($"Another entity holds this value of {name}.{field.Name} already: an indexed value names one entity.");
+
+        foreach (var old in _indexed.Where(i => i.Value == entity && i.Key.Component == componentId && i.Key.Offset == offset).Select(i => i.Key).ToList())
+            _indexed.Remove(old);
+        if (key != 0)
+            _indexed[(componentId, offset, key)] = entity;
+
+        switch (ShapeLayout.SizeOf(field, declared.Types, out _))
+        {
+            case 1: *(byte*)(address + offset) = (byte)key; break;
+            case 2: *(short*)(address + offset) = (short)key; break;
+            case 4: *(int*)(address + offset) = (int)key; break;
+            default: *(long*)(address + offset) = key; break;
+        }
+    }
+
+    public long Find(int componentId, int offset, long key) => _indexed.GetValueOrDefault((componentId, offset, key));
+
+    public int OnCreated(int componentId, Action<long> handler) => On(componentId, true, handler);
+
+    public int OnDeleted(int componentId, Action<long> handler) => On(componentId, false, handler);
+
+    private int On(int componentId, bool created, Action<long> handler)
+    {
+        _handlers.Add((++_nextSubscription, componentId, created, handler));
+        return _nextSubscription;
+    }
+
+    public void OffEntity(int subscription)
+    {
+        if (_handlers.RemoveAll(h => h.Id == subscription) == 0)
+            throw new ArgumentException($"No subscription {subscription}: it was ended already, or never made");
+    }
+
+    /// <summary>What the relay does when a mod returns to it: every create since is told to its handlers.</summary>
+    public void TellCreated()
+    {
+        while (_created.Count > 0)
+        {
+            var due = _created.ToArray();
+            _created.Clear();
+            foreach (var entity in due)
+                Tell(entity, created: true);
+        }
+    }
+
+    private void Tell(long entity, bool created)
+    {
+        foreach (var handler in _handlers.Where(h => h.Created == created).ToArray())
+        {
+            if (Find(entity, out var chunk, out _) && chunk.Ids.Contains(handler.Component))
+                handler.Handler(entity);
+        }
+    }
+
+    // The game's own structure: the fake has none
+    public void QueryInScope(long scope, long componentIds, int count, Action<long, int> entities) => throw new NotSupportedException("The fake host has no scopes.");
+    public void QueryInDimension(int dimension, long componentIds, int count, Action<long, int> entities) => throw new NotSupportedException("The fake host has no dimensions.");
+    public long ScopeOf(long entity) => 0;
+    public void MakeResident(long entity) => throw new InvalidOperationException("The entity is not in a cell, or is a resident already.");
+    public void EndResidency(long entity) => throw new InvalidOperationException("The entity is not a resident, or its cell is not in memory.");
+    public bool IsResident(long entity) => false;
+
     // As the ECS: the last entity moves into the gap, in every column
     private void Remove(long entity)
     {
         if (!Find(entity, out var chunk, out var row))
             return;
+
+        Tell(entity, created: false);
+        _created.Remove(entity);
+        foreach (var held in _indexed.Where(i => i.Value == entity).Select(i => i.Key).ToList())
+            _indexed.Remove(held);
 
         var last = --chunk.Count;
         if (row != last)

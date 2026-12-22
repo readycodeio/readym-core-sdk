@@ -154,6 +154,7 @@ internal sealed unsafe class FakeHost : IDisposable, IRmCallbackSink
     {
         RmError error = default;
         var status = runtime->Phase(instance, phase, &error);
+        Ecs.TellCreated();   // as the relay: creates are told when the mod returns to the host
         return (status, error.GetMessage());
     }
 

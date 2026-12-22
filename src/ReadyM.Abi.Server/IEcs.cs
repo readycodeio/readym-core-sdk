@@ -65,6 +65,43 @@ internal interface IEcs
     /// <summary>The walk is over. When no query is left open, the deletes asked for meanwhile are applied.</summary>
     void EndQuery();
 
+    /// <summary>
+    /// Writes an indexed field, which is the one kind of field not written in place: the host moves the entity in the
+    /// field's index. The index is named by its component and the field's offset in it; a string's key is its
+    /// identifier. Refused when another entity holds the value.
+    /// </summary>
+    void WriteIndexed(long entity, int componentId, int offset, long key);
+
+    /// <summary>The entity whose indexed field holds the value; 0 when none does.</summary>
+    long Find(int componentId, int offset, long key);
+
+    /// <summary>
+    /// Tells the handler of every entity made that holds the component, when the mod that made it returns to the host.
+    /// The result is a subscription, which <see cref="OffEntity"/> ends.
+    /// </summary>
+    int OnCreated(int componentId, Action<long> handler);
+
+    /// <summary>The same for deletes: told when a delete is applied, with the entity still readable.</summary>
+    int OnDeleted(int componentId, Action<long> handler);
+
+    void OffEntity(int subscription);
+
+    /// <summary>Every entity in the scope carrying all the components; the identities are valid only during the call.</summary>
+    void QueryInScope(long scope, long componentIds, int count, Action<long, int> entities);
+
+    /// <summary>The same narrowed to one dimension.</summary>
+    void QueryInDimension(int dimension, long componentIds, int count, Action<long, int> entities);
+
+    /// <summary>The scope an entity is in; 0 when it is in none.</summary>
+    long ScopeOf(long entity);
+
+    /// <summary>Makes an entity in a cell a resident: it stays on the server when its cell leaves memory.</summary>
+    void MakeResident(long entity);
+
+    void EndResidency(long entity);
+
+    bool IsResident(long entity);
+
     /// <summary>The identifier a string field holds for this text. The same text always gets the same identifier; 0 is the empty text.</summary>
     int Intern(string text);
 
