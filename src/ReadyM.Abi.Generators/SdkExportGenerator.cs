@@ -64,6 +64,12 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
             CSharpSchemaReader.MixinAttribute, static (node, _) => node is StructDeclarationSyntax,
             static (ctx, ct) => CSharpSchemaReader.Read((INamedTypeSymbol)ctx.TargetSymbol, mixin: true, ct));
 
+        // The structs this project's exported interfaces name: structs of its schema, as an exported shape's are
+        var exportStructs = context.SyntaxProvider.ForAttributeWithMetadataName(
+            AttributeName, static (node, _) => node is InterfaceDeclarationSyntax,
+            static (ctx, ct) => ExportStructs((INamedTypeSymbol)ctx.TargetSymbol, ct));
+        var mixinsAndStructs = mixinsHere.Collect().Combine(exportStructs.Collect()).Select(static (pair, _) => pair.Left.AddRange(pair.Right));
+
         // Methods the mod wants called for an entity made or deleted
         var createHandlers = context.SyntaxProvider.ForAttributeWithMetadataName(
             CSharpSchemaReader.CreateHandlerAttribute, static (node, _) => node is MethodDeclarationSyntax,
@@ -76,7 +82,7 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         var schemasReferenced = context.CompilationProvider.Select(static (c, ct) => ReferencedSchemas.Read(c, ct));
 
         context.RegisterSourceOutput(
-            schema.Collect().Combine(shapesHere.Collect()).Combine(mixinsHere.Collect()).Combine(schemasReferenced)
+            schema.Collect().Combine(shapesHere.Collect()).Combine(mixinsAndStructs).Combine(schemasReferenced)
                 .Combine(createHandlers.Collect()).Combine(deleteHandlers.Collect())
                 .Combine(context.CompilationProvider.Select(static (c, _) => (Namespace: NamespaceOf(c.AssemblyName), Entities: c.GetTypeByMetadataName(EntitiesName) is not null))),
             static (spc, input) => EmitShapes(
@@ -223,6 +229,108 @@ public sealed class SdkExportGenerator : IIncrementalGenerator
         var model = new ExportModel(ns, type.Name, fullName, Names.Module(type.Name), Names.Camel(type.Name), new EquatableArray<ExportMethod>([.. methods]),
             Internal: type.DeclaredAccessibility != Accessibility.Public) { Enums = new EquatableArray<ExportEnum>(enums) };
         return new BuildResult(model, []);
+    }
+
+    /// <summary>
+    /// The structs an exported interface names, as structs of the schema: every field a number, a bool, an enum, an
+    /// inline string, a core vector or another such struct, in declared order, which the one layout rule then lays out
+    /// as the runtime does. They travel in the assembly's schema, so Lua reads one by its members and a C# mod of
+    /// another assembly is given its type. A struct that cannot be said is a build error naming the field.
+    /// </summary>
+    internal static CSharpSchemaReader.Declared? ExportStructs(INamedTypeSymbol exported, CancellationToken ct)
+    {
+        var structs = new Dictionary<string, StructSchema>();
+        var describing = new HashSet<string>();
+        var problems = new List<Diagnostic>();
+        var location = exported.Locations.FirstOrDefault();
+
+        ShapeField? Field(string name, ITypeSymbol type, string owner)
+        {
+            switch (type.SpecialType)
+            {
+                case SpecialType.System_Boolean: return new ShapeField(name, ShapeKind.Bool);
+                case SpecialType.System_SByte: return new ShapeField(name, ShapeKind.I8);
+                case SpecialType.System_Byte: return new ShapeField(name, ShapeKind.U8);
+                case SpecialType.System_Int16: return new ShapeField(name, ShapeKind.I16);
+                case SpecialType.System_UInt16: return new ShapeField(name, ShapeKind.U16);
+                case SpecialType.System_Int32: return new ShapeField(name, ShapeKind.I32);
+                case SpecialType.System_UInt32: return new ShapeField(name, ShapeKind.U32);
+                case SpecialType.System_Int64: return new ShapeField(name, ShapeKind.I64);
+                case SpecialType.System_UInt64: return new ShapeField(name, ShapeKind.U64);
+                case SpecialType.System_Single: return new ShapeField(name, ShapeKind.F32);
+                case SpecialType.System_Double: return new ShapeField(name, ShapeKind.F64);
+            }
+
+            if (type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType.SpecialType: SpecialType.System_Int32 })
+                return new ShapeField(name, ShapeKind.I32);
+
+            var full = FullName(type);
+            switch (StructName(type, full))
+            {
+                case "u16": return new ShapeField(name, ShapeKind.U16);
+                case "i32:2": return new ShapeField(name, ShapeKind.I32) { Bias = 2 };
+                case "str64": return new ShapeField(name, ShapeKind.Str64);
+                case "str256": return new ShapeField(name, ShapeKind.Str256);
+                case "guid": return null;
+                case var core when core != full: return new ShapeField(name, ShapeKind.Named, core);
+            }
+
+            // Any other type of the language itself, a char or a decimal, is nothing the schema says
+            return type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsUnmanagedType: true, SpecialType: SpecialType.None } inner && Describe(inner)
+                ? new ShapeField(name, ShapeKind.Named, full) : null;
+        }
+
+        bool Describe(INamedTypeSymbol type)
+        {
+            var full = FullName(type);
+            if (structs.ContainsKey(full))
+                return true;
+            if (!describing.Add(full))
+                return false;   // a struct that holds itself
+
+            // A layout the author fixed by hand is not the one rule's
+            if (type.GetAttributes().Any(a => a.AttributeClass?.Name == "StructLayoutAttribute"
+                    && (a.ConstructorArguments.FirstOrDefault().Value is int kind && kind != 0 || a.NamedArguments.Any(n => n.Key is "Pack" or "Size"))))
+            {
+                problems.Add(Diagnostic.Create(UnsupportedType, location, FullName(exported), $"{full}, a struct with a layout of its own"));
+                return false;
+            }
+
+            var fields = new List<ShapeField>();
+            foreach (var member in type.GetMembers().OfType<IFieldSymbol>().Where(f => !f.IsStatic && !f.IsConst))
+            {
+                var name = Names.Snake((member.AssociatedSymbol?.Name ?? member.Name).TrimStart('_') is { Length: > 0 } bare ? char.ToUpperInvariant(bare[0]) + bare.Substring(1) : member.Name);
+                if (member.IsFixedSizeBuffer || Field(name, member.Type, full) is not { } field)
+                {
+                    problems.Add(Diagnostic.Create(UnsupportedType, location, FullName(exported),
+                        $"{full}, whose field {member.AssociatedSymbol?.Name ?? member.Name} is a {member.Type.ToDisplayString()}: a struct crosses when every field is a number, a bool, an enum of int, an inline string or such a struct"));
+                    return false;
+                }
+
+                fields.Add(field);
+            }
+
+            structs[full] = new StructSchema(full, fields, 0);
+            return true;
+        }
+
+        IEnumerable<ITypeSymbol> Unwrapped(ITypeSymbol type) => type is INamedTypeSymbol { Name: "Action" } action ? action.TypeArguments : [type];
+        foreach (var named in exported.GetMembers().SelectMany(m => m switch
+                     {
+                         IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method.Parameters.Select(p => p.Type).Append(method.ReturnType),
+                         IEventSymbol declared => [declared.Type],
+                         _ => [],
+                     }).SelectMany(Unwrapped).OfType<INamedTypeSymbol>())
+        {
+            ct.ThrowIfCancellationRequested();
+            var full = FullName(named);
+            if (named is { TypeKind: TypeKind.Struct, IsUnmanagedType: true, SpecialType: SpecialType.None } && StructName(named, full) == full && !named.AllInterfaces.Any(i => i.ToDisplayString() == Full))
+                Describe(named);
+        }
+
+        return structs.Count == 0 && problems.Count == 0
+            ? null
+            : new CSharpSchemaReader.Declared(new SchemaSet([], [.. structs.Values.OrderBy(s => s.Name, System.StringComparer.Ordinal)], []), [.. problems], []);
     }
 
     private const string Full = "ReadyM.SDK.Archetypes.IArchetypeQueryable";

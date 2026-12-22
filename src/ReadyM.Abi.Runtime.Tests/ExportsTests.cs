@@ -67,6 +67,9 @@ public sealed unsafe class ExportsTests : IDisposable
             namespace Kinds
             {
                 public enum Mood { Calm = 1, Angry = 2 }
+                // A STRUCT OF THE MOD'S OWN goes into its schema by being named in an export: every field is something the schema can say
+                public record struct Offer(int Price, float Weight);
+                public struct Crate { public Offer Best; public InlineString64 Label; public bool Sealed; public Mood Mood; }
                 public sealed record Order { public string? Label { get; init; } public int Count { get; init; } = 3; public bool Rush { get; init; } }
                 [SdkExport] public interface IShop
                 {
@@ -79,6 +82,8 @@ public sealed unsafe class ExportsTests : IDisposable
                     string Place(Order order);                           // a record of options: its members
                     event Action<string, Mood>? OnSold;                  // a subscription
                     void Sell(string item);
+                    Offer Better(Offer than);
+                    Crate Seal(Crate crate);
                 }
             }
             public sealed class Shop : IAbiMod, IShop
@@ -94,6 +99,8 @@ public sealed unsafe class ExportsTests : IDisposable
                 public string Place(Order order) => $"{order.Label ?? "(no label)"} x{order.Count} rush {order.Rush}";
                 public event Action<string, Mood>? OnSold;
                 public void Sell(string item) => OnSold?.Invoke(item, Mood.Angry);
+                public Offer Better(Offer than) => than with { Price = than.Price - 1 };
+                public Crate Seal(Crate crate) { crate.Sealed = true; crate.Best = Better(crate.Best); return crate; }
             }
             """);
         var buyerFolder = Path.Combine(_root, "Buyer");
@@ -115,6 +122,10 @@ public sealed unsafe class ExportsTests : IDisposable
                     shop.Sell("bread");
                     shop.OnSold -= heard;
                     shop.Sell("unheard");
+
+                    // The other mod's struct, as a type this mod was given from that mod's schema
+                    var crate = shop.Seal(new Crate { Best = new Offer { Price = 10, Weight = 2.5f }, Label = "apples" });
+                    log.Info($"C# crate {crate.Label} {crate.Best.Price} {crate.Best.Weight} {crate.Sealed}");
                 }
 
                 public void Update() { }
@@ -142,12 +153,27 @@ public sealed unsafe class ExportsTests : IDisposable
                 shop.sell("bread")
                 shop.off(heard)
                 shop.sell("unheard")
+                local crate = shop.seal{ best = { price = 10, weight = 2.5 }, label = "pears", mood = 2 }
+                print("Lua crate", crate.label, crate.best.price, crate.best.weight, crate.sealed, crate.mood, shop.better{ price = 3 }.price)
                 print(pcall(shop.shout, ("x"):rep(63)))
                 print(pcall(function() return readym.exports.Kinds.Nope end))
             end
             return mod
             """);
-        var (luaBuyer, luaCode, luaMessage) = _host.Create(lua, "Test.LuaBuyer", Path.GetDirectoryName(luaEntry)!, luaEntry, _host.SchemaWith(provider));
+        // The provider's structs as the relay tells a Lua part of them, from the schema its assembly carries: laid out
+        // by the one rule
+        var carried = LuaSchemaParser.Parse("""
+            readym.struct("Kinds.Offer", { price = "i32", weight = "f32" })
+            readym.struct("Kinds.Crate", { best = "Kinds.Offer", label = "str64", sealed = "bool", mood = "i32" })
+            """, out _);
+        var types = SchemaTypes.Resolve([carried], out _);
+        var structs = string.Join(", ", carried.Structs.Select(t =>
+        {
+            var size = ShapeLayout.Of(t.Fields, types, out var offsets, out _);
+            return $"[\"{t.Name}\"] = {{ size = {size}, fields = {{ {string.Join(", ", t.Fields.Select((x, i) => $"{x.Name} = {{ {offsets[i]}, \"{ShapeLayout.RuntimeKind(x, types)}\" }}"))} }} }}";
+        }));
+        var withStructs = SdkSchemaComposer.Compose([_host.SchemaWith(provider), $"return {{ __shapes = {{ structs = {{ {structs} }}, enums = {{}}, shapes = {{}} }} }}"]);
+        var (luaBuyer, luaCode, luaMessage) = _host.Create(lua, "Test.LuaBuyer", Path.GetDirectoryName(luaEntry)!, luaEntry, withStructs);
         Assert.True(luaBuyer != 0, $"{luaCode}: {luaMessage}");
         Assert.Equal((RmStatus.Ok, ""), _host.Phase(lua, luaBuyer, RmPhase.Start));
 
@@ -157,12 +183,14 @@ public sealed unsafe class ExportsTests : IDisposable
                 "True 4 False 0 True bread",
                 "crate x3 rush True; (no label) x9 rush False",
                 "C# heard bread Angry",
+                "C# crate apples 9 2.5 True",
                 "42 HEY 01234567-89ab-cdef-0123-456789abcdef 2",
                 "4 nil bread",
                 "crate x3 rush True (no label) x9 rush False (no label) x3 rush False",
                 "Lua heard bread 2",
+                "Lua crate pears 9 2.5 true 2 2",
                 "false shop.shout, argument 1 holds 62 bytes of text, got 63",
-                "false Test.LuaBuyer/main.lua:13: readym.exports.Kinds has no 'Nope'",
+                "false Test.LuaBuyer/main.lua:15: readym.exports.Kinds has no 'Nope'",
             ],
             _host.Log.Lines);
         _host.Destroy(lua, luaBuyer);

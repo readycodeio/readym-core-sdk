@@ -86,6 +86,32 @@ public sealed class GeneratorDriverTests
     }
 
     [Fact]
+    public void A_struct_an_exported_interface_names_goes_into_the_schema_and_one_that_cannot_is_an_error_naming_its_field()
+    {
+        var (diagnostics, sources, _) = Run("""
+            using ReadyM.Abi;
+            namespace Mods;
+            public enum Mood { Calm }
+            public record struct Offer(int Price, float Weight);
+            public struct Crate { public Offer Best; public InlineString64 Label; public bool Sealed; public Mood Mood; private long _serial; }
+            [SdkExport] public interface IShop { Crate Seal(Crate crate); }
+            """);
+
+        Assert.Empty(diagnostics);
+        var carried = sources.Single(s => s.HintName == "SdkSchema.Declared.g.cs").SourceText.ToString().Replace("\\\"", "\"");
+        Assert.Contains("""{ "name": "Mods.Crate", "fields": [{ "name": "best", "kind": "Mods.Offer" }, { "name": "label", "kind": "str64" }, { "name": "sealed", "kind": "bool" }, { "name": "mood", "kind": "i32" }, { "name": "serial", "kind": "i64" }] }""", carried);
+        Assert.Contains("""{ "name": "Mods.Offer", "fields": [{ "name": "price", "kind": "i32" }, { "name": "weight", "kind": "f32" }] }""", carried);
+
+        var (refused, _, _) = Run("""
+            using ReadyM.Abi;
+            namespace Mods;
+            public struct Odd { public int Fine; public char Letter; }
+            [SdkExport] public interface IBad { void Take(Odd odd); }
+            """);
+        Assert.Contains(refused, d => d.GetMessage().Contains("Mods.Odd, whose field Letter is a char: a struct crosses when every field is a number, a bool, an enum of int, an inline string or such a struct"));
+    }
+
+    [Fact]
     public void A_valid_interface_beside_an_invalid_one_is_still_generated_and_compiles()
     {
         var (diagnostics, sources, errors) = Run("""
