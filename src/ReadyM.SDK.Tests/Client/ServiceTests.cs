@@ -64,8 +64,8 @@ public class ServiceTests : ClientSdkTest
     public void A_disabled_service_sits_out_the_games_loop()
     {
         Entities.Create<World>();
-        ModSystems.Refresh(Entities);
         var root = new SystemRoot(Store);
+        root.Add(Container.Resolve<ModSystemGate>());
         root.Add(Container.Resolve<ModSystemUpdates>());
 
         Container.Resolve<IServices>().Disable<Counting>();
@@ -89,10 +89,10 @@ public class ServiceTests : ClientSdkTest
     public void A_games_loop_updates_every_declared_service()
     {
         Entities.Create<World>();
-        ModSystems.Refresh(Entities);
 
         var root = new SystemRoot(Store);
 
+        root.Add(Container.Resolve<ModSystemGate>());
         root.Add(Container.Resolve<ModSystemUpdates>());
 
         root.Update(new UpdateTick(0.5f, 10f));
@@ -115,10 +115,9 @@ public class ServiceTests : ClientSdkTest
     [Fact]
     public void Nothing_runs_or_counts_while_the_world_is_absent()
     {
-        ModSystems.Refresh(Entities);
-
         var root = new SystemRoot(Store);
 
+        root.Add(Container.Resolve<ModSystemGate>());
         root.Add(Container.Resolve<ModSystemUpdates>());
         root.Update(new UpdateTick(0.5f, 10f));
 

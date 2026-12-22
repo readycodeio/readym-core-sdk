@@ -11,6 +11,7 @@ internal sealed class ModSystemUpdates : BaseSystem
 {
     private readonly Dictionary<Type, IService> _byType;
     private readonly ServiceSwitchboard _switchboard;
+    private readonly ModSystemGate _gate;
     private readonly ILogger _logger;
 
     /// <summary>The updating services in the order their updates run.</summary>
@@ -31,6 +32,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         IEnumerable<IService> services,
         IEnumerable<ServiceDeclaration> orders,
         ServiceSwitchboard switchboard,
+        ModSystemGate gate,
         IEnumerable<PredictedRaiseRegistry> predictedRaises,
         IEnumerable<INetworkedEvents> networkedEvents,
         ILogger logger)
@@ -40,6 +42,7 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         _byType = all.ToDictionary(service => service.GetType());
         _switchboard = switchboard;
+        _gate = gate;
         _logger = logger;
         _predictedRaises = [.. predictedRaises];
         _events = [.. networkedEvents.OfType<ClientNetworkedEvents>()];
@@ -59,7 +62,7 @@ internal sealed class ModSystemUpdates : BaseSystem
 
     protected internal override void OnUpdateGroup()
     {
-        if (!ModSystems.Running)
+        if (!_gate.Running)
             return;
 
         SwitchServices();
