@@ -14,7 +14,6 @@ namespace ReadyM.SDK.Lua;
 /// </summary>
 public static class LuaMods
 {
-    public const string MainFile = "main.lua";
     public const string SharedFile = "shared.lua";
 
     // The built assembly finds its script here by the mod's id: it is created by the loader, which knows nothing of Lua
@@ -31,7 +30,7 @@ public static class LuaMods
     public static bool Build(
         string id, string folder, string side, IReadOnlyList<Assembly> sdk, IReadOnlyList<Assembly> loaded, ILogger logger)
     {
-        var main = Path.Combine(folder, MainFile);
+        var main = Path.Combine(folder, side.ToLowerInvariant() + ".lua");
         if (!File.Exists(main))
             return false;
 
@@ -55,14 +54,14 @@ public static class LuaMods
             // Built alike on both sides, so without either's half of the SDK
             common = Path.Combine(folder, ns + ".Common.dll");
             var both = loaded.Where(assembly => !References(assembly, sdk)).ToList();
-            Compile(common, "Common", [LuaModSource.Types(ns, declared.Shared)], ReferencesOf(context, [.. core, .. both]));
+            Compile(common, "Common", [LuaModSource.Types(ns, declared.Shared)], ReferencesOf(context, [.. core, .. both]), logger);
         }
 
         var references = ReferencesOf(context, [.. core, .. sdk, .. loaded]);
         if (common is not null)
             references.Add(common);
         var own = Path.Combine(folder, $"{ns}.{side}.dll");
-        Compile(own, side, [LuaModSource.Types(ns, declared.Own), LuaModSource.Mod(ns, id, side, declared)], references);
+        Compile(own, side, [LuaModSource.Types(ns, declared.Own), LuaModSource.Mod(ns, id, side, declared)], references, logger);
 
         Built[id] = mod;
         logger.LogInformation("Built the Lua mod {Id}: its files ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
@@ -85,7 +84,8 @@ public static class LuaMods
     /// Skipped when the file was built from the same C#, references and generators: a change inside a script's functions
     /// changes none of them. So a second start loads what the first built, without the compiler.
     /// </summary>
-    private static void Compile(string path, string side, IReadOnlyList<string> sources, IReadOnlyCollection<string> references)
+    private static void Compile(
+        string path, string side, IReadOnlyList<string> sources, IReadOnlyCollection<string> references, ILogger logger)
     {
         var keyFile = path + ".key";
         var key = KeyOf(side, sources, references);
@@ -100,7 +100,9 @@ public static class LuaMods
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true,
                 optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
 
-        var driver = CSharpGeneratorDriver.Create(Generators.Value, parseOptions: options, optionsProvider: new SdkRuntimeOption(side))
+        var runtime = new SdkRuntimeOption(side);
+        var driver = CSharpGeneratorDriver.Create(OfTheSdk<GeneratorAttribute, IIncrementalGenerator>().Select(one => one.AsSourceGenerator()),
+                parseOptions: options, optionsProvider: runtime)
             .RunGeneratorsAndUpdateCompilation(compilation, out var completed, out _);
 
         // A generator that throws contributes nothing and is only a warning to the compiler
@@ -110,8 +112,14 @@ public static class LuaMods
         // Written whole or not at all: a half-written dll would be loaded next time
         using var image = new MemoryStream();
         var emitted = completed.Emit(image);
-        problems.AddRange(driver.GetRunResult().Diagnostics.Concat(emitted.Diagnostics)
-            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).Select(diagnostic => diagnostic.ToString()).Distinct());
+
+        // The SDK's rules for what a mod declares are its analyzers', which a generator that met a breach leaves to say it
+        var analyzed = completed.WithAnalyzers([.. OfTheSdk<DiagnosticAnalyzerAttribute, DiagnosticAnalyzer>()], new AnalyzerOptions([], runtime))
+            .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        var said = driver.GetRunResult().Diagnostics.Concat(emitted.Diagnostics).Concat(analyzed).ToList();
+        problems.AddRange(said.Where(one => one.Severity == DiagnosticSeverity.Error).Select(one => one.ToString()).Distinct());
+        foreach (var warning in said.Where(one => one.Severity == DiagnosticSeverity.Warning && one.Id.StartsWith("READYM", StringComparison.Ordinal)))
+            logger.LogWarning("{Assembly}: {Warning}", Path.GetFileName(path), warning.ToString());
         if (problems.Count > 0)
             throw new LuaBuildException($"{Path.GetFileName(path)}: {string.Join(Environment.NewLine, problems)}");
 
@@ -130,13 +138,11 @@ public static class LuaMods
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key.ToString())));
     }
 
-    // Every generator the SDK's package has, as a C# mod's build runs them
-    private static readonly Lazy<ISourceGenerator[]> Generators = new(() =>
-    [
-        .. Assembly.Load("ReadyM.Api.Generators").GetTypes()
-            .Where(type => type.IsDefined(typeof(GeneratorAttribute), inherit: false))
-            .Select(type => ((IIncrementalGenerator)Activator.CreateInstance(type, nonPublic: true)!).AsSourceGenerator()),
-    ]);
+    /// <summary>Every generator, or analyzer, the SDK's package has, as a C# mod's build runs them.</summary>
+    private static IEnumerable<T> OfTheSdk<TAttribute, T>() where TAttribute : Attribute
+        => Assembly.Load("ReadyM.Api.Generators").GetTypes()
+            .Where(type => type.IsDefined(typeof(TAttribute), inherit: false) && type.IsAssignableTo(typeof(T)))
+            .Select(type => (T)Activator.CreateInstance(type, nonPublic: true)!);
 
     /// <summary>The files of the roots and of all they reference, each assembly once.</summary>
     private static HashSet<string> ReferencesOf(AssemblyLoadContext context, IEnumerable<Assembly> roots)

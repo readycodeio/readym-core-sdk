@@ -67,6 +67,11 @@ internal static class LuaModSource
             }
             """);
 
+        if (declarations.UpdateFunctions.Count > 0)
+            source.AppendLine(Updating("LuaUpdate", "UpdateOrderAttribute.DefaultPriority", late: false));
+        if (declarations.LateUpdateFunctions.Count > 0)
+            source.AppendLine(Updating("LuaLateUpdate", "int.MaxValue", late: true));
+
         if (declarations.Handlers.Count == 0)
             return source.ToString();
 
@@ -88,6 +93,15 @@ internal static class LuaModSource
         source.AppendLine("}");
         return source.ToString();
     }
+
+    private static string Updating(string name, string priority, bool late) => $$"""
+        [Service]
+        public sealed partial class {{name}}(LuaScript script)
+        {
+            [UpdateOrder({{priority}})]
+            private void Update() => script.Mod.Update(Time, late: {{(late ? "true" : "false")}});
+        }
+        """;
 
     private static StringBuilder Header(string ns)
         => new StringBuilder().AppendLine("using ReadyM.SDK.Attributes;").AppendLine($"namespace {ns};");

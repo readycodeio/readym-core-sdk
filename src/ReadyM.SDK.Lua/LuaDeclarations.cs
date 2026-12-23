@@ -49,12 +49,18 @@ internal sealed class LuaDeclarations
     /// <summary>The types of shared.lua, which both sides build alike.</summary>
     public List<LuaDeclared> Shared { get; } = [];
 
-    /// <summary>The types of main.lua, which only this side has.</summary>
+    /// <summary>The types of client.lua or server.lua, which only that side has.</summary>
     public List<LuaDeclared> Own { get; } = [];
 
     public List<LuaHandler> Handlers { get; } = [];
 
     public List<object> StartFunctions { get; } = [];
+
+    /// <summary>Run each frame among the other services' updates.</summary>
+    public List<object> UpdateFunctions { get; } = [];
+
+    /// <summary>Run each frame after every other service's update, before the frame is sent.</summary>
+    public List<object> LateUpdateFunctions { get; } = [];
 }
 
 /// <summary>Reads what a script passes to a declaration, and says which of it is wrong.</summary>
