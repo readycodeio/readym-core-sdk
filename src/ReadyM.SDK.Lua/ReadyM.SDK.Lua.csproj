@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Runs a mod written in Lua: its script on ReadyLua, our NeoLua fork, and what it declares as an ordinary mod assembly. -->
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <LangVersion>14</LangVersion>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- The SDK's generators keep Roslyn private, as a generator must, so what runs them brings it -->
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.8" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\NeoLua\NeoLua\NeoLua.csproj" />
+        <ProjectReference Include="..\ReadyM.SDK\ReadyM.SDK.csproj" />
+        <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" />
+    </ItemGroup>
+
+</Project>
