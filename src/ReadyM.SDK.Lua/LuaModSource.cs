@@ -54,10 +54,24 @@ internal static class LuaModSource
             {
                 public global::ReadyM.SDK.Entities.IEntitiesBase Base => entities;
 
-                public global::System.Collections.Generic.List<object> Query<T>() where T : struct, global::ReadyM.SDK.Archetypes.IArchetypeQueryable
+                public global::System.Collections.Generic.List<object> Query<T>(global::ReadyM.SDK.Archetypes.Scope? scope, global::ReadyM.Api.Idents.DimensionId? dimension)
+                    where T : struct, global::ReadyM.SDK.Archetypes.IArchetypeQueryable
                 {
                     var found = new global::System.Collections.Generic.List<object>();
-                    using var walk = entities.Query<T>().Identities();
+                    var query = entities.Query<T>();
+                    if (scope is { } within)
+                    {
+                        foreach (var one in query.InScope(within))
+                            found.Add(one);
+                        return found;
+                    }
+
+                    if (dimension is { } inside)
+                    {
+                        {{(side == "Server" ? "foreach (var one in query.InDimension(inside)) found.Add(one); return found;" : "throw new global::System.InvalidOperationException(\"A client is in one dimension\");")}}
+                    }
+
+                    using var walk = query.Identities();
                     while (walk.MoveNext())
                         found.Add(walk.Current);
                     return found;
