@@ -29,10 +29,10 @@ internal static class LuaModSource
     }
 
     /// <summary>
-    /// The mod's entry and its handlers. The script is held by a type of this assembly's own, so that two Lua mods do not
+    /// The mod's entry and its update services. The script is held by a type of this assembly's own, so that two Lua mods do not
     /// register the same service.
     /// </summary>
-    public static string Mod(string ns, string id, string side, LuaDeclarations declarations)
+    public static string Mod(string ns, string id, string side, LuaDeclared? common)
     {
         var source = Header(ns);
         source.AppendLine($$"""
@@ -44,9 +44,14 @@ internal static class LuaModSource
             [ModEntry]
             public sealed partial class LuaModEntry
             {
-                private void Register(global::ReadyM.Api.DI.IDependencyRegistrar services) => services.RegisterSingleton(new LuaScript());
+                private void Register(global::ReadyM.Api.DI.IDependencyRegistrar services)
+                {
+                    var script = new LuaScript();
+                    services.RegisterSingleton(script);
+                    script.Mod.Register<LuaModEntry>(services);
+                }
 
-                private void Init(global::ReadyM.Api.DI.IDependencyResolver services) => services.Resolve<LuaScript>().Mod.Start(services, new LuaEntities(services.Resolve<global::ReadyM.SDK.{{side}}.Entities.IEntities>()));
+                private void Init(global::ReadyM.Api.DI.IDependencyResolver services) => services.Resolve<LuaScript>().Mod.Start(services, new LuaEntities(services.Resolve<global::ReadyM.SDK.{{side}}.Entities.IEntities>()), {{Quoted(side.ToLowerInvariant())}});
             }
 
             // Each side's IEntities is a type of its own, so what is not in their shared half is written against this side's
@@ -81,30 +86,12 @@ internal static class LuaModSource
             }
             """);
 
-        if (declarations.UpdateFunctions.Count > 0)
-            source.AppendLine(Updating("LuaUpdate", "UpdateOrderAttribute.DefaultPriority", late: false));
-        if (declarations.LateUpdateFunctions.Count > 0)
-            source.AppendLine(Updating("LuaLateUpdate", "int.MaxValue", late: true));
+        // The loader scans what the entry's assembly references, and nothing else in it names the common one
+        if (common is not null)
+            source.AppendLine($"internal static class LuaCommon {{ public static readonly global::System.Type Declared = typeof({Name(ns, common)}); }}");
 
-        if (declarations.Handlers.Count == 0)
-            return source.ToString();
-
-        source.AppendLine("[Service]");
-        source.AppendLine("public sealed partial class LuaHandlers(LuaScript script)");
-        source.AppendLine("{");
-        for (var i = 0; i < declarations.Handlers.Count; i++)
-        {
-            var handler = declarations.Handlers[i];
-            var type = Name(ns, handler.Event is LuaDeclared ? handler.Event : LuaReading.TypeOf(handler.Event, "on"));
-            var filter = handler.Stage == Stage.Filter;
-            source.AppendLine($"    [EventHandler(Stage.{handler.Stage})]");
-            source.AppendLine($"    public void Handler{i}({(filter ? "ref" : "in")} {type} networkEvent, global::ReadyM.SDK.Events.EventContext context)");
-            source.AppendLine(filter
-                ? $"        => networkEvent = ({type})script.Mod.Filter({i}, networkEvent, context);"
-                : $"        => script.Mod.Handle({i}, networkEvent, context);");
-        }
-
-        source.AppendLine("}");
+        source.AppendLine(Updating("LuaUpdate", "UpdateOrderAttribute.DefaultPriority", late: false));
+        source.AppendLine(Updating("LuaLateUpdate", "int.MaxValue", late: true));
         return source.ToString();
     }
 

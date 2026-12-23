@@ -40,29 +40,6 @@ public sealed class LuaShape : LuaDeclared
 /// <summary>One member of a declaration: its type, a C# one or one the script declares, and for an event's its role.</summary>
 internal sealed record LuaMember(string Name, object Type, string? Role);
 
-/// <summary>A function a script gave for one stage of one event, declared by itself or by any mod loaded before it.</summary>
-internal sealed record LuaHandler(object Event, Stage Stage, object Function);
-
-/// <summary>What running a script's files declared, in order.</summary>
-internal sealed class LuaDeclarations
-{
-    /// <summary>The types of shared.lua, which both sides build alike.</summary>
-    public List<LuaDeclared> Shared { get; } = [];
-
-    /// <summary>The types of client.lua or server.lua, which only that side has.</summary>
-    public List<LuaDeclared> Own { get; } = [];
-
-    public List<LuaHandler> Handlers { get; } = [];
-
-    public List<object> StartFunctions { get; } = [];
-
-    /// <summary>Run each frame among the other services' updates.</summary>
-    public List<object> UpdateFunctions { get; } = [];
-
-    /// <summary>Run each frame after every other service's update, before the frame is sent.</summary>
-    public List<object> LateUpdateFunctions { get; } = [];
-}
-
 /// <summary>Reads what a script passes to a declaration, and says which of it is wrong.</summary>
 internal static class LuaReading
 {
@@ -109,7 +86,7 @@ internal static class LuaReading
     {
         string name when Simple.TryGetValue(name, out var simple) => simple,
         LuaDeclared { Type: { } built } => built,
-        LuaDeclared early => throw new InvalidOperationException($"{what}: {early.Name} exists once the mod has started, so not while its files run"),
+        LuaDeclared early => throw new InvalidOperationException($"{what}: {early.Name} exists once common.lua has run, so not while it runs"),
         LuaType { Type: { } type } => type,
         LuaType missing => throw new ArgumentException($"{what}: no loaded mod has the type {missing.FullName}"),
         _ => throw new ArgumentException($"{what} is a type, such as \"int\" or clr.ReadyM.SDK.Archetypes.Core.Player, got {value ?? "nil"}"),

@@ -5,17 +5,16 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.Extensions.Logging;
+using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Lua;
 
 /// <summary>
-/// Builds a mod's Lua files into the assemblies its loader then loads as any mod's: runs the files, writes what they
-/// declared as C#, and compiles it with the SDK's generators.
+/// Builds a mod's Lua files into the assemblies its loader then loads as any mod's: runs common.lua, writes
+/// the types it declared as C#, and compiles them, and the mod's entry, with the SDK's generators.
 /// </summary>
 public static class LuaMods
 {
-    public const string SharedFile = "shared.lua";
-
     // The built assembly finds its script here by the mod's id: it is created by the loader, which knows nothing of Lua
     private static readonly ConcurrentDictionary<string, LuaMod> Built = new(StringComparer.Ordinal);
 
@@ -30,41 +29,37 @@ public static class LuaMods
     public static bool Build(
         string id, string folder, string side, IReadOnlyList<Assembly> sdk, IReadOnlyList<Assembly> loaded, ILogger logger)
     {
-        var main = Path.Combine(folder, side.ToLowerInvariant() + ".lua");
-        if (!File.Exists(main))
+        if (!File.Exists(Path.Combine(folder, "common.lua")) && !File.Exists(Path.Combine(folder, side.ToLowerInvariant() + ".lua")))
             return false;
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        var mod = new LuaMod(id, logger);
-        var shared = Path.Combine(folder, SharedFile);
-        if (File.Exists(shared))
-            mod.Run(shared, shared: true);
-        mod.Run(main, shared: false);
-        mod.EndDeclaring();
+        var mod = new LuaMod(id, folder, logger);
+        mod.Declare();
         var ran = System.Diagnostics.Stopwatch.GetElapsedTime(started);
 
         var ns = string.Concat(id.Select(c => char.IsLetterOrDigit(c) || c == '.' ? c : '_'));
         var context = AssemblyLoadContext.GetLoadContext(sdk[0])!;
         var core = new[] { typeof(LuaMods).Assembly };
-        var declared = mod.Declarations;
-        string? common = null;
+        var common = Path.Combine(folder, ns + ".Common.dll");
+        var references = ReferencesOf(context, [.. core, .. sdk, .. loaded]);
 
-        if (declared.Shared.Count > 0)
+        if (mod.Declared.Count > 0)
         {
             // Built alike on both sides, so without either's half of the SDK
-            common = Path.Combine(folder, ns + ".Common.dll");
             var both = loaded.Where(assembly => !References(assembly, sdk)).ToList();
-            Compile(common, "Common", [LuaModSource.Types(ns, declared.Shared)], ReferencesOf(context, [.. core, .. both]), logger);
+            Compile(common, "Common", [LuaModSource.Types(ns, mod.Declared)], ReferencesOf(context, [.. core, .. both]), logger);
+            references.Add(common);
+        }
+        else
+        {
+            // What an earlier version declared would load with the mod
+            File.Delete(common);
         }
 
-        var references = ReferencesOf(context, [.. core, .. sdk, .. loaded]);
-        if (common is not null)
-            references.Add(common);
-        var own = Path.Combine(folder, $"{ns}.{side}.dll");
-        Compile(own, side, [LuaModSource.Types(ns, declared.Own), LuaModSource.Mod(ns, id, side, declared)], references, logger);
+        Compile(Path.Combine(folder, $"{ns}.{side}.dll"), side, [LuaModSource.Mod(ns, id, side, mod.Declared.FirstOrDefault())], references, logger);
 
         Built[id] = mod;
-        logger.LogInformation("Built the Lua mod {Id}: its files ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
+        logger.LogInformation("Built the Lua mod {Id}: common.lua ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
             ran.TotalMilliseconds, (System.Diagnostics.Stopwatch.GetElapsedTime(started) - ran).TotalMilliseconds);
         return true;
     }
@@ -76,8 +71,30 @@ public static class LuaMods
             return;
 
         var types = assemblies.SelectMany(assembly => assembly.GetExportedTypes()).ToLookup(type => type.Name, StringComparer.Ordinal);
-        foreach (var declared in mod.Declarations.Shared.Concat(mod.Declarations.Own))
+        foreach (var declared in mod.Declared)
             declared.Type = types[declared.Name].Single();
+    }
+
+    /// <summary>Every networked event of the SDK's and of the mods', once all of them are loaded.</summary>
+    internal static IEnumerable<Type> NetworkedEvents()
+    {
+        var sdk = typeof(INetworkedEvent).Assembly;
+        return AssemblyLoadContext.GetLoadContext(typeof(LuaMods).Assembly)!.Assemblies
+            .Where(assembly => assembly == sdk || assembly.GetReferencedAssemblies().Any(reference => reference.Name == sdk.GetName().Name))
+            .SelectMany(TypesOf)
+            .Where(type => type is { IsValueType: true, IsGenericTypeDefinition: false } && type.IsAssignableTo(typeof(INetworkedEvent)));
+    }
+
+    private static IEnumerable<Type> TypesOf(Assembly assembly)
+    {
+        try
+        {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            return ex.Types.OfType<Type>();
+        }
     }
 
     /// <summary>
