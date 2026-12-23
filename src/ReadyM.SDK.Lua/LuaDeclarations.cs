@@ -88,7 +88,8 @@ internal static class LuaReading
         LuaDeclared { Type: { } built } => built,
         LuaDeclared early => throw new InvalidOperationException($"{what}: {early.Name} exists once common.lua has run, so not while it runs"),
         LuaType { Type: { } type } => type,
+        LuaTypeTable { Type: var type } => type,
         LuaType missing => throw new ArgumentException($"{what}: no loaded mod has the type {missing.FullName}"),
-        _ => throw new ArgumentException($"{what} is a type, such as \"int\" or clr.ReadyM.SDK.Archetypes.Core.Player, got {value ?? "nil"}"),
+        _ => throw new ArgumentException($"{what} is a type, such as \"int\" or Player, got {value ?? "nil"}"),
     };
 }

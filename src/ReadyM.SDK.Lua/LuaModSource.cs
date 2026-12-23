@@ -81,8 +81,6 @@ internal static class LuaModSource
                         found.Add(walk.Current);
                     return found;
                 }
-
-                public bool Delete<T>(T shape) where T : struct, global::ReadyM.SDK.Archetypes.IArchetypeQueryable => entities.Delete(shape);
             }
             """);
 

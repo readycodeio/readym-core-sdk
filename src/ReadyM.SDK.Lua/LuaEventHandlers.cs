@@ -5,7 +5,7 @@ namespace ReadyM.SDK.Lua;
 
 internal interface ILuaEventHandlers
 {
-    void Add(Stage stage, Func<object, EventContext, object?> function);
+    void Add(Stage stage, object function);
 
     void Clear();
 }
@@ -21,13 +21,13 @@ internal interface ILuaEventHandlers
 internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHandlers<T>, ILuaEventHandlers where T : struct, INetworkedEvent
 {
     // Each stage's array is replaced whole, so a stage that is running is not changed by a function it runs
-    private readonly Func<object, EventContext, object?>[][] _stages = [.. Enum.GetValues<Stage>().Select(_ => Array.Empty<Func<object, EventContext, object?>>())];
+    private readonly object[][] _stages = [.. Enum.GetValues<Stage>().Select(_ => Array.Empty<object>())];
 
     public string Mod => mod.Id;
 
     public IReadOnlyList<string> After => [];
 
-    public void Add(Stage stage, Func<object, EventContext, object?> function) => _stages[(int)stage] = [.. _stages[(int)stage], function];
+    public void Add(Stage stage, object function) => _stages[(int)stage] = [.. _stages[(int)stage], function];
 
     public void Clear()
     {
@@ -43,11 +43,19 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHan
     {
         foreach (var function in _stages[(int)stage])
         {
-            var result = function(networkEvent, context);
+            var result = LuaDelegates.Invoke(function, networkEvent, context);
             if (stage == Stage.Filter && result is Neo.IronLua.LuaTable changes)
-                networkEvent = (T)LuaGenerics.With(networkEvent, changes, mod);
+                networkEvent = (T)With(networkEvent, changes);
             if (stage is Stage.Validate or Stage.Filter && context.IsCancelled)
                 return;
         }
+    }
+
+    // FixMe(2026-12-23-lua-parity-services): a filter gives back a table of what it changes. It assigns to the event then.
+    private static object With(object networkEvent, Neo.IronLua.LuaTable changes)
+    {
+        foreach (var (name, value) in changes.Members)
+            LuaValues.Set(networkEvent, typeof(T).GetProperty(name) ?? throw new ArgumentException($"{typeof(T).Name} has no {name}"), value);
+        return networkEvent;
     }
 }
