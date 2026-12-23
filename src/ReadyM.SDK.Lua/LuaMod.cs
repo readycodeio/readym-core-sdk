@@ -10,57 +10,94 @@ using ReadyM.SDK.Services;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>
-/// One mod's script: its environment, and the functions it declared, which the mod's built assembly calls by index.
-/// Its files run once, before the build; nothing of the game exists for it until <see cref="Start"/>.
+/// One mod's Lua files, which share their globals. common.lua and what it requires run when the mod loads, and declare
+/// its types; server.lua or client.lua and what it requires run once the game's services exist, and do the rest.
 /// </summary>
 public sealed class LuaMod : IDisposable
 {
+    private const string CommonFile = "common";
+
     private readonly Neo.IronLua.Lua _lua = new();
     private readonly LuaGlobal _environment;
+    private readonly string _folder;
     private readonly ILogger _logger;
-    private readonly List<Func<object, EventContext, object?>> _handlers = [];
+
+    // What each required file returned; a file that is running is there with none
+    private readonly Dictionary<string, LuaResult?> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<Type, ILuaEventHandlers> _handlers = [];
+    private readonly List<Action> _subscriptions = [];
     private Action<object>[] _updates = [];
     private Action<object>[] _lateUpdates = [];
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
-    private bool _declaring = true;
-    private bool _shared;
+    private bool _declaring;
 
-    internal LuaMod(string id, ILogger logger)
+    internal LuaMod(string id, string folder, ILogger logger)
     {
         Id = id;
+        _folder = folder;
         _logger = logger;
         _environment = _lua.CreateEnvironment();
         _environment["readym"] = Api();
+        _environment["inject"] = new Func<object, object>(service => LuaGenerics.Resolve(Started(_services), LuaReading.TypeOf(service, "inject")));
+        _environment["require"] = new Func<string, object?>(name => Require(name)[0]);
         _environment["print"] = new Action<object?[]>(values => _logger.LogInformation("[{Mod}] {Text}", Id, string.Join(' ', values)));
     }
 
     public string Id { get; }
 
-    internal LuaDeclarations Declarations { get; } = new();
+    /// <summary>The types the mod declares, in order.</summary>
+    internal List<LuaDeclared> Declared { get; } = [];
 
-    /// <summary>Runs one of the mod's files. Line numbers in an error are the script's.</summary>
-    internal void Run(string path, bool shared)
+    /// <summary>Runs common.lua, if the mod has one, before the game's services exist.</summary>
+    internal void Declare()
     {
-        _shared = shared;
-        var chunk = _lua.CompileChunk(File.ReadAllText(path), Path.GetFileName(path), new LuaCompileOptions { DebugEngine = LuaExceptionDebugger.Default });
-        chunk.Run(_environment);
+        if (!File.Exists(PathOf(CommonFile)))
+            return;
+
+        _declaring = true;
+        try
+        {
+            Require(CommonFile);
+        }
+        finally
+        {
+            _declaring = false;
+        }
     }
 
-    internal void EndDeclaring()
+    /// <summary>
+    /// Called by the mod's built entry when it registers: handlers for every networked event there is, empty until the
+    /// script adds to them.
+    /// </summary>
+    /// <typeparam name="TMod">That entry, a type no other mod has.</typeparam>
+    public void Register<TMod>(IDependencyRegistrar services)
     {
-        _declaring = false;
-        _handlers.AddRange(Declarations.Handlers.Select(handler => LuaCalls.Handler(handler.Function)));
-        _updates = [.. Declarations.UpdateFunctions.Select(LuaCalls.Update)];
-        _lateUpdates = [.. Declarations.LateUpdateFunctions.Select(LuaCalls.Update)];
+        foreach (var type in LuaMods.NetworkedEvents())
+            _handlers[type] = LuaGenerics.RegisterHandlers<TMod>(services, type, this);
     }
 
-    /// <summary>Called by the mod's built entry, once every registration is in.</summary>
-    public void Start(IDependencyResolver services, ILuaEntities entities)
+    /// <summary>Called by the mod's built entry once every registration is in: runs server.lua or client.lua.</summary>
+    /// <remarks>One that throws leaves nothing of the mod behind that the game would still call.</remarks>
+    public void Start(IDependencyResolver services, ILuaEntities entities, string file)
     {
         (_services, _entities) = (services, entities);
-        foreach (var function in Declarations.StartFunctions)
-            LuaCalls.Plain(function)();
+        if (!File.Exists(PathOf(file)))
+            return;
+
+        try
+        {
+            Require(file);
+        }
+        catch
+        {
+            (_updates, _lateUpdates) = ([], []);
+            foreach (var handlers in _handlers.Values)
+                handlers.Clear();
+            foreach (var stop in _subscriptions)
+                stop();
+            throw;
+        }
     }
 
     /// <summary>Called by the mod's built update services, once a frame each.</summary>
@@ -70,14 +107,41 @@ public sealed class LuaMod : IDisposable
             function(time);
     }
 
-    /// <summary>Called by the mod's built handlers. The event is a copy: a script reads it.</summary>
-    public void Handle(int handler, object networkEvent, EventContext context) => _handlers[handler](networkEvent, context);
-
-    /// <summary>A filter's function returns the members it changes, as a table, or nothing.</summary>
-    public object Filter(int handler, object networkEvent, EventContext context)
-        => _handlers[handler](networkEvent, context) is LuaTable changes ? LuaGenerics.With(networkEvent, changes, this) : networkEvent;
-
     public void Dispose() => _lua.Dispose();
+
+    /// <summary>
+    /// Runs one of the mod's files the first time it is asked for, and gives what it returned every time. A name is a path
+    /// from the mod's folder, with dots or slashes and no extension.
+    /// </summary>
+    private LuaResult Require(string name)
+    {
+        var path = PathOf(name);
+        if (_files.TryGetValue(path, out var known))
+            return known ?? throw new InvalidOperationException($"{name} requires itself, through the files it requires");
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"The mod has no file {Path.GetRelativePath(_folder, path)}");
+
+        _files[path] = null;
+        try
+        {
+            var chunk = _lua.CompileChunk(File.ReadAllText(path), Path.GetRelativePath(_folder, path).Replace('\\', '/'),
+                new LuaCompileOptions { DebugEngine = LuaExceptionDebugger.Default });
+            return _files[path] = chunk.Run(_environment);
+        }
+        catch
+        {
+            _files.Remove(path);
+            throw;
+        }
+    }
+
+    private string PathOf(string name)
+    {
+        var path = Path.GetFullPath(Path.Combine(_folder, name.Replace('.', '/') + ".lua"));
+        return path.StartsWith(Path.GetFullPath(_folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? path
+            : throw new ArgumentException($"{name} is outside the mod's folder");
+    }
 
     private LuaTable Api()
     {
@@ -85,10 +149,8 @@ public sealed class LuaMod : IDisposable
         api["event"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("event", LuaReading.Event(name, options)));
         api["shape"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("shape", LuaReading.Shape(name, options)));
         api["on"] = new Action<object, string, object>(On);
-        api["start"] = new Action<object>(function => { Declaring("start"); Declarations.StartFunctions.Add(function); });
-        api["update"] = new Action<object>(function => { Declaring("update"); Declarations.UpdateFunctions.Add(function); });
-        api["late_update"] = new Action<object>(function => { Declaring("late_update"); Declarations.LateUpdateFunctions.Add(function); });
-        api["resolve"] = new Func<object, object>(service => LuaGenerics.Resolve(Started(_services), LuaReading.TypeOf(service, "resolve")));
+        api["update"] = new Action<object>(function => { Started(_services); _updates = [.. _updates, LuaCalls.Update(function)]; });
+        api["late_update"] = new Action<object>(function => { Started(_services); _lateUpdates = [.. _lateUpdates, LuaCalls.Update(function)]; });
         api["raise"] = new Action<object, LuaTable?>((declared, values) =>
             LuaGenerics.Raise(Started(_services).Resolve<INetworkedEvents>(), LuaReading.TypeOf(declared, "raise"), values ?? new LuaTable(), this));
         api["as"] = new Func<object, object, object?>((shape, type) => LuaGenerics.As(shape, LuaReading.TypeOf(type, "as")));
@@ -164,7 +226,9 @@ public sealed class LuaMod : IDisposable
             }
         }), this);
         raised.AddEventHandler(instance, handler);
-        return () => raised.RemoveEventHandler(instance, handler);
+        Action stop = () => raised.RemoveEventHandler(instance, handler);
+        _subscriptions.Add(stop);
+        return stop;
     }
 
     private static Type[] Types(object?[]? types, string what) => [.. (types ?? []).Select(type => LuaReading.TypeOf(type, what))];
@@ -173,26 +237,24 @@ public sealed class LuaMod : IDisposable
     internal LuaResult RunForTests(string lua) => _lua.CompileChunk(lua, "test.lua", new LuaCompileOptions { DebugEngine = LuaExceptionDebugger.Default }).Run(_environment);
 
     private static T Started<T>(T? given) where T : class
-        => given ?? throw new InvalidOperationException("The game is not there yet: use this in readym.start or in a handler.");
+        => given ?? throw new InvalidOperationException(
+            "common.lua and the files it requires run before the game's services exist: do this in server.lua or a file it requires.");
 
     private T Declare<T>(string what, T declared) where T : LuaDeclared
     {
-        Declaring(what);
-        (_shared ? Declarations.Shared : Declarations.Own).Add(declared);
+        if (!_declaring)
+            throw new InvalidOperationException($"readym.{what} declares {declared.Name}, which only common.lua and the files it requires can.");
+
+        Declared.Add(declared);
         return declared;
     }
 
     private void On(object networkEvent, string stage, object function)
     {
-        Declaring("on");
-        if (networkEvent is not LuaDeclared)
-            LuaReading.TypeOf(networkEvent, "on");
-        Declarations.Handlers.Add(new LuaHandler(networkEvent, LuaReading.Named<Stage>(stage, "on: stage"), function));
-    }
-
-    private void Declaring(string what)
-    {
-        if (!_declaring)
-            throw new InvalidOperationException($"readym.{what} declares, so it is called while the file runs, not later.");
+        Started(_services);
+        var type = LuaReading.TypeOf(networkEvent, "on");
+        if (!_handlers.TryGetValue(type, out var handlers))
+            throw new ArgumentException($"{type.Name} is no networked event");
+        handlers.Add(LuaReading.Named<Stage>(stage, "on: stage"), LuaCalls.Handler(function));
     }
 }
