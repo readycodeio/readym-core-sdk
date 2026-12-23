@@ -27,6 +27,14 @@ internal static class LuaCalls
         return (_, _) => next < found.Count ? found[next++] : null;
     }
 
+    /// <summary>A function that takes the frame's time, or nothing.</summary>
+    public static Action<object> Update(object function) => function switch
+    {
+        Func<object, LuaResult> one => time => one(time),
+        Func<LuaResult> none => _ => none(),
+        _ => time => Neo.IronLua.Lua.RtInvoke(function, time),
+    };
+
     public static Action Plain(object function) => function is Func<LuaResult> none
         ? () => none()
         : () => Neo.IronLua.Lua.RtInvoke(function);

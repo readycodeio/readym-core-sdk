@@ -3,6 +3,7 @@ using Neo.IronLua;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Lua;
 
@@ -16,6 +17,8 @@ public sealed class LuaMod : IDisposable
     private readonly LuaGlobal _environment;
     private readonly ILogger _logger;
     private readonly List<Func<object, EventContext, object?>> _handlers = [];
+    private Action<object>[] _updates = [];
+    private Action<object>[] _lateUpdates = [];
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
     private bool _declaring = true;
@@ -46,6 +49,8 @@ public sealed class LuaMod : IDisposable
     {
         _declaring = false;
         _handlers.AddRange(Declarations.Handlers.Select(handler => LuaCalls.Handler(handler.Function)));
+        _updates = [.. Declarations.UpdateFunctions.Select(LuaCalls.Update)];
+        _lateUpdates = [.. Declarations.LateUpdateFunctions.Select(LuaCalls.Update)];
     }
 
     /// <summary>Called by the mod's built entry, once every registration is in.</summary>
@@ -54,6 +59,13 @@ public sealed class LuaMod : IDisposable
         (_services, _entities) = (services, entities);
         foreach (var function in Declarations.StartFunctions)
             LuaCalls.Plain(function)();
+    }
+
+    /// <summary>Called by the mod's built update services, once a frame each.</summary>
+    public void Update(UpdateTime time, bool late)
+    {
+        foreach (var function in late ? _lateUpdates : _updates)
+            function(time);
     }
 
     /// <summary>Called by the mod's built handlers. The event is a copy: a script reads it.</summary>
@@ -72,6 +84,8 @@ public sealed class LuaMod : IDisposable
         api["shape"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("shape", LuaReading.Shape(name, options)));
         api["on"] = new Action<object, string, object>(On);
         api["start"] = new Action<object>(function => { Declaring("start"); Declarations.StartFunctions.Add(function); });
+        api["update"] = new Action<object>(function => { Declaring("update"); Declarations.UpdateFunctions.Add(function); });
+        api["late_update"] = new Action<object>(function => { Declaring("late_update"); Declarations.LateUpdateFunctions.Add(function); });
         api["resolve"] = new Func<object, object>(service => LuaGenerics.Resolve(Started(_services), LuaReading.TypeOf(service, "resolve")));
         api["raise"] = new Action<object, LuaTable?>((declared, values) =>
             LuaGenerics.Raise(Started(_services).Resolve<INetworkedEvents>(), LuaReading.TypeOf(declared, "raise"), values ?? new LuaTable()));
