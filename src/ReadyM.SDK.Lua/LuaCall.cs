@@ -13,10 +13,16 @@ internal static class LuaCall
     /// <returns>The method's result, unless it has none, then its out parameters, all as C# gave them.</returns>
     /// <exception cref="ArgumentException">No overload takes the arguments.</exception>
     public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments, object? self = null)
+        => TryInvoke(overloads, instance, arguments, self, out var results, out var refusal)
+            ? results
+            : throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
+
+    /// <returns>False when no overload takes the arguments, with why if one nearly did. What the method throws is thrown.</returns>
+    public static bool TryInvoke(IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments, object? self, out object?[] results, out string? refusal)
     {
+        (results, refusal) = ([], null);
         var leading = arguments.TakeWhile(one => LuaValues.Unwrap(one) is Type).Select(one => (Type)LuaValues.Unwrap(one)!).ToArray();
         Match? best = null;
-        string? refusal = null;
         foreach (var overload in overloads)
         {
             // Taken as they are first: a method that wants a type gets it
@@ -29,13 +35,14 @@ internal static class LuaCall
         }
 
         if (best is null)
-            throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
+            return false;
 
         var result = best.Method is ConstructorInfo constructor
             ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, best.Arguments, null)
             : best.Method.Invoke(best.Method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, best.Arguments, null);
         var outs = best.Method.GetParameters().Where(parameter => parameter.IsOut).Select(parameter => best.Arguments[parameter.Position]);
-        return best.Method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
+        results = best.Method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
+        return true;
     }
 
     /// <summary>

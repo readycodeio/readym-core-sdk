@@ -8,8 +8,8 @@ namespace ReadyM.SDK.Lua;
 
 /// <summary>
 /// What a C# type's members are to a script. The first of these that has the name wins:
-/// its own field, property, method or event; one that another assembly adds to it, such as a field of a mixin that extends
-/// a shape; Find for TryFind, which gives the value or nil; Items for ItemsCount and GetItems, and Attribute for
+/// Find for its TryFind, which gives the value or nil; its own field, property, method or event; one that another assembly
+/// adds to it, such as a field of a mixin that extends a shape; Items for ItemsCount and GetItems, and Attribute for
 /// TryGetAttributeValue, as one list or dictionary. A name none of them has is an error.
 /// </summary>
 internal sealed class LuaMembers
@@ -101,15 +101,16 @@ internal sealed class LuaMembers
     /// <summary>The method's results as a script takes them: a list, the value found or nil, or each result and out parameter.</summary>
     public object? Call(object target, string name, object?[] arguments)
     {
-        // As in C# throws where TryAs says no, and a script asks with one word
-        if (name == "As" && target is IArchetypeQueryable)
-            return Found(LuaCall.Invoke(Shown(name), Methods("TryAs"), target, arguments));
+        // Where C# has both, as with As and TryAs, a script gets the one that says no with nil and not with an error
+        var tries = Methods("Try" + name);
+        if (tries.Count > 0 && LuaCall.TryInvoke(tries, target, arguments, null, out var tried, out _))
+            return Found(tried);
 
         if (Methods(name) is { Count: > 0 } own)
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments));
         if (AddedMethods(name) is { Count: > 0 } added)
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target));
-        if (Methods("Try" + name) is { Count: > 0 } tries)
+        if (tries.Count > 0)
             return Found(LuaCall.Invoke(Shown(name), tries, target, arguments));
         if (AddedMethods("Try" + name) is { Count: > 0 } addedTries)
             return Found(LuaCall.Invoke(Shown(name), addedTries, null, arguments, target));
@@ -131,7 +132,8 @@ internal sealed class LuaMembers
         .SelectMany(name => name.StartsWith("Try", StringComparison.Ordinal) && name.Length > 3 ? new[] { name[3..] } : name.EndsWith("Count", StringComparison.Ordinal) && name.Length > 5 ? [name, name[..^5]] : [name])
         .Where(name => name is not ("GetType" or "Equals" or "GetHashCode" or "ToString" or ".ctor") && !name.StartsWith("set_", StringComparison.Ordinal));
 
-    private static object? Found(object?[] results) => results is [false, ..] ? null : LuaCall.ToLua(results[1..]);
+    // One without an out parameter only says whether it did it
+    private static object? Found(object?[] results) => results is [var done] ? done : results is [false, ..] ? null : LuaCall.ToLua(results[1..]);
 
     private LuaTable? List(object target, string name)
     {
