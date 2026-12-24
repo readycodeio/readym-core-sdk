@@ -1,12 +1,16 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Friflo.Engine.ECS;
-using ReadyM.Api.DI;
+using Microsoft.Extensions.Hosting;
 
 namespace ReadyM.Api.ECS.Managers;
 
-internal class EntityDeleteManager : IHostedService
+/// <summary>Runs the delete impls as each entity of the world is deleted. Core, so the core's hosted-service loop starts it.</summary>
+internal class EntityDeleteManager : IHostedService, IDisposable
 {
     private readonly EntityStore _world;
     private readonly List<IEntityDeleteImpl> _impls = [];
@@ -17,10 +21,14 @@ internal class EntityDeleteManager : IHostedService
         _impls.AddRange(impls);
     }
 
-    public void OnScopeStart()
+    public Task StartAsync(CancellationToken cancellationToken)
     {
         _world.OnEntityDelete += OnEntityDeleteHandler;
+        return Task.CompletedTask;
     }
+
+    // The container disposes the manager, which unsubscribes it
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public void Dispose()
     {
