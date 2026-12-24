@@ -55,4 +55,8 @@ internal class DisposableEntityDeleteImpl : IEntityDeleteImpl
             entry?.Dispose(entity);
         }
     }
+
+    internal void ForceAOT<T>()
+        where T : struct, IComponent, IDisposable
+        => new DisposableEntry<T>().Dispose(default);
 }
