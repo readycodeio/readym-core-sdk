@@ -5,12 +5,13 @@ using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Archetypes;
 
 namespace ReadyM.Api.Generators;
 
 /// <summary>
-/// Emits each <c>[NetworkedEvent]</c> struct's serialization and contract, the assembly's manifest of wire codes,
-/// and the declarations the SDK runs. Every event takes one code from the server-directed space.
+/// Emits each <c>[NetworkedEvent]</c> struct's serialization and contract, and the assembly's manifest of wire codes.
+/// Every event takes one code from the server-directed space.
 /// </summary>
 [Generator]
 internal class NetworkedEventContractGenerator : IIncrementalGenerator
@@ -21,7 +22,6 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
     private const string AttributesNamespace = "global::ReadyM.SDK.Attributes";
     private const string ContractInterface = "global::ReadyM.SDK.Events.INetworkedEventContract";
     private const string EntityReader = "global::ReadyM.SDK.Events.INetworkedEventEntityReader";
-    private const string Registry = "global::ReadyM.SDK.Events.INetworkedEventRegistry";
     private const string EntityHandle = "global::ReadyM.SDK.Entities.EntityHandle";
     private const string FullAreaId = "global::ReadyM.Api.Idents.FullAreaId";
     private const string FullCellId = "global::ReadyM.Api.Idents.FullCellId";
@@ -86,15 +86,11 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             sendable[0].Symbol.ContainingNamespace.ToDisplayString(),
             sendable[0].Symbol.ContainingAssembly.Name,
             sendable);
-
-        EmitDeclarations(context, sendable);
     }
 
     /// <returns>Whether the event can be generated: false when a member cannot be serialized.</returns>
     private static bool Validate(SourceProductionContext context, DeclaredEvent declared)
     {
-        var sendable = true;
-
         var location = declared.Symbol.Locations.FirstOrDefault();
 
         if (declared.Subjects.Count > 1)
@@ -142,8 +138,6 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
 
             Report(context, field.Locations.FirstOrDefault() ?? location, "NEVT015", "Field is not sent",
                 $"'{declared.Symbol.Name}.{field.Name}' is a field, and only an event's properties are sent. Declare it as {{ get; set; }}.");
-
-            sendable = false;
         }
 
         foreach (var member in declared.Members)
@@ -158,13 +152,19 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             {
                 Report(context, member.Locations.FirstOrDefault() ?? location, "NEVT014", "Member cannot travel",
                     $"'{declared.Symbol.Name}.{member.Name}' is '{member.Type.ToDisplayString()}', which an event has no way to send. A member is a primitive, an enum, a System.Numerics vector, an INetSerializable, or a shape.");
-
-                sendable = false;
             }
         }
 
-        return sendable;
+        return IsSendable(declared.Symbol);
     }
+
+    /// <summary>False when a field, or a member that is not a shape, cannot be sent.</summary>
+    internal static bool IsSendable(INamedTypeSymbol symbol)
+        => !symbol.GetMembers().OfType<IFieldSymbol>().Any(field => !field.IsStatic && !field.IsConst && !field.IsImplicitlyDeclared)
+           && MembersOf(symbol).All(member => RpcEntityParams.IsShape(member.Type, out _, out _) || IsSerializable(member.Type));
+
+    private static IEnumerable<IPropertySymbol> MembersOf(INamedTypeSymbol symbol)
+        => symbol.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.SetMethod is not null);
 
     /// <summary>Whether a member that is not a shape can be serialized.</summary>
     private static bool IsSerializable(ITypeSymbol type)
@@ -245,8 +245,23 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
         sb.AppendLine();
 
         EmitContract(sb, declared);
+        EmitRegistrationHelper(sb, declared);
 
         context.AddSource($"{declared.Symbol.Name}.NetworkedEvent.g.cs", sb.ToString());
+    }
+
+    /// <summary>The registration helper that puts the event in DI, which RegistrationAggregatorGenerator names.</summary>
+    private static void EmitRegistrationHelper(StringBuilder sb, DeclaredEvent declared)
+    {
+        var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        sb.AppendLine();
+        sb.AppendLine($"[{EditorBrowsable}]");
+        sb.AppendLine($"internal static class {declared.Symbol.Name}RegistrationHelper");
+        sb.AppendLine("{");
+        sb.AppendLine($"    public static void Register({ArchetypeNames.DependencyContainer} services)");
+        sb.AppendLine($"        => {ArchetypeNames.NetworkedEventRegistrationHelper}.Register<{type}>(services, new {declared.Symbol.Name}Contract());");
+        sb.AppendLine("}");
     }
 
     /// <summary>The event's scope, policy, place members and deserialization, for its coordinator.</summary>
@@ -433,36 +448,6 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
         sb.AppendLine();
     }
 
-    /// <summary>Declares every event this assembly holds. The SDK calls it, with its registry.</summary>
-    private static void EmitDeclarations(SourceProductionContext context, List<DeclaredEvent> events)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine("// <auto-generated/>");
-        sb.AppendLine();
-        sb.AppendLine("namespace ReadyM.SDK.Generated;");
-        sb.AppendLine();
-        sb.AppendLine("/// <exclude/>");
-        sb.AppendLine("/// <summary>Declares this assembly's networked events.</summary>");
-        sb.AppendLine($"[{EditorBrowsable}]");
-        sb.AppendLine("public static class NetworkedEventDeclarations");
-        sb.AppendLine("{");
-        sb.AppendLine($"    public static void DeclareAll({Registry} registry)");
-        sb.AppendLine("    {");
-
-        foreach (var declared in events)
-        {
-            var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var contract = $"global::{declared.Symbol.ContainingNamespace.ToDisplayString()}.{declared.Symbol.Name}Contract";
-
-            sb.AppendLine($"        registry.Declare<{type}>(new {contract}());");
-        }
-
-        sb.AppendLine("    }");
-        sb.AppendLine("}");
-
-        context.AddSource("NetworkedEventDeclarations.g.cs", sb.ToString());
-    }
-
     /// <summary>The expression that reads a plain member, cast where the wire carries an enum's underlying type.</summary>
     private static string ReadExpression(ITypeSymbol type)
     {
@@ -541,7 +526,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             RejectType = declaration.NamedArguments
                 .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol;
 
-            Members = [.. symbol.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.SetMethod is not null)];
+            Members = [.. MembersOf(symbol)];
             Subjects = [.. Members.Where(m => HasAttribute(m, "SubjectAttribute"))];
             Target = Members.FirstOrDefault(m => HasAttribute(m, "TargetAttribute"));
             AreaMember = Members.FirstOrDefault(m => HasAttribute(m, "AreaAttribute"));

@@ -9,7 +9,9 @@ using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.Relay.Server.Sdk.Players;
 using ReadyM.SDK.Server;
+using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Events;
 using ReadyM.SDK.TestHarness;
 
@@ -102,7 +104,12 @@ public class NetworkedEventsSplitTests
         container.Init();
         container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
-        container.RegisterSingleton<IEntityApi>(host.CreateEntityApi());
+        var api = host.CreateEntityApi();
+        container.RegisterSingleton<IEntityApi>(api);
+        // What the coordinators take: the container owns the RPC api, so disposing it disposes that
+        container.RegisterSingleton(new FakeRpcRelay().CreateRpcApi());
+        container.RegisterSingleton<ReadyM.SDK.Server.Entities.IEntities>(new ServerEntities(api));
+        container.RegisterSingleton<IPlayers>(new FakePlayers());
 
         ServerSdk.Register(container);
 

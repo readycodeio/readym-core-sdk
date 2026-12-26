@@ -16,6 +16,10 @@ public static class GeneratedShapes
 
     private const string ReplicationHelper = "ReadyM.SDK.Generated.GeneratedReplicationRegistrationHelper";
 
+    private const string NetworkedEventHelper = "ReadyM.SDK.Generated.GeneratedNetworkedEventRegistrationHelper";
+
+    private const string NetworkedEventHandlerHelper = "ReadyM.SDK.Generated.GeneratedNetworkedEventHandlerRegistrationHelper";
+
     // Found by its well-known name, as the components' and replication's helpers are: an assembly has it only when it
     // declares a [Service]
     // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
@@ -87,6 +91,15 @@ public static class GeneratedShapes
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static bool RegisterRpcHandlersFixMe(IDependencyContainer services, Assembly assembly)
         => Invoke(RpcHandlerHelperFixMe, services, assembly);
+
+    // The networked events the assembly declares and the handler sets it has for them; false when it has neither
+    internal static bool RegisterNetworkedEvents(IDependencyContainer services, Assembly assembly)
+    {
+        var events = Invoke(NetworkedEventHelper, services, assembly);
+        var handlers = Invoke(NetworkedEventHandlerHelper, services, assembly);
+
+        return events || handlers;
+    }
 
     /// <summary>Registers only what the assembly's shapes replicate, for a client's networked registry.</summary>
     public static bool RegisterReplication(IDependencyContainer services, Assembly assembly)
