@@ -8,6 +8,7 @@ using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client.Entities;
+using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
@@ -64,6 +65,7 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<PredictionDeltaHooks>();
         _container.RegisterSingleton<GuessedValueRegistry>();
         _container.RegisterSingleton<PredictedRaiseRegistry>();
+        _container.RegisterSingleton<ShapeMappingRegistry>();
         _container.RegisterSingleton<ClientEntityApi>();
         _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();

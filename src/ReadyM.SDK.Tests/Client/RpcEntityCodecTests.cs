@@ -17,6 +17,7 @@ using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -58,6 +59,7 @@ public class RpcEntityCodecTests : IDisposable
         _container.RegisterSingleton<EntityHandlerRegistry>();
         _container.RegisterSingleton<ClientEntityLifecycle>();
 
+        _container.RegisterSingleton<ShapeMappingRegistry>();
         _container.RegisterSingleton<ClientEntityApi>();
         _container.RegisterMapping<IEntityApi, ClientEntityApi>();
         _container.RegisterSingleton<IEntities, ClientEntities>();
