@@ -79,6 +79,14 @@ internal static class ArchetypeNames
 
     public const string RpcHandlersForAttribute = Namespace + ".RpcHandlersForAttribute";
 
+    public const string NetworkedEventAttribute = Namespace + ".NetworkedEventAttribute";
+
+    public const string EventHandlerAttribute = Namespace + ".EventHandlerAttribute";
+
+    public const string NetworkedEventRegistrationHelper = "global::ReadyM.SDK.Events.NetworkedEventRegistrationHelper";
+
+    public const string NetworkedEventHandlerRegistrationHelper = "global::ReadyM.SDK.Events.NetworkedEventHandlerRegistrationHelper";
+
     public const string Service = "global::ReadyM.SDK.Services.IService";
 
     public const string ServiceSwitch = "global::ReadyM.SDK.Services.ServiceSwitch";

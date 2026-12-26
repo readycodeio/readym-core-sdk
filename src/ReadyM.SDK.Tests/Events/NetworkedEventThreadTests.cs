@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.ECS;
+using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
@@ -8,11 +9,13 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.Events.Registry;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Events;
 using ReadyM.SDK.TestHarness;
@@ -40,6 +43,10 @@ public class NetworkedEventThreadTests : IDisposable
 
     private readonly List<string> _ran = [];
 
+    private readonly ModServerEntityApi _api;
+    private readonly ServerNetworkedEventScopes _scopes;
+    private readonly ServerNetworkedEventSender _sender;
+
     public NetworkedEventThreadTests()
     {
         // The test's own thread stands in for the ECS thread, the way a host marks its own before ticking
@@ -48,19 +55,15 @@ public class NetworkedEventThreadTests : IDisposable
         // A server mod asks the host through its entity api, which the fake relay answers for the thread that built it
         // No shape is created here, so the harness's own assembly, which declares none, is enough
         _host.RegisterShapes(typeof(FakeRelay).Assembly);
-        var api = _host.CreateEntityApi();
-        var scopes = new ServerNetworkedEventScopes(api);
+        _api = _host.CreateEntityApi();
+        _scopes = new ServerNetworkedEventScopes(_api);
+        _sender = new ServerNetworkedEventSender(_rpc, new ServerEntities(_api), new FakePlayers());
 
         _server.Init();
-        _server.RegisterSingleton<IEntityApi>(api);
-        _server.RegisterSingleton(new ServerNetworkedEventCoordinator<Ping>(
-            new PingContract(),
-            [new Handlers(_ran)],
-            _rpc,
-            new NetworkedEventEntityReader(api, new FailOnErrorLogger()),
-            new ServerNetworkedEventPolicy(scopes),
-            scopes,
-            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers())));
+        _server.RegisterSingleton(_ran);
+        _server.RegisterSingleton(ServerSideSettings.ServerSide());
+        NetworkedEventRegistrationHelper.Register<Ping>(_server, new PingContract());
+        NetworkedEventHandlerRegistrationHelper.Register<Handlers, Ping>(_server, RpcSide.Server);
     }
 
     public void Dispose()
@@ -73,8 +76,14 @@ public class NetworkedEventThreadTests : IDisposable
 
     private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes);
 
-    private IServerNetworkedEvents Server()
-        => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
+    private IServerNetworkedEvents Server() => Server(_server.ResolveAll<INetworkedEventRegistration>());
+
+    private ServerNetworkedEvents Server(IEnumerable<INetworkedEventRegistration> registrations)
+        => new(
+            new ServerNetworkedEventSynchronizer(new ModNetworkedEventRegistry(registrations),
+                new NetworkedEventHandlerRegistry(_server.ResolveAll<INetworkedEventHandlerRegistration>()), _rpc, new NetworkedEventEntityReader(_api, new FailOnErrorLogger()),
+                new ServerNetworkedEventPolicy(_scopes), _scopes, _sender, new FailOnErrorLogger()),
+            _api);
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -144,7 +153,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_of_an_event_no_assembly_declares_throws_naming_it()
     {
-        var events = new ServerNetworkedEvents([], _server.Resolve<IEntityApi>());
+        var events = Server([]);
 
         var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new Ping()));
 

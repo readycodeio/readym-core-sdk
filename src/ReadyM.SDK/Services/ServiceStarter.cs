@@ -9,7 +9,7 @@ namespace ReadyM.SDK.Services;
 /// registration order, all built in Bind step 5 with ModSystemUpdates.
 /// <para>
 /// ServerSdk.Register declares it first among the hosted services, so the services start before ModArchetypeRegistry,
-/// the RPC handlers and the networked event coordinators.
+/// the RPC handlers and the networked events.
 /// </para>
 /// </summary>
 internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger logger) : IHostedService

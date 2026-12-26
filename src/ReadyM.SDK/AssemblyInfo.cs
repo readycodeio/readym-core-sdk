@@ -15,6 +15,7 @@
 [assembly: InternalsVisibleTo("OblivionMP.SDK.Common")]
 [assembly: InternalsVisibleTo("OblivionMP.SDK.Serverside")]
 [assembly: InternalsVisibleTo("OblivionMpCSharpMod")]
+[assembly: InternalsVisibleTo("ReadyM.Relay.Server")]
 [assembly: InternalsVisibleTo("ReadyM.Relay.Server.ModLoading")]
 [assembly: InternalsVisibleTo("ReadyM.Api.Generators.Tests.Dynamic")]
 

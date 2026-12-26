@@ -6,8 +6,9 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.SDK.Attributes;
+using ReadyM.SDK.Events;
 
-namespace ReadyM.SDK.Events;
+namespace ReadyM.SDK.Client.Events;
 
 /// <summary>
 /// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread

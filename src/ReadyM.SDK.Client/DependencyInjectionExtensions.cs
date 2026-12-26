@@ -1,10 +1,7 @@
-﻿using System.Reflection;
-using Microsoft.Extensions.Logging;
-using ReadyM.Api.DI;
+﻿using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Archetypes;
-using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Client.Entities;
@@ -14,6 +11,7 @@ using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.Events.Registry;
 using ReadyM.SDK.Services;
 #if NET
 using ReadyM.SDK.Chunks;
@@ -54,16 +52,6 @@ internal static class DependencyInjectionExtensions
     public static void StartEntityLifecycle(this IDependencyContainer container)
         => container.Resolve<ClientEntityLifecycle>().Start();
 
-    /// <summary>Registers the networked events the assemblies declare, with their coordinators.</summary>
-    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
-    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
-    public static void RegisterModDeclarations(this IDependencyContainer container, IEnumerable<Assembly> assemblies, ILogger logger)
-    {
-        var networkedEvents = new NetworkedEventRegistry(logger);
-        networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll(container, RpcSide.Client, new ClientNetworkedEventCoordinatorRegistration());
-    }
-
     /// <summary>The SDK's own declarations on the client, as ServerSdk.Register makes them on the managed mod side.</summary>
     public static void RegisterSdk(this IDependencyContainer container)
     {
@@ -83,6 +71,9 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<ClientNetworkedEvents>();
         container.RegisterMapping<INetworkedEvents, ClientNetworkedEvents>();
         container.RegisterMapping<IClientNetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterSingleton<INetworkedEventRegistry, NetworkedEventRegistry>();
+        container.RegisterSingleton<NetworkedEventHandlerRegistry>();
+        container.RegisterSingleton<ClientNetworkedEventSynchronizer>();
         container.RegisterSingleton<IClientMetrics, LiveClientMetrics>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();
@@ -91,6 +82,7 @@ internal static class DependencyInjectionExtensions
         // The core shapes, which no mod carries
         GeneratedShapes.RegisterArchetypes(container, typeof(World).Assembly);
         GeneratedShapes.RegisterReplication(container, typeof(World).Assembly);
+        GeneratedShapes.RegisterNetworkedEvents(container, typeof(World).Assembly);
         {
             // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
             // entry class scans for itself instead, its own assemblies by default and customizable by the mod.

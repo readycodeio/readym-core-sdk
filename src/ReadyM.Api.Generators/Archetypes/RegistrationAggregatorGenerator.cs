@@ -10,7 +10,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// <summary>
 /// Gathers the registrations a compilation emits into one well-known type per concern, which a scan calls with its
 /// container: the shapes' components, their replication, their archetypes, the services, the entity handlers, the
-/// configs and the RPC handlers.
+/// configs, the RPC handlers, the networked events and their handler sets.
 /// </summary>
 [Generator]
 internal class RegistrationAggregatorGenerator : IIncrementalGenerator
@@ -23,6 +23,8 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
     private const string EntityHandlerClassName = "GeneratedEntityHandlerRegistrationHelper";
     private const string ModConfigClassName = "GeneratedModConfigRegistrationHelper";
     private const string RpcHandlerClassName = "GeneratedRpcHandlerRegistrationHelper";
+    private const string NetworkedEventClassName = "GeneratedNetworkedEventRegistrationHelper";
+    private const string NetworkedEventHandlerClassName = "GeneratedNetworkedEventHandlerRegistrationHelper";
 
     /// <summary>The registration classes one shape produces, by the generated type that lists them.</summary>
     private sealed class ShapeNames
@@ -64,6 +66,17 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
             ArchetypeNames.ServiceAttribute,
             static (node, _) => node is ClassDeclarationSyntax,
             ReadServiceWatches);
+
+        var events = context.SyntaxProvider.ForAttributeWithMetadataName(
+            ArchetypeNames.NetworkedEventAttribute,
+            static (node, _) => node is StructDeclarationSyntax,
+            ReadNetworkedEvent);
+
+        var eventHandlers = context.SyntaxProvider.ForAttributeWithMetadataName(
+            ArchetypeNames.EventHandlerAttribute,
+            // Classes only, as NetworkedEventHandlerGenerator reads them
+            static (node, _) => node is MethodDeclarationSyntax { Parent: ClassDeclarationSyntax },
+            ReadEventHandler);
 
         var shapes = Join(archetypes.Collect(), mixins);
 
@@ -116,6 +129,22 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
             if (names.Count > 0)
                 spc.AddSource($"{Namespace}.{RpcHandlerClassName}.g.cs", EmitHelper(RpcHandlerClassName, names));
+        });
+
+        context.RegisterSourceOutput(Flatten(events), static (spc, found) =>
+        {
+            var names = Sorted(found);
+
+            if (names.Count > 0)
+                spc.AddSource($"{Namespace}.{NetworkedEventClassName}.g.cs", EmitHelper(NetworkedEventClassName, names));
+        });
+
+        context.RegisterSourceOutput(Flatten(eventHandlers), static (spc, found) =>
+        {
+            var names = Sorted(found);
+
+            if (names.Count > 0)
+                spc.AddSource($"{Namespace}.{NetworkedEventHandlerClassName}.g.cs", EmitHelper(NetworkedEventHandlerClassName, names));
         });
     }
 
@@ -237,6 +266,25 @@ internal class RegistrationAggregatorGenerator : IIncrementalGenerator
 
         return [.. Services.ServiceGenerator.Watches(read).Select(watch => $"{prefix}{symbol.Name}.{watch.ClassName}")];
     }
+
+    /// <summary>The registration helper a networked event produces, unless it has a member that cannot be sent.</summary>
+    private static ImmutableArray<string> ReadNetworkedEvent(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+    {
+        if (context.TargetSymbol is not INamedTypeSymbol { ContainingType: null } symbol
+            || !NetworkedEventContractGenerator.IsSendable(symbol))
+            return [];
+
+        var ns = ArchetypeNames.NamespaceOf(symbol);
+        var prefix = ns.Length == 0 ? "global::" : $"global::{ns}.";
+
+        return [$"{prefix}{symbol.Name}RegistrationHelper"];
+    }
+
+    /// <summary>The registration helper of the handler set this handler is in, which the mod has one of per event.</summary>
+    private static ImmutableArray<string> ReadEventHandler(GeneratorAttributeSyntaxContext context, CancellationToken ct)
+        => context.TargetSymbol is IMethodSymbol method && NetworkedEventHandlerGenerator.EventOf(method) is { } networkedEvent
+            ? [NetworkedEventHandlerGenerator.RegistrationHelperOf(networkedEvent, context.SemanticModel.Compilation)]
+            : [];
 
     /// <summary>One concern's helper: calls each of its registrations with the container a scan passes.</summary>
     private static string EmitHelper(
