@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
@@ -24,7 +26,7 @@ namespace ReadyM.SDK.Tests.Events;
 
 /// <summary>
 /// What a side gets out of the registrations generated code makes, as a component registry does: one coordinator per
-/// declared event, built by its table from every handler set this side declared for it. Generated code never names a
+/// declared event, built from every handler set this side declared for it. Generated code never names a
 /// coordinator, so this is the only place the two halves meet.
 /// </summary>
 public class NetworkedEventRegistrationTests
@@ -32,6 +34,8 @@ public class NetworkedEventRegistrationTests
     private readonly Ran _ran = new();
 
     private readonly FakeRpcClient _client = new();
+
+    private readonly FakeRpcRelay _relay = new();
 
     private struct Knock : INetworkedEvent
     {
@@ -138,7 +142,7 @@ public class NetworkedEventRegistrationTests
 
     private sealed class Container : DependencyContainerBase;
 
-    private Container Services()
+    private Container Services(RpcSide side)
     {
         var container = new Container();
 
@@ -154,7 +158,7 @@ public class NetworkedEventRegistrationTests
         relay.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = relay.CreateEntityApi();
         // The container owns it, so disposing the container disposes it
-        var rpc = new FakeRpcRelay().CreateRpcApi();
+        var rpc = _relay.CreateRpcApi();
         container.RegisterSingleton<IEntityApi>(api);
         container.RegisterSingleton(rpc);
         container.RegisterSingleton<IRpcClient>(_client);
@@ -168,8 +172,17 @@ public class NetworkedEventRegistrationTests
         container.RegisterSingleton(new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()));
         container.RegisterSingleton<ServerNetworkedEvents>();
         container.RegisterMapping<IServerNetworkedEvents, ServerNetworkedEvents>();
-        container.RegisterSingleton<ServerNetworkedEventTable>();
-        container.RegisterSingleton<ClientNetworkedEventTable>();
+
+        if (side == RpcSide.Server)
+        {
+            container.RegisterSingleton<INetworkedEventRegistry, ModNetworkedEventRegistry>();
+            container.RegisterSingleton<ServerNetworkedEventCoordinatorRegistry>();
+        }
+        else
+        {
+            container.RegisterSingleton<INetworkedEventRegistry, ClientNetworkedEventRegistry>();
+            container.RegisterSingleton<ClientNetworkedEventCoordinatorRegistry>();
+        }
 
         return container;
     }
@@ -182,9 +195,9 @@ public class NetworkedEventRegistrationTests
         NetworkedEventRegistrationHelper.RegisterHandlers<Rules, Knock>(services, RpcSide.Server);
     }
 
-    private Container Declared()
+    private Container Declared(RpcSide side)
     {
-        var container = Services();
+        var container = Services(side);
         Declare(container);
 
         return container;
@@ -200,13 +213,13 @@ public class NetworkedEventRegistrationTests
     }
 
     [Fact]
-    public void Declaring_builds_nothing_and_building_the_table_builds_every_handler_set()
+    public void Declaring_builds_nothing_and_building_the_registry_builds_every_handler_set()
     {
-        using var container = Declared();
+        using var container = Declared(RpcSide.Server);
 
         Assert.Empty(_ran.Built);
 
-        container.Resolve<ServerNetworkedEventTable>();
+        container.Resolve<INetworkedEventRegistry>();
 
         Assert.Equal(["Owner", "Rules"], _ran.Built);
     }
@@ -218,7 +231,7 @@ public class NetworkedEventRegistrationTests
     [Fact]
     public void A_raise_reaches_every_mods_handlers()
     {
-        using var container = Declared();
+        using var container = Declared(RpcSide.Server);
 
         container.Resolve<IServerNetworkedEvents>().Raise(new Knock());
 
@@ -227,14 +240,13 @@ public class NetworkedEventRegistrationTests
 
     /// <summary>Starting it is what makes each coordinator listen, so a host that starts its services must be able to.</summary>
     [Fact]
-    public void The_tables_start_with_the_containers_other_services()
+    public void The_coordinators_start_with_the_containers_other_services()
     {
-        using var container = Declared();
+        using var container = Declared(RpcSide.Server);
 
         container.StartHostedServices();
 
-        Assert.Equal(1, _client.Subscriptions);
-        container.Resolve<IServerNetworkedEvents>().Raise(new Knock());
+        _relay.Deliver(RelayMessageCode.MinAnyCustomEvent, new PlayerId(2), new NetDataWriter(), DimensionId.Main);
         Assert.Equal(["Owner", "Rules"], _ran.Steps);
     }
 
@@ -242,7 +254,7 @@ public class NetworkedEventRegistrationTests
     [Fact]
     public void Declaring_everything_twice_still_raises_each_handler_once()
     {
-        using var container = Declared();
+        using var container = Declared(RpcSide.Server);
         Declare(container);
 
         container.Resolve<IServerNetworkedEvents>().Raise(new Knock());
@@ -258,7 +270,7 @@ public class NetworkedEventRegistrationTests
     [Fact]
     public void A_client_runs_its_own_handler_sets_and_not_the_servers()
     {
-        using var container = Declared();
+        using var container = Declared(RpcSide.Client);
         NetworkedEventRegistrationHelper.RegisterHandlers<Viewer, Knock>(container, RpcSide.Client);
         container.StartHostedServices();
 
@@ -269,13 +281,13 @@ public class NetworkedEventRegistrationTests
     }
 
     /// <summary>
-    /// A client mod's handlers often raise events, so they take INetworkedEvents. Were the raiser also the table that
-    /// takes the handler sets, building it would need itself.
+    /// A client mod's handlers often raise events, so they take INetworkedEvents. Were the raiser to take the handler sets
+    /// or the coordinators, building it would need itself.
     /// </summary>
     [Fact]
-    public void A_client_handler_set_that_raises_events_builds_with_the_table()
+    public void A_client_handler_set_that_raises_events_builds_with_the_coordinators()
     {
-        using var container = Services();
+        using var container = Services(RpcSide.Client);
         container.RegisterSingleton(
             new ArchetypeRegistry(new EntityStore(), new FailOnErrorLogger(), Array.Empty<IArchetypeRegistration>(), []));
         container.RegisterSingleton<ClientNetworkedEvents>();
@@ -283,8 +295,124 @@ public class NetworkedEventRegistrationTests
         NetworkedEventRegistrationHelper.Register<Knock>(container, new Contract());
         NetworkedEventRegistrationHelper.RegisterHandlers<Raiser, Knock>(container, RpcSide.Client);
 
-        container.Resolve<ClientNetworkedEventTable>();
+        container.Resolve<ClientNetworkedEventCoordinatorRegistry>();
 
         Assert.Equal(["Raiser"], _ran.Built);
+    }
+
+    /// <summary>Collects what the registry hands a consumer: each event's type and the mods whose handlers it has.</summary>
+    private sealed class Collect : INetworkedEventRegistryCallback
+    {
+        public List<(Type Event, string Mods)> Events { get; } = [];
+
+        void INetworkedEventRegistryCallback.AcceptEvent<T>(
+            INetworkedEventContract<T> contract, IReadOnlyList<INetworkedEventHandlers<T>> handlers)
+            => Events.Add((typeof(T), string.Join(",", handlers.Select(set => set.Mod))));
+    }
+
+    private static List<(Type Event, string Mods)> Read(INetworkedEventRegistry registry)
+    {
+        var collect = new Collect();
+        registry.Accept(collect);
+
+        return collect.Events;
+    }
+
+    /// <summary>An event struct of the same name in an assembly of the same name each time, as two loaded copies of one have.</summary>
+    private static Type EmitCopy()
+    {
+        var type = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Mod.Common"), AssemblyBuilderAccess.Run)
+            .DefineDynamicModule("Mod.Common")
+            .DefineType("Mod.Common.Knock", TypeAttributes.Public | TypeAttributes.Sealed, typeof(ValueType), [typeof(INetworkedEvent)]);
+
+        foreach (var method in typeof(INetworkedEvent).GetInterfaces().Append(typeof(INetworkedEvent)).SelectMany(type0 => type0.GetMethods()))
+        {
+            var body = type.DefineMethod(method.Name, MethodAttributes.Public | MethodAttributes.Virtual, method.ReturnType,
+                [.. method.GetParameters().Select(parameter => parameter.ParameterType)]).GetILGenerator();
+            body.ThrowException(typeof(NotSupportedException));
+        }
+
+        return type.CreateType();
+    }
+
+    private sealed class CopyContract<T> : INetworkedEventContract<T> where T : struct, INetworkedEvent
+    {
+        public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
+
+        public EventScope Scope => EventScope.Server;
+
+        public Policy Policy => Policy.Anyone;
+
+        public EntityHandle? Subject(in T networkEvent) => throw new NotSupportedException();
+
+        public bool TryArea(in T networkEvent, out FullAreaId area) => throw new NotSupportedException();
+
+        public bool TryCell(in T networkEvent, out FullCellId cell) => throw new NotSupportedException();
+
+        public PlayerId Target(in T networkEvent) => throw new NotSupportedException();
+
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, out T networkEvent) => throw new NotSupportedException();
+
+        public void WriteReason(NetDataWriter writer, object? reason) => throw new NotSupportedException();
+
+        public object? ReadReason(NetDataReader reader) => throw new NotSupportedException();
+    }
+
+    private sealed class CopyHandlers<T> : INetworkedEventHandlers<T> where T : struct, INetworkedEvent
+    {
+        public string Mod => "Copy";
+
+        public IReadOnlyList<string> After => [];
+
+        public void Run(Stage stage, ref T networkEvent, EventContext context) => throw new NotSupportedException();
+    }
+
+    private static void DeclareCopy<T>(IDependencyContainer services, bool withHandlers) where T : struct, INetworkedEvent
+    {
+        NetworkedEventRegistrationHelper.Register<T>(services, new CopyContract<T>());
+
+        if (withHandlers)
+            NetworkedEventRegistrationHelper.RegisterHandlers<CopyHandlers<T>, T>(services, RpcSide.Server);
+    }
+
+    private static void DeclareCopy(IDependencyContainer services, Type networkedEvent, bool withHandlers)
+        => typeof(NetworkedEventRegistrationTests)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
+            .Single(method => method is { Name: nameof(DeclareCopy), IsGenericMethodDefinition: true })
+            .MakeGenericMethod(networkedEvent)
+            .Invoke(null, [services, withHandlers]);
+
+    /// <summary>One entry whichever copy comes first: the one this side's handlers name, else the first.</summary>
+    [Theory]
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 1)]
+    public void An_event_of_two_copies_of_an_assembly_is_one_entry(bool firstHasHandlers, bool secondHasHandlers, int expected)
+    {
+        using var container = Services(RpcSide.Server);
+        Type[] copies = [EmitCopy(), EmitCopy()];
+        DeclareCopy(container, copies[0], firstHasHandlers);
+        DeclareCopy(container, copies[1], secondHasHandlers);
+
+        var entry = Assert.Single(Read(container.Resolve<INetworkedEventRegistry>()));
+
+        Assert.NotEqual(copies[0], copies[1]);
+        Assert.Equal(copies[expected], entry.Event);
+        Assert.Equal(firstHasHandlers || secondHasHandlers ? "Copy" : "", entry.Mods);
+    }
+
+    private sealed class ReadsEarly : INetworkedEventRegistration
+    {
+        public void Register(INetworkedEventRegistry registry) => registry.Accept(new Collect());
+    }
+
+    [Fact]
+    public void The_registry_is_read_only_after_construction_and_registered_only_during_it()
+    {
+        INetworkedEventRegistry registry = new ModNetworkedEventRegistry([]);
+
+        Assert.Throws<InvalidOperationException>(() => registry.RegisterEvent(new Contract()));
+        Assert.Throws<InvalidOperationException>(() => registry.RegisterHandlers(RpcSide.Server, new CopyHandlers<Knock>()));
+        Assert.Throws<InvalidOperationException>(() => new ModNetworkedEventRegistry([new ReadsEarly()]));
     }
 }

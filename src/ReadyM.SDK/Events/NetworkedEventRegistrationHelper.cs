@@ -25,7 +25,7 @@ public static class NetworkedEventRegistrationHelper
         services.RegisterSingleton<THandlers>();
 
         // A type, not an instance: the container builds it with the handlers, which take services, when it builds the
-        // side's table
+        // side's registry
         switch (side)
         {
             case RpcSide.Server:
@@ -49,26 +49,20 @@ public static class NetworkedEventRegistrationHelper
     private sealed class ContractRegistration<T>(INetworkedEventContract<T> contract) : INetworkedEventRegistration
         where T : struct, INetworkedEvent
     {
-        public RpcSide? Side => null;
-
-        public void Register(INetworkedEventTable table) => table.Declare(contract);
+        public void Register(INetworkedEventRegistry registry) => registry.RegisterEvent(contract);
     }
 
     private sealed class ServerHandlersRegistration<THandlers, T>(THandlers handlers) : INetworkedEventRegistration
         where THandlers : class, INetworkedEventHandlers<T>
         where T : struct, INetworkedEvent
     {
-        public RpcSide? Side => RpcSide.Server;
-
-        public void Register(INetworkedEventTable table) => table.AddHandlers<T>(handlers);
+        public void Register(INetworkedEventRegistry registry) => registry.RegisterHandlers<T>(RpcSide.Server, handlers);
     }
 
     private sealed class ClientHandlersRegistration<THandlers, T>(THandlers handlers) : INetworkedEventRegistration
         where THandlers : class, INetworkedEventHandlers<T>
         where T : struct, INetworkedEvent
     {
-        public RpcSide? Side => RpcSide.Client;
-
-        public void Register(INetworkedEventTable table) => table.AddHandlers<T>(handlers);
+        public void Register(INetworkedEventRegistry registry) => registry.RegisterHandlers<T>(RpcSide.Client, handlers);
     }
 }

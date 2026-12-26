@@ -14,7 +14,7 @@ namespace ReadyM.SDK.Server;
 /// <summary>What the SDK needs in place before any server-side mod runs.</summary>
 internal static class ServerSdk
 {
-    /// <summary>The SDK's own declarations on the managed mod side, made first in the scan. Types only.</summary>
+    /// <summary>The SDK's own declarations on the managed mod side, made before the scan. Nothing is built.</summary>
     public static void Register(IDependencyContainer services)
     {
         // The entity handlers and native inits, and what runs them as the AOT side creates and deletes entities
@@ -51,6 +51,8 @@ internal static class ServerSdk
         services.RegisterSingleton<Events.ServerNetworkedEvents>();
         services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
         services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerNetworkedEvents>();
-        services.RegisterSingleton<Events.ServerNetworkedEventTable>();
+        services.RegisterSingleton<Events.ModNetworkedEventRegistry>();
+        services.RegisterMapping<SDK.Events.INetworkedEventRegistry, Events.ModNetworkedEventRegistry>();
+        services.RegisterSingleton<Events.ServerNetworkedEventCoordinatorRegistry>();
     }
 }

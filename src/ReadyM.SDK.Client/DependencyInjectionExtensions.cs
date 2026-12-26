@@ -45,7 +45,8 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<ClientNetworkedEvents>();
         container.RegisterMapping<INetworkedEvents, ClientNetworkedEvents>();
         container.RegisterMapping<IClientNetworkedEvents, ClientNetworkedEvents>();
-        container.RegisterSingleton<ClientNetworkedEventTable>();
+        container.RegisterSingleton<INetworkedEventRegistry, ClientNetworkedEventRegistry>();
+        container.RegisterSingleton<ClientNetworkedEventCoordinatorRegistry>();
         container.RegisterSingleton<IClientMetrics, LiveClientMetrics>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();

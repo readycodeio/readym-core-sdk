@@ -6,9 +6,9 @@ using ReadyM.SDK.Server.Entities;
 namespace ReadyM.SDK.Server.Events;
 
 /// <summary>
-/// Raises events from server code, running their stages here and now, through each event's coordinator in the table.
+/// Raises events from server code, running their stages here and now, through each event's coordinator.
 /// </summary>
-internal sealed class ServerNetworkedEvents(ServerNetworkedEventTable table, IEntityApi entityApi) : IServerNetworkedEvents
+internal sealed class ServerNetworkedEvents(ServerNetworkedEventCoordinatorRegistry coordinators, IEntityApi entityApi) : IServerNetworkedEvents
 {
     public void Raise<T>(T networkEvent) where T : struct, INetworkedEvent
         => RaiseAs(PlayerId.Server, networkEvent);
@@ -18,7 +18,7 @@ internal sealed class ServerNetworkedEvents(ServerNetworkedEventTable table, IEn
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        table.Coordinator<T>().Raise(networkEvent, origin);
+        coordinators.Coordinator<T>().Raise(networkEvent, origin);
     }
 
     public void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, INetworkedEvent
@@ -26,7 +26,7 @@ internal sealed class ServerNetworkedEvents(ServerNetworkedEventTable table, IEn
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        table.Coordinator<T>().RaiseIn(networkEvent, PlayerId.Server, dimension);
+        coordinators.Coordinator<T>().RaiseIn(networkEvent, PlayerId.Server, dimension);
     }
 
     private bool IsOnWorldThread()

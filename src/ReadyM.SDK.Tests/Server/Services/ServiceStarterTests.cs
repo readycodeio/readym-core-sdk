@@ -65,7 +65,7 @@ public class ServiceStarterTests
     {
         var journal = new Journal();
         using var container = Declared(journal);
-        // What the host hands the networked events' table, the other hosted service ServerSdk declares; the container
+        // What the host hands the networked events' coordinators, built by the other hosted service ServerSdk declares; the container
         // owns the relay and the RPC api, so disposing it disposes them
         var relay = new FakeRelay();
         container.Services.RegisterSingleton(relay);

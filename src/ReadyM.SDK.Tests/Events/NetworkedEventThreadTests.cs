@@ -77,7 +77,7 @@ public class NetworkedEventThreadTests : IDisposable
 
     private ServerNetworkedEvents Server(IEnumerable<INetworkedEventRegistration> registrations)
         => new(
-            new ServerNetworkedEventTable(registrations, _rpc, new NetworkedEventEntityReader(_api, new FailOnErrorLogger()),
+            new ServerNetworkedEventCoordinatorRegistry(new ModNetworkedEventRegistry(registrations), _rpc, new NetworkedEventEntityReader(_api, new FailOnErrorLogger()),
                 new ServerNetworkedEventPolicy(_scopes), _scopes, _sender),
             _api);
 

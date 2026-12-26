@@ -106,7 +106,7 @@ public class NetworkedEventsSplitTests
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         var api = host.CreateEntityApi();
         container.RegisterSingleton<IEntityApi>(api);
-        // What the table hands its coordinators: the container owns the RPC api, so disposing it disposes that
+        // What the coordinators take: the container owns the RPC api, so disposing it disposes that
         container.RegisterSingleton(new FakeRpcRelay().CreateRpcApi());
         container.RegisterSingleton<ReadyM.SDK.Server.Entities.IEntities>(new ServerEntities(api));
         container.RegisterSingleton<IPlayers>(new FakePlayers());

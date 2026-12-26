@@ -13,3 +13,7 @@ internal delegate void RemoveServerRpcMessageHandlerDelegate(RelayMessageCode ev
 internal unsafe delegate void SendToOneDelegate(PlayerId player, byte* data, int size, DeliveryMethod delivery);
 
 internal delegate void NameMessageCodeDelegate(RelayMessageCode code, NativeString256 name);
+
+internal delegate void RegisterModNetworkedEventDelegate(RelayMessageCode code, NativeString256 name);
+
+internal delegate void CompleteModNetworkedEventRegistrationDelegate();
