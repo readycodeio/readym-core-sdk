@@ -9,6 +9,8 @@ using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Archetypes.Access;
+using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Exceptions;
@@ -35,6 +37,8 @@ internal sealed class ClientEntityApi : IClientEntityApi
     /// <summary>Null in a world that does not predict networked events.</summary>
     private readonly GuessedValueRegistry? _guessedValues;
 
+    private readonly ShapeMappingRegistry _shapeMappingRegistry;
+
     private readonly ConcurrentDictionary<Type, IMappingDataPolicy<Entity>?> _policyOf = new();
     private QueryScope _scope = new();
 
@@ -43,6 +47,7 @@ internal sealed class ClientEntityApi : IClientEntityApi
         ILogger<ClientEntityApi> logger,
         IArchetypeNames names,
         ArchetypeRegistry archetypes,
+        ShapeMappingRegistry shapeMappingRegistry,
         IMappingPolicyDirectory? policies = null,
         INetworkedEntityManager? networked = null,
         GuessedValueRegistry? guessedValues = null)
@@ -54,6 +59,7 @@ internal sealed class ClientEntityApi : IClientEntityApi
         _policies = policies;
         _networked = networked;
         _guessedValues = guessedValues;
+        _shapeMappingRegistry = shapeMappingRegistry;
     }
 
     /// <summary>Each entity this api creates, whole; ClientEntityLifecycle runs its native inits and create handlers.</summary>
@@ -123,6 +129,24 @@ internal sealed class ClientEntityApi : IClientEntityApi
 
     public bool ShouldApplyToGame(RawEntity rawEntity, Type component)
         => PolicyOf(component) is not { } policy || policy.ShouldEcsCopyToGame(_store.GetEntityByRawEntity(rawEntity));
+
+    internal ShapeMappingRegistry.Mapping<TValue, TContext>? FindMapping<TValue, TContext>(ValueAccess<TValue> access)
+        => _shapeMappingRegistry.Find<TValue, TContext>(access);
+
+    internal ShapeMappingRegistry.Mapping<TShape, TContext>? FindShapeMapping<TShape, TContext>(ShapeAccess access)
+        => _shapeMappingRegistry.FindShape<TShape, TContext>(access);
+
+    internal Collected<TAccess, TContext>? FindPullMapping<TAccess, TContext>(ValueAccess access)
+#if NET
+        where TAccess : allows ref struct
+#endif
+        => _shapeMappingRegistry.FindPull<TAccess, TContext>(access);
+
+    internal Collected<TAccess, TContext>? FindPushMapping<TAccess, TContext>(ValueAccess access)
+#if NET
+        where TAccess : allows ref struct
+#endif
+        => _shapeMappingRegistry.FindPush<TAccess, TContext>(access);
 
     private IMappingDataPolicy<Entity>? PolicyOf(Type component)
     {
