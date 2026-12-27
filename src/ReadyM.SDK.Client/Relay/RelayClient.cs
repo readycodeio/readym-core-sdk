@@ -579,8 +579,22 @@ internal class RelayClient : IRelayClient
         _statsRecv.AddOrUpdate(ev, (1, bytesRecv), (_, data) => (data.Count + 1, data.Bytes + bytesRecv));
     }
 
+    private void ClearSession()
+    {
+        _netThreadContext.ActiveCells.Clear();
+        _netThreadContext.CurrentAreaId = null;
+        _netThreadContext.IsConnected = false;
+        _netThreadContext.AllPlayers.Clear();
+        _netThreadContext.AreaPlayers.Clear();
+    }
+
     private void OnListenerNetworkReceiveEvent(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod deliverymethod)
     {
+        // LiteNetLib still delivers what the server sent before it heard of our disconnect. The session was already
+        // cleared, on the thread that disconnected, so applying it would leak into the next session.
+        if (peer.ConnectionState is ConnectionState.ShutdownRequested or ConnectionState.Disconnected)
+            return;
+
         var eventCode = reader.GetMessageCode();
         AppendToRecvStats(eventCode, reader.UserDataSize);
 
@@ -596,6 +610,10 @@ internal class RelayClient : IRelayClient
                     _logger.LogError("Missing handshake for player {PlayerId} but already assigned {AssignedPlayerId}", playerId, _netThreadContext.PlayerId);
                 }
 
+                // Cleared again: a disconnect on another thread may have cleared the last session while one of its
+                // messages was being handled here, which then put its change back. The receive thread is the only one
+                // that handles messages, so none of the last session's can follow.
+                ClearSession();
                 _netThreadContext.PlayerId = playerId;
                 _netThreadContext.AllPlayers.Add(playerId);
                 _netThreadContext.IsConnected = true;
@@ -913,11 +931,7 @@ internal class RelayClient : IRelayClient
     {
         _logger.LogInformation("Disconnected from server: {Reason}", info.Reason);
 
-        _netThreadContext.ActiveCells.Clear();
-        _netThreadContext.CurrentAreaId = null;
-        _netThreadContext.IsConnected = false;
-        _netThreadContext.AllPlayers.Clear();
-        _netThreadContext.AreaPlayers.Clear();
+        ClearSession();
         _requestedActiveCells = null;
         // NOTE: `PlayerId` is not reset! Changing `PlayerId` here would introduce race conditions for the users of
         // this property on the main thread.
