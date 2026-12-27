@@ -38,6 +38,7 @@
         <ProjectReference Include="..\ReadyM.SDK\ReadyM.SDK.csproj" />
         <ProjectReference Include="..\ReadyM.SDK.Server\ReadyM.SDK.Server.csproj" />
         <ProjectReference Include="..\ReadyM.SDK.Client\ReadyM.SDK.Client.csproj" />
+        <ProjectReference Include="..\ReadyM.SDK.TestHarness\ReadyM.SDK.TestHarness.csproj" />
     </ItemGroup>
 
 </Project>

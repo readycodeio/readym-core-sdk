@@ -24,7 +24,7 @@ public class ReplicatedShapeRegistrationTests
 
         return new ModNetworkedComponentRegistry(
             [.. container.ResolveAll<INetworkedComponentRegistration>()], new FailOnErrorLogger<ModNetworkedComponentRegistry>(),
-            new StubChangeTracking(), new StubInternedStrings());
+            new StubChangeTracking(), new StubInternedStrings(), new FakeNetworkedEntities());
     }
 
     [Fact]

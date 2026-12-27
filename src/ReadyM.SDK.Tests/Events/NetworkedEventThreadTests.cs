@@ -62,7 +62,9 @@ public class NetworkedEventThreadTests : IDisposable
             new ServerNetworkedEventPolicy(scopes),
             scopes,
             new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()),
-            new StubInternedStrings()));
+            new StubInternedStrings(),
+            new FakeNetworkedEntities(),
+            new FailOnErrorLogger()));
     }
 
     public void Dispose()
@@ -73,7 +75,9 @@ public class NetworkedEventThreadTests : IDisposable
         _archetypes.Dispose();
     }
 
-    private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes, new StubInternedStrings());
+    private INetworkedEvents Client()
+        => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes,
+            new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
 
     private IServerNetworkedEvents Server()
         => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());

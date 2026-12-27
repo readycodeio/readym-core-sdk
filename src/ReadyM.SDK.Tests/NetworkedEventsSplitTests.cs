@@ -5,6 +5,7 @@ using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Events;
@@ -87,6 +88,7 @@ public class NetworkedEventsSplitTests
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
+        container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         container.RegisterSingleton(archetypes);
 
         container.RegisterSdk();

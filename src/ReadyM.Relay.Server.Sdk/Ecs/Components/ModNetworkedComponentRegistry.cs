@@ -8,6 +8,7 @@ using ReadyM.Api.Interop;
 using ReadyM.Api.Multiplayer;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.ECS.Components;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Interop;
@@ -52,15 +53,19 @@ internal sealed class ModNetworkedComponentRegistry
     private readonly PinnedDelegateStore _delegateStore;
 
     private readonly IChangeTrackingStore _changeTracking;
-    private readonly NetworkSerializationContext _context;
+    private readonly IInternedStringIndex _internedStrings;
+    private readonly INetworkedEntityManager _entities;
+    private readonly ILogger _logger;
 
     public ModNetworkedComponentRegistry(
         IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger,
-        IChangeTrackingStore changeTracking, IInternedStringIndex internedStrings)
+        IChangeTrackingStore changeTracking, IInternedStringIndex internedStrings, INetworkedEntityManager entities)
         : base(registrations)
     {
         _changeTracking = changeTracking;
-        _context = new NetworkSerializationContext(internedStrings);
+        _internedStrings = internedStrings;
+        _entities = entities;
+        _logger = logger;
 
         // After the registrations, so a constructor that throws leaves nothing to dispose
         _delegateStore = new PinnedDelegateStore(logger);
@@ -124,6 +129,8 @@ internal sealed class ModNetworkedComponentRegistry
         var writer = new NetDataWriter();
         var readBuffer = new byte[1024 * 1024];
         var reader = new NetDataReader(readBuffer);
+        var applying = new NetworkSerializationContext(_internedStrings, _entities, _logger, typeof(T).Name);
+        var skipping = applying with { Entities = null };
 
         // Stands in for the component when the AOT side has no entity to apply to and only needs
         // the byte count.
@@ -144,7 +151,7 @@ internal sealed class ModNetworkedComponentRegistry
         {
             writer.Reset();
             var data = Slot(heapSelf, index);
-            data.WriteNetwork(writer, in _context);
+            data.WriteNetwork(writer, in applying);
             var bytes = writer.Data;
 
             if (bytes.Length > bufferSize)
@@ -162,8 +169,9 @@ internal sealed class ModNetworkedComponentRegistry
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
             reader.SetPosition(0);
+            var context = heapSelf == IntPtr.Zero ? skipping : applying;
             var data = default(T);
-            data.ReadNetwork(reader, in _context);
+            data.ReadNetwork(reader, in context);
             Slot(heapSelf, index) = data;
             return reader.Position;
         });
@@ -176,7 +184,7 @@ internal sealed class ModNetworkedComponentRegistry
                 return 0;
 
             writer.Reset();
-            data.WriteDelta(writer, in _context);
+            data.WriteDelta(writer, in applying);
             data.ClearDirty();
 
             var bytes = writer.Data;
@@ -197,15 +205,16 @@ internal sealed class ModNetworkedComponentRegistry
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
             reader.SetPosition(0);
             ref var data = ref Slot(heapSelf, index);
+            var context = heapSelf == IntPtr.Zero ? skipping : applying;
 
             if (resolveConflicts != 0 && heapSelf != IntPtr.Zero)
             {
                 using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, _changeTracking))
-                    data.ReadDeltaTracking(reader, in _context, entityId);
+                    data.ReadDeltaTracking(reader, in context, entityId);
             }
             else
             {
-                data.ReadDelta(reader, in _context);
+                data.ReadDelta(reader, in context);
             }
 
             if (clearDirty == 1)

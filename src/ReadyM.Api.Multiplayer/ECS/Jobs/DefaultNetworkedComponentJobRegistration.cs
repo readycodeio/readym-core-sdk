@@ -28,10 +28,11 @@ internal class DefaultNetworkedComponentJobRegistration(
             var id = registry.GetNetworkedComponentId<T>();
 
             owner._logger.LogDebug("Registering jobs for: {ComponentType} with ID {Id}", typeof(T).Name, id);
+            var context = new NetworkSerializationContext(owner._internedStrings, owner._netEntity, owner._logger, typeof(T).Name);
             jobRegistry.RegisterApplyDeltaJob(id, new ApplyDeltaJob<T>(
-                owner._netEntity, owner._playerIdProvider, owner._predictionHooks.For<T>(), owner._context, owner._logger));
-            jobRegistry.RegisterApplySnapshotJob(id, new ApplySnapshotJob<T>(owner._netEntity, owner._context));
-            jobRegistry.RegisterWriteSnapshotJob(id, new WriteSnapshotJob<T>(id, owner._context));
+                owner._netEntity, owner._playerIdProvider, owner._predictionHooks.For<T>(), context, owner._logger));
+            jobRegistry.RegisterApplySnapshotJob(id, new ApplySnapshotJob<T>(owner._netEntity, context));
+            jobRegistry.RegisterWriteSnapshotJob(id, new WriteSnapshotJob<T>(id, context));
         }
     }
 
@@ -39,7 +40,7 @@ internal class DefaultNetworkedComponentJobRegistration(
     private readonly INetworkedEntityManager _netEntity = netEntity;
     private readonly IPlayerIdProvider _playerIdProvider = playerIdProvider;
     private readonly PredictionDeltaHooks _predictionHooks = predictionHooks;
-    private readonly NetworkSerializationContext _context = new(internedStrings);
+    private readonly IInternedStringIndex _internedStrings = internedStrings;
 
     public void Register(INetworkedComponentRegistry registry, NetworkedComponentJobRegistry jobRegistry)
     {

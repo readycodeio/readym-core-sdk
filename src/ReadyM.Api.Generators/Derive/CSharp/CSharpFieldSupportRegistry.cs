@@ -25,6 +25,7 @@ internal class CSharpFieldSupportRegistry
         new PrimitiveFieldTypeSupportImpl(),
         new EnumFieldTypeSupportImpl(),
         new VectorLikeFieldTypeSupportImpl(),
+        new EntityFieldTypeSupportImpl(),
         new NativeStringFieldTypeSupportImpl(),
         new NativeDictionaryFieldTypeSupportImpl(),
         new NativeListFieldTypeSupportImpl(),
@@ -41,6 +42,7 @@ internal class CSharpFieldSupportRegistry
         new NativeListSerializationImpl(),
         new NativeDictionarySerializationImpl(),
         new NativeStringSerializationImpl(),
+        new EntityReferenceSerializationImpl(),
     ];
 
     internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
@@ -54,7 +56,6 @@ internal class CSharpFieldSupportRegistry
     [
         ..CommonSerializationImpls,
         new SaveSerializableSerializationImpl(),
-        new EntityReferenceSerializationImpl(),
     ];
 
     internal static readonly ICSharpSerializationCodec NetDataCodec = new NetDataSerializationCodec();

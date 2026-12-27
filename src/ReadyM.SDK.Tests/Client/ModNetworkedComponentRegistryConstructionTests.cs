@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -51,7 +52,7 @@ public class ModNetworkedComponentRegistryConstructionTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ConstructWithThrowingRegistration(ILogger<ModNetworkedComponentRegistry> logger)
         => Assert.Throws<InvalidOperationException>(() => new ModNetworkedComponentRegistry(
-            [new ThrowingRegistration()], logger, new StubChangeTracking(), new StubInternedStrings()));
+            [new ThrowingRegistration()], logger, new StubChangeTracking(), new StubInternedStrings(), new FakeNetworkedEntities()));
 
     [Fact]
     public void A_throwing_registration_leaves_no_undisposed_delegate_store()

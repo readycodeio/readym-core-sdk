@@ -17,6 +17,7 @@ internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity, NetworkSer
         typeof(T).GetInterfaces().Any(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IIndexedComponent<>));
 
     private readonly NetworkSerializationContext _context = context;
+    private readonly NetworkSerializationContext _skipping = context with { Entities = null };
 
     [ThreadStatic]
     private static T _skipInstance;
@@ -32,7 +33,7 @@ internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity, NetworkSer
             if (!netEntity.TryGetEntityByNetworkId(netId, out var entity))
             {
                 // snapshots are required to create entities, so if we don't have the entity, we skip the delta
-                _skipInstance.ReadNetwork(reader, in _context);
+                _skipInstance.ReadNetwork(reader, in _skipping);
                 continue;
             }
 

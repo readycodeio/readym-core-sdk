@@ -1,6 +1,8 @@
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Serialization;
@@ -22,14 +24,16 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     ServerNetworkedEventPolicy policy,
     ServerNetworkedEventScopes scopes,
     ServerNetworkedEventSender sender,
-    IInternedStringIndex internedStrings)
+    IInternedStringIndex internedStrings,
+    INetworkedEntityManager networkedEntities,
+    ILogger logger)
     : NetworkedEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
     private const string PolicyCancellerName = "policy";
 
-    private readonly NetworkSerializationContext _context = new(internedStrings);
+    private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;

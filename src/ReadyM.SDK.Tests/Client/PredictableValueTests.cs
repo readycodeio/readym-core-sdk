@@ -5,6 +5,7 @@ using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using Xunit;
 
@@ -22,7 +23,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// </remarks>
 public class PredictableValueTests : ClientSdkTest
 {
-    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+    private static readonly NetworkSerializationContext Context = new(
+        new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger(), nameof(PredictableValueTests));
 
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
 

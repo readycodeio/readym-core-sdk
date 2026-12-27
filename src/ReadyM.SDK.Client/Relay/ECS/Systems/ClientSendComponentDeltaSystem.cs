@@ -1,11 +1,13 @@
 using Friflo.Engine.ECS;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.Interning;
@@ -17,8 +19,10 @@ internal class ClientSendComponentDeltaSystem<T>(
     INetworkTime networkTime,
     DeliveryMethod deliveryMethod, IRelayClient relay,
     PredictionDeltaHooks<T> predictionHooks,
-    IInternedStringIndex internedStrings)
-	: SendComponentDeltaSystemBase<T>(networkTime, componentId, false, predictionHooks, internedStrings)
+    IInternedStringIndex internedStrings,
+    INetworkedEntityManager entities,
+    ILogger logger)
+	: SendComponentDeltaSystemBase<T>(networkTime, componentId, false, predictionHooks, internedStrings, entities, logger)
     where T : struct, INetworkedComponent
 {
     protected override QueryFilter SetupFilter(QueryFilter filter, SendContext context)

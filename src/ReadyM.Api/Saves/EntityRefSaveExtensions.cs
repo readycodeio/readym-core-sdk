@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Friflo.Engine.ECS;
 using ReadyM.Api.ECS.Components;
@@ -5,13 +6,17 @@ using ReadyM.Api.ECS.Values;
 
 namespace ReadyM.Api.Saves;
 
-/// <summary>Writes an entity as its persistent id, and reads it back. Called by generated code.</summary>
+/// <summary>Writes a stored entity as its persistent id, and reads it back. Called by generated code.</summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class EntityRefSaveExtensions
 {
-    public static void WriteSave(this in Entity entity, ISaveWriter writer, in SaveSerializationContext context)
+    public static void WriteSave(this RawEntity stored, ISaveWriter writer, in SaveSerializationContext context)
     {
+        var entity = stored == default
+            ? default
+            : (context.World ?? throw new InvalidOperationException($"Entity {stored} is written in a save of no entities.")).GetEntityByRawEntity(stored);
+
         var id = PersistentId.None;
         if (!entity.IsNull)
         {
@@ -28,23 +33,23 @@ public static class EntityRefSaveExtensions
         id.WriteSave(writer, in context);
     }
 
-    public static void ReadSave(this ref Entity entity, ISaveReader reader, in SaveSerializationContext context)
+    public static void ReadSave(this ref RawEntity stored, ISaveReader reader, in SaveSerializationContext context)
     {
+        stored = default;
         var id = default(PersistentId);
         id.ReadSave(reader, in context);
         if (id == PersistentId.None)
-        {
-            entity = default;
             return;
-        }
 
-        entity = context.Loaded!.Resolve(id);
+        var entity = context.Loaded!.Resolve(id);
         if (entity.IsNull)
             entity = ResolveFromWorld(id, in context);
 
         if (entity.IsNull)
             context.Diagnostics.Report(new SaveDiagnostic(
                 SaveDiagnosticPhase.Load, SaveDiagnosticCode.UnresolvedEntityReference, id, null, null));
+
+        stored = entity.RawEntity;
     }
 
     private static Entity ResolveFromWorld(PersistentId id, in SaveSerializationContext context)
