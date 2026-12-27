@@ -59,8 +59,8 @@ public class InternedShapeTests(ITestOutputHelper output)
         // The generator sees a misplaced attribute too, so only the compiler says whether a property may carry it
         Assert.DoesNotContain(Run(shape).OutputDiagnostics, d => d.Id == "CS0592");
         Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.IInternedComponent", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringCodec.Write(writer, in ", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringCodec.Read(reader, ref ", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.SerializeInterned(in ", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.DeserializeInterned(ref ", generated);
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class InternedShapeTests(ITestOutputHelper output)
             """);
 
         Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.IInternedComponent", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringCodec.Write(writer, in ", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.SerializeInterned(in ", generated);
     }
 
     [Fact]

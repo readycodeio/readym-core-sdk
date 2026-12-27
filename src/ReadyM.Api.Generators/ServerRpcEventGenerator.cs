@@ -389,12 +389,12 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
 
     /// <summary>Reads an entity parameter, and skips the handler when the entity it names is not found.</summary>
     private static string ReadEntityStatement(PayloadParam p, string handler) =>
-        $"if (!{RpcEntityParams.Codec}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, __reader, "
+        $"if (!{RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, __reader, "
         + $"out {p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}, "
         + $"\"{handler}\", \"{p.Name}\")) return;";
 
     private static string SerializeStatement(PayloadParam p) =>
-        p.IsEntity ? $"        {RpcEntityParams.Codec}.{(p.IsOptional ? "WriteOptional" : "Write")}(__writer, {p.Name}, \"{p.Name}\");"
+        p.IsEntity ? $"        {RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "WriteOptional" : "Write")}(__writer, {p.Name}, \"{p.Name}\");"
         : p.IsSerializablePrimitive ? $"        __writer.Put({p.Name});"
         : p.IsNetworkSerializable ? $"        {p.Name}.WriteNetwork(__writer, in SerializationContext);"
         : p.IsNetSerializable ? $"        {p.Name}.Serialize(__writer);"

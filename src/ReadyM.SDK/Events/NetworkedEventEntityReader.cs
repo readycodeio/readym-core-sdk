@@ -9,9 +9,9 @@ internal sealed class NetworkedEventEntityReader(IEntityApi api, ILogger logger)
 {
     public bool TryRead<T>(NetDataReader reader, out T shape, string networkEvent, string member)
         where T : struct, IArchetypeQueryable
-        => RpcEntityCodec.TryRead(api, logger, reader, out shape, networkEvent, member);
+        => RpcEntitySerializationHelper.TryRead(api, logger, reader, out shape, networkEvent, member);
 
     public bool TryReadOptional<T>(NetDataReader reader, out T? shape, string networkEvent, string member)
         where T : struct, IArchetypeQueryable
-        => RpcEntityCodec.TryReadOptional(api, logger, reader, out shape, networkEvent, member);
+        => RpcEntitySerializationHelper.TryReadOptional(api, logger, reader, out shape, networkEvent, member);
 }

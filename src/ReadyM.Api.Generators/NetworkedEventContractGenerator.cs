@@ -225,7 +225,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             if (RpcEntityParams.IsShape(member.Type, out _, out var optional))
             {
                 var write = optional ? "WriteOptional" : "Write";
-                sb.AppendLine($"        {RpcEntityParams.Codec}.{write}(writer, {member.Name}, \"{member.Name}\");");
+                sb.AppendLine($"        {RpcEntityParams.EntitySerialization}.{write}(writer, {member.Name}, \"{member.Name}\");");
             }
             else if (SerializationHelper.IsVectorLike(member.Type))
             {

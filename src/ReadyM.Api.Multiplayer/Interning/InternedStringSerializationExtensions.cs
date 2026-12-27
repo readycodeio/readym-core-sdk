@@ -7,12 +7,12 @@ using ReadyM.Native.Serialization;
 namespace ReadyM.Api.Multiplayer.Interning;
 
 /// <summary>Writes and reads a string marked [Interned]. Called by generated code.</summary>
-public static class InternedStringCodec
+public static class InternedStringSerializationExtensions
 {
     // One varint: 0 when the string follows, and the id plus one otherwise
     private const uint InlineString = 0;
 
-    public static void Write(NetDataWriter writer, in NativeString256 value, in NetworkSerializationContext context)
+    public static void SerializeInterned(this in NativeString256 value, NetDataWriter writer, in NetworkSerializationContext context)
     {
         if (context.InternedStrings.TryGetIdForWrite(value, out var id))
         {
@@ -24,7 +24,7 @@ public static class InternedStringCodec
         value.Serialize(writer);
     }
 
-    public static void Read(NetDataReader reader, ref NativeString256 value, in NetworkSerializationContext context)
+    public static void DeserializeInterned(this ref NativeString256 value, NetDataReader reader, in NetworkSerializationContext context)
     {
         var encoded = reader.GetVarUInt();
         if (encoded == InlineString)

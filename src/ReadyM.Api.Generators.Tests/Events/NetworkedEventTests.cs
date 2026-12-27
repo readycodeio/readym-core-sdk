@@ -31,7 +31,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private const string Marker = "global::ReadyM.SDK.Events.INetworkedEvent";
 
-    private const string Codec = "global::ReadyM.SDK.Entities.RpcEntityCodec";
+    private const string EntitySerialization = "global::ReadyM.SDK.Entities.RpcEntitySerializationHelper";
 
     private const string Shapes = """
         using ReadyM.SDK.Attributes;
@@ -171,8 +171,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
     {
         var common = Generated(RunCommon());
 
-        Assert.Contains($"{Codec}.Write(writer, Attacker, \"Attacker\");", common);
-        Assert.Contains($"{Codec}.WriteOptional(writer, Victim, \"Victim\");", common);
+        Assert.Contains($"{EntitySerialization}.Write(writer, Attacker, \"Attacker\");", common);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(writer, Victim, \"Victim\");", common);
     }
 
     [Fact]

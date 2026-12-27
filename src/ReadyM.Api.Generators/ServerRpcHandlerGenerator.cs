@@ -269,7 +269,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
     }
 
     private static string SerializeStatement(PayloadParam p) =>
-        p.IsEntity ? $"        {RpcEntityParams.Codec}.{(p.IsOptional ? "WriteOptional" : "Write")}(writer, {p.Name}, \"{p.Name}\");"
+        p.IsEntity ? $"        {RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "WriteOptional" : "Write")}(writer, {p.Name}, \"{p.Name}\");"
         : p.IsSerializablePrimitive ? $"        writer.Put({p.Name});"
         : p.IsNetworkSerializable ? $"        {p.Name}.WriteNetwork(writer, in SerializationContext);"
         : p.IsNetSerializable ? $"        {p.Name}.Serialize(writer);"
@@ -284,7 +284,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
         var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (p.IsEntity)
         {
-            return $"                if (!{RpcEntityParams.ServerCodec}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, reader, "
+            return $"                if (!{RpcEntityParams.ServerEntitySerialization}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, reader, "
                    + $"out {typeFqn} {p.Name}, \"{handler}\", \"{p.Name}\"))\n"
                    + "                    break;";
         }
