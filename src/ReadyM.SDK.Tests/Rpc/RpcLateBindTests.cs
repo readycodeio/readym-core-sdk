@@ -2,6 +2,7 @@
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Systems;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.TestHarness;
@@ -20,6 +21,7 @@ public class RpcLateBindTests : ClientSdkTest
         Container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         Container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
         Container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
+        Container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         Container.RegisterSingleton<ReceiveSystem>();
         Container.RegisterSingleton(new Dependency("wired"));
         RpcBase.Register<Handlers>(Container);
@@ -75,6 +77,7 @@ public class RpcLateBindTests : ClientSdkTest
     {
         Assert.Same(Container.Resolve<IRpcClient>(), handlers.Client);
         Assert.Same(Container.Resolve<IRelaySerializer>(), handlers.BoundSerializer);
+        Assert.Same(Container.Resolve<IInternedStringIndex>(), handlers.BoundInternedStrings);
         Assert.Same(Api, handlers.Entities);
         Assert.Same(Container.Resolve<ILogger>(), handlers.Logger);
     }
@@ -91,6 +94,8 @@ public class RpcLateBindTests : ClientSdkTest
         public IRpcClient? Client => RelayClient;
 
         public IRelaySerializer? BoundSerializer => Serializer;
+
+        public IInternedStringIndex BoundInternedStrings => SerializationContext.InternedStrings;
 
         public int Started { get; private set; }
 

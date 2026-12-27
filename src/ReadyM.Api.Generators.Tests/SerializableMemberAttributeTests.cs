@@ -9,7 +9,7 @@ using ReadyM.Api.Multiplayer.Generators;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct Picked
 {
     public int Kept;
@@ -34,7 +34,7 @@ public partial struct Picked
 
     private string Generate()
     {
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(Source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(Source, output);
         Assert.Empty(result.OutputDiagnostics.Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error));
         return string.Join("\n", result.DriverRunResult.Results.SelectMany(r => r.GeneratedSources).Select(s => s.SourceText.ToString()));
     }

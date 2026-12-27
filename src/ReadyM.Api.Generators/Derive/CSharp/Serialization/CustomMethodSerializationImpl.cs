@@ -5,7 +5,8 @@ namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 internal sealed class CustomMethodSerializationImpl : CSharpTypeSerializationImplBase
 {
     public override bool Supports(ITypeSymbol type)
-        => SerializationHelper.HasSerializeMethod(type) && SerializationHelper.HasDeserializeMethod(type);
+        => SerializationHelper.IsINetworkSerializable(type)
+           || SerializationHelper.HasSerializeMethod(type) && SerializationHelper.HasDeserializeMethod(type);
 
     protected override void EmitSerialize(ITypeSymbol symbol, CSharpEmitSerializeContext context)
         => context.Codec.WriteSelf(context);

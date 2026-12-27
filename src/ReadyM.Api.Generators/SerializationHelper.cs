@@ -70,6 +70,15 @@ internal static class SerializationHelper
     public static bool IsSerializablePrimitive(SpecialType specialType)
         => SpecialTypeMap.ContainsKey(specialType);
 
+    /// <summary>The type of a generated method's context parameter.</summary>
+    internal const string NetworkContext = "global::ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext";
+
+    /// <summary>A value that writes and reads itself with the network context.</summary>
+    public static bool IsINetworkSerializable(ITypeSymbol type)
+        => type.AllInterfaces.Any(i => i.Name == "INetworkSerializable"
+            && i.ContainingNamespace.ToDisplayString() == "ReadyM.Api.Multiplayer.Serialization");
+
+    /// <summary>An id, which the connection writes too and which needs no context.</summary>
     public static bool IsINetSerializable(ITypeSymbol type)
     {
         const string fullName = "LiteNetLib.Utils.INetSerializable";

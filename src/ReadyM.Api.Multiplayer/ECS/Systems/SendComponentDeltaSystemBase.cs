@@ -10,7 +10,9 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Jobs;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Systems;
 
@@ -182,6 +184,7 @@ internal abstract class SendComponentDeltaSystemBase<T> : SendComponentDeltaSyst
     where T : struct, INetworkedComponent
 {
     private readonly bool _clearFlags;
+    private readonly NetworkSerializationContext _context;
     private readonly QueryCacheHelper<SendContext, Entity?, ArchetypeQuery<MetadataComponent, T>> _queryCache;
 
     private readonly PredictionDeltaHooks<T>? _predictionHooks;
@@ -197,12 +200,14 @@ internal abstract class SendComponentDeltaSystemBase<T> : SendComponentDeltaSyst
         INetworkTime networkTime,
         NetworkedComponentId componentId,
         bool clearFlags,
-        PredictionDeltaHooks<T>? predictionHooks)
+        PredictionDeltaHooks<T>? predictionHooks,
+        IInternedStringIndex internedStrings)
         : base(networkTime, componentId)
     {
         Filter.AllComponents(ComponentTypes.Get<T>());
         _predictionHooks = predictionHooks;
         _clearFlags = clearFlags;
+        _context = new NetworkSerializationContext(internedStrings);
         _queryCache = new QueryCacheHelper<SendContext, Entity?, ArchetypeQuery<MetadataComponent, T>>(
             context => context.ScopeEntity,
             context =>
@@ -273,11 +278,11 @@ internal abstract class SendComponentDeltaSystemBase<T> : SendComponentDeltaSyst
                 if (alsoToOwner)
                 {
                     toOwner!.Put(meta.NetId);
-                    comp.WriteDelta(toOwner);
+                    comp.WriteDelta(toOwner, in _context);
                 }
 
                 others.Put(meta.NetId);
-                comp.WriteDelta(others);
+                comp.WriteDelta(others, in _context);
 
                 if (maxPacketSize is { } cap && (others.Length > cap || (alsoToOwner && toOwner!.Length > cap)))
                 {

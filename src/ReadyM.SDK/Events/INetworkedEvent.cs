@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.SDK.Events;
 
@@ -15,5 +16,5 @@ public interface INetworkedEvent
     RelayMessageCode Code { get; }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
-    void Serialize(NetDataWriter writer);
+    void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context);
 }

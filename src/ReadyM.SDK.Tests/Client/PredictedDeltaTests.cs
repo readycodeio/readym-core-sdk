@@ -1,3 +1,4 @@
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
@@ -29,6 +30,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// </summary>
 public class PredictedDeltaTests : IDisposable
 {
+    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
 
     private readonly TestContainer _container;
@@ -76,7 +79,7 @@ public class PredictedDeltaTests : IDisposable
         Hooks = _container.Resolve<PredictionDeltaHooks>().For<LockdownComponent>();
         PredictedRaises = _container.Resolve<PredictedRaiseRegistry>();
         Job = new ApplyDeltaJob<LockdownComponent>(
-            _container.Resolve<INetworkedEntityManager>(), _player, Hooks, new FailOnErrorLogger());
+            _container.Resolve<INetworkedEntityManager>(), _player, Hooks, Context, new FailOnErrorLogger());
     }
 
     private IEntities Entities { get; }
@@ -127,7 +130,7 @@ public class PredictedDeltaTests : IDisposable
 
         var writer = new NetDataWriter();
         writer.Put(EntityHandle.Of(town).GetComponent<MetadataComponent>().NetId);
-        server.WriteDelta(writer);
+        server.WriteDelta(writer, in Context);
 
         Job.Execute(new NetDataReader(writer.CopyData()));
     }

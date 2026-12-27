@@ -11,6 +11,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Interop;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Native.Container;
 
 namespace ReadyM.Relay.Server.Sdk.Ecs.Components;
@@ -51,7 +52,7 @@ internal sealed class ModNetworkedComponentRegistry
     private readonly PinnedDelegateStore _delegateStore;
 
     private readonly IChangeTrackingStore _changeTracking;
-    private readonly IInternedStringIndex _internedStrings;
+    private readonly NetworkSerializationContext _context;
 
     public ModNetworkedComponentRegistry(
         IEnumerable<INetworkedComponentRegistration> registrations, ILogger<ModNetworkedComponentRegistry> logger,
@@ -59,7 +60,7 @@ internal sealed class ModNetworkedComponentRegistry
         : base(registrations)
     {
         _changeTracking = changeTracking;
-        _internedStrings = internedStrings;
+        _context = new NetworkSerializationContext(internedStrings);
 
         // After the registrations, so a constructor that throws leaves nothing to dispose
         _delegateStore = new PinnedDelegateStore(logger);
@@ -116,9 +117,6 @@ internal sealed class ModNetworkedComponentRegistry
         Marshal.GetDelegateForFunctionPointer<CompleteModComponentRegistrationDelegate>(binding.Complete)();
     }
 
-    private InternedStrings.Scope EnterInternedStrings()
-        => InternedStrings.Enter(_internedStrings);
-
     /// <summary>The five networked pointers of T. The interned check runs at registration.</summary>
     private unsafe ModNetworkedComponentInfo CreateModNetworkedComponentInfo<T>()
         where T : struct, INetworkedComponent
@@ -144,11 +142,9 @@ internal sealed class ModNetworkedComponentRegistry
 
         var writeSnapshotDelegate = new WriteSnapshotDelegate((heapSelf, index, buffer, bufferSize) =>
         {
-            using var interned = EnterInternedStrings();
-
             writer.Reset();
             var data = Slot(heapSelf, index);
-            writer.Put(data);
+            data.WriteNetwork(writer, in _context);
             var bytes = writer.Data;
 
             if (bytes.Length > bufferSize)
@@ -160,29 +156,27 @@ internal sealed class ModNetworkedComponentRegistry
 
         var readSnapshotDelegate = new ReadSnapshotDelegate((heapSelf, index, buffer, bufferSize) =>
         {
-            using var interned = EnterInternedStrings();
-
             // TODO: Replace with a span
             if (bufferSize > readBuffer.Length)
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
             reader.SetPosition(0);
-            Slot(heapSelf, index) = reader.Get<T>();
+            var data = default(T);
+            data.ReadNetwork(reader, in _context);
+            Slot(heapSelf, index) = data;
             return reader.Position;
         });
 
         var writeDeltaDelegate = new WriteDeltaDelegate((heapSelf, index, buffer, bufferSize) =>
         {
-            using var interned = EnterInternedStrings();
-
             ref var data = ref Slot(heapSelf, index);
 
             if (!data.IsDirty)
                 return 0;
 
             writer.Reset();
-            data.WriteDelta(writer);
+            data.WriteDelta(writer, in _context);
             data.ClearDirty();
 
             var bytes = writer.Data;
@@ -196,8 +190,6 @@ internal sealed class ModNetworkedComponentRegistry
 
         var readDeltaDelegate = new ReadDeltaDelegate((heapSelf, index, buffer, bufferSize, clearDirty, entityId, currentTime, lastObservedTime, resolveConflicts) =>
         {
-            using var interned = EnterInternedStrings();
-
             // TODO: Replace with a span
             if (bufferSize > readBuffer.Length)
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
@@ -209,11 +201,11 @@ internal sealed class ModNetworkedComponentRegistry
             if (resolveConflicts != 0 && heapSelf != IntPtr.Zero)
             {
                 using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, _changeTracking))
-                    data.ReadDeltaTracking(reader, entityId);
+                    data.ReadDeltaTracking(reader, in _context, entityId);
             }
             else
             {
-                data.ReadDelta(reader);
+                data.ReadDelta(reader, in _context);
             }
 
             if (clearDirty == 1)

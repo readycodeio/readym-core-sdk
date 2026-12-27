@@ -8,6 +8,7 @@ using ReadyM.Api.Mapping.Tags;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Jobs;
 
@@ -15,6 +16,7 @@ internal class ApplyDeltaJob<T>(
     INetworkedEntityManager netEntity,
     IPlayerIdProvider playerIdProvider,
     PredictionDeltaHooks<T> predictionHooks,
+    NetworkSerializationContext context,
     ILogger logger
 ) : IJob<NetDataReader> where T : struct, INetworkedComponent
 {
@@ -23,6 +25,8 @@ internal class ApplyDeltaJob<T>(
 
     // Only the server may write these; a client delta to one is dropped even when the client owns the entity.
     private static readonly bool ServerAuthoritative = typeof(IServerAuthoritative).IsAssignableFrom(typeof(T));
+
+    private readonly NetworkSerializationContext _context = context;
 
     [ThreadStatic]
     private static T _skipInstance;
@@ -41,7 +45,7 @@ internal class ApplyDeltaJob<T>(
             if (!netEntity.TryGetEntityByNetworkId(netId, out var entity))
             {
                 // entity is dead or unknown, skip
-                _skipInstance.ReadDelta(reader);
+                _skipInstance.ReadDelta(reader, in _context);
                 continue;
             }
 
@@ -50,7 +54,7 @@ internal class ApplyDeltaJob<T>(
             if (authoritativeSender.HasValue && owner != authoritativeSender.Value)
             {
                 // Non-owner sender: consume the bytes to stay aligned, but do not apply/relay.
-                _skipInstance.ReadDelta(reader);
+                _skipInstance.ReadDelta(reader, in _context);
                 continue;
             }
 
@@ -58,7 +62,7 @@ internal class ApplyDeltaJob<T>(
             {
                 // Server-authoritative component: consume the bytes to stay aligned, but do not apply/relay.
                 logger.LogWarning("Dropping delta for server-authoritative {Component} entity {NetId} from client {Sender}", typeof(T).Name, netId, authoritativeSender.Value);
-                _skipInstance.ReadDelta(reader);
+                _skipInstance.ReadDelta(reader, in _context);
                 continue;
             }
 
@@ -78,7 +82,7 @@ internal class ApplyDeltaJob<T>(
                     predictionHooks.BeforeDeltaRead?.Invoke(entity.Value.Id, ref entity.Value.GetComponent<T>());
 
                     var comp = entity.Value.GetComponent<T>();
-                    comp.ReadDeltaTracking(reader, entity.Value.Id);
+                    comp.ReadDeltaTracking(reader, in _context, entity.Value.Id);
 
                     if (playerId == owner)
                     {
@@ -98,7 +102,7 @@ internal class ApplyDeltaJob<T>(
                 else
                 {
                     var comp = default(T);
-                    comp.ReadDeltaTracking(reader, entity.Value.Id);
+                    comp.ReadDeltaTracking(reader, in _context, entity.Value.Id);
 
                     if (playerId == owner)
                     {
@@ -123,7 +127,7 @@ internal class ApplyDeltaJob<T>(
 
                 ref var component = ref entity.Value.GetComponent<T>();
                 predictionHooks.BeforeDeltaRead?.Invoke(entity.Value.Id, ref component);
-                component.ReadDeltaTracking(reader, entity.Value.Id);
+                component.ReadDeltaTracking(reader, in _context, entity.Value.Id);
 
                 if (playerId == owner)
                 {

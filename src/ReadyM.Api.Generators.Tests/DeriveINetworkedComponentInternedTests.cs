@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Api.Serialization;
 using Xunit;
 using ReadyM.Native.Container;
@@ -15,7 +16,7 @@ using static ReadyM.Api.Generators.Tests.DeriveTestAssert;
 
 namespace ReadyM.Api.Generators.Tests;
 
-// A field marked [Interned] goes out as an id when the entered index has the string, and as the string otherwise
+// A field marked [Interned] goes out as an id when the index has the string, and as the string otherwise
 public sealed class DeriveINetworkedComponentInternedTests(ITestOutputHelper output)
 {
     private const string Source = """
@@ -42,7 +43,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     private static readonly NativeString256 Plain = new("Plain", false);
 
     [Fact]
-    public void With_no_index_every_marked_string_is_written_inline_and_unmarked_ones_as_before()
+    public void With_an_index_that_knows_none_every_marked_string_is_written_inline_and_unmarked_ones_as_before()
     {
         var component = Create(7, Walk, [Moving, Walk], Plain);
 
@@ -63,9 +64,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
         var component = Create(7, Walk, [Moving, Walk], Plain);
         using var server = new ServerInternedStringIndex(100, _log);
 
-        byte[] bytes;
-        using (InternedStrings.Enter(server))
-            bytes = InvokeSerialize(component);
+        var bytes = InvokeSerialize(component, server);
 
         var expected = new NetDataWriter();
         expected.Put(7);
@@ -91,9 +90,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
 
         var component = Create(7, Run, [Moving, Walk], Plain);
 
-        byte[] bytes;
-        using (InternedStrings.Enter(client))
-            bytes = InvokeSerialize(component);
+        var bytes = InvokeSerialize(component, client);
 
         var expected = new NetDataWriter();
         expected.Put(7);
@@ -114,14 +111,11 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
         var client = new ClientInternedStringIndex(_log);
         var sent = Create(7, Walk, [Moving, Walk], Plain);
 
-        byte[] snapshot;
-        using (InternedStrings.Enter(server))
-            snapshot = InvokeSerialize(sent);
+        var snapshot = InvokeSerialize(sent, server);
         ApplyPending(server, client);
 
         var received = CreateEmpty(sent.GetType());
-        using (InternedStrings.Enter(client))
-            InvokeDeserialize(received, snapshot);
+        InvokeDeserialize(received, snapshot, client);
 
         AssertValues(received, 7, Walk, [Moving, Walk], Plain);
 
@@ -129,13 +123,10 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
         SetProperty(sent, "Gait", Run);
         Invoke(sent, 1, "SetTags", List(Run));
 
-        byte[] delta;
-        using (InternedStrings.Enter(server))
-            delta = InvokeWriteDelta(sent);
+        var delta = InvokeWriteDelta(sent, server);
         ApplyPending(server, client);
 
-        using (InternedStrings.Enter(client))
-            InvokeReadDelta(received, delta);
+        InvokeReadDelta(received, delta, client);
 
         AssertValues(received, 7, Run, [Run], Plain);
         Assert.Equal(3, client.Count);
@@ -147,21 +138,14 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
         using var server = new ServerInternedStringIndex(100, _log);
         var sent = Create(7, Walk, [Moving], Plain);
 
-        byte[] snapshot;
-        using (InternedStrings.Enter(server))
-            snapshot = InvokeSerialize(sent);
+        var snapshot = InvokeSerialize(sent, server);
 
         var withEmptyCopy = CreateEmpty(sent.GetType());
-        using (InternedStrings.Enter(new ClientInternedStringIndex(_log)))
-            InvokeDeserialize(withEmptyCopy, snapshot);
-
-        var withNoIndex = CreateEmpty(sent.GetType());
-        InvokeDeserialize(withNoIndex, snapshot);
+        InvokeDeserialize(withEmptyCopy, snapshot, new ClientInternedStringIndex(_log));
 
         AssertValues(withEmptyCopy, 7, default, [default], Plain);
-        AssertValues(withNoIndex, 7, default, [default], Plain);
 
-        // One Error per id the client copy lacked, and nothing from the read with no index to report through
+        // One Error per id the client copy lacked
         Assert.Equal(["Interned string 0", "Interned string 1"], _log.Errors.Select(e => e[..17]));
     }
 
@@ -180,7 +164,7 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
     public void An_id_saves_the_string_and_its_two_byte_header()
     {
         // Inline: a 0 varint, a length byte, a form byte and Walk's ASCII, one byte a character. As id 0: one byte
-        Assert.Equal(2 + Walk.Length / 2, SerializedSizeWithNoIndex() - SerializedSize(0));
+        Assert.Equal(2 + Walk.Length / 2, InlineSize() - SerializedSize(0));
     }
 
     // A component whose only string is Walk, written with this many strings interned before it
@@ -190,11 +174,10 @@ public partial struct InternedComponent(AllocatorKind kind) : INetworkedComponen
         for (var i = 0; i < stringsBefore; i++)
             server.TryGetIdForWrite(new NativeString256($"Filler.{i}", false), out _);
 
-        using (InternedStrings.Enter(server))
-            return InvokeSerialize(Create(7, Walk, [], default)).Length;
+        return InvokeSerialize(Create(7, Walk, [], default), server).Length;
     }
 
-    private int SerializedSizeWithNoIndex()
+    private int InlineSize()
         => InvokeSerialize(Create(7, Walk, [], default)).Length;
 
     [Fact]
@@ -230,20 +213,18 @@ public partial struct UninternedComponent : INetworkedComponent
     }
 
     [Fact]
-    public void A_delta_with_ids_is_read_past_whole_without_an_index()
+    public void A_delta_with_ids_is_read_past_whole_by_a_reader_that_knows_none()
     {
         var sent = Create(7, Walk, [Moving, Walk], Plain);
 
-        byte[] delta;
         using var server = new ServerInternedStringIndex(100, _log);
-        using (InternedStrings.Enter(server))
-            delta = InvokeWriteDelta(sent);
+        var delta = InvokeWriteDelta(sent, server);
 
         SkipDeltaOfType(sent.GetType(), delta);
     }
 
     [Theory]
-    [InlineData("DeserializeTracking", false)]
+    [InlineData("ReadNetworkTracking", false)]
     [InlineData("ReadDeltaTracking", true)]
     public void A_marked_field_that_loses_a_conflict_is_still_read_past(string method, bool delta)
     {
@@ -251,9 +232,7 @@ public partial struct UninternedComponent : INetworkedComponent
         var client = new ClientInternedStringIndex(_log);
         var sent = Create(7, Walk, [Moving], Plain);
 
-        byte[] bytes;
-        using (InternedStrings.Enter(server))
-            bytes = delta ? InvokeWriteDelta(sent) : InvokeSerialize(sent);
+        var bytes = delta ? InvokeWriteDelta(sent, server) : InvokeSerialize(sent, server);
         ApplyPending(server, client);
 
         var receiver = Create(3, Run, [Run], new NativeString256("Old", false));
@@ -263,8 +242,7 @@ public partial struct UninternedComponent : INetworkedComponent
 
         var reader = new NetDataReader(bytes);
         using (ApplyDeltaScope(currentTime: 100, lastObserved: 40, changes))
-        using (InternedStrings.Enter(client))
-            Invoke(receiver, 2, method, reader, 1);
+            Invoke(receiver, 3, method, reader, new NetworkSerializationContext(client), 1);
 
         Assert.True(reader.EndOfData);
         AssertValues(receiver, 7, Run, [Moving], Plain);

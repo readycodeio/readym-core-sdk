@@ -1,62 +1,64 @@
-using System;
-using System.Diagnostics.CodeAnalysis;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using ReadyM.Api.ECS.Jobs;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Jobs;
 
-[SuppressMessage("ReSharper", "StaticMemberInGenericType")]
-internal class WriteSnapshotJob<T>(NetworkedComponentId componentId)
+internal class WriteSnapshotJob<T>(NetworkedComponentId componentId, NetworkSerializationContext context)
     : IJob<EntityStore, QueryFilter, Entity?, NetDataWriter>
     where T : struct, INetworkedComponent
 {
-    [ThreadStatic] private static NetDataWriter? _writer;
-    [ThreadStatic] private static uint _counter;
-    
+    private readonly NetworkSerializationContext _context = context;
+
     public void Execute(EntityStore world, QueryFilter filter, Entity? scopeEntity, NetDataWriter writer)
     {
-        _writer = writer;
-        _counter = 0;
-        
-        var begin = _writer.Length;
-        _writer.Put(componentId);
+        var counter = 0u;
 
-        var countPosition = _writer.Length;
-        _writer.Put((uint)0);
+        var begin = writer.Length;
+        writer.Put(componentId);
+
+        var countPosition = writer.Length;
+        writer.Put((uint)0);
 
         if (scopeEntity != null)
         {
             if (scopeEntity.Value.TryGetComponent<T>(out var comp))
             {
-                _counter++;
-                _writer.Put(scopeEntity.Value.GetComponent<MetadataComponent>().NetId);
-                _writer.Put(comp);
+                counter++;
+                writer.Put(scopeEntity.Value.GetComponent<MetadataComponent>().NetId);
+                comp.WriteNetwork(writer, in _context);
             }
         }
         
         var query = world.Query<MetadataComponent, T>(filter);
 
-        query.ForEachEntity(static (ref meta, ref comp, _) =>
+        foreach (var (metaChunk, compChunk, _) in query.Chunks)
         {
-            _counter++;
-            _writer.Put(meta.NetId);
-            _writer.Put(comp);
-        });
+            var metaSpan = metaChunk.Span;
+            var compSpan = compChunk.Span;
 
-        if (_counter == 0)
+            for (var i = 0; i < metaChunk.Length; i++)
+            {
+                counter++;
+                writer.Put(metaSpan[i].NetId);
+                compSpan[i].WriteNetwork(writer, in _context);
+            }
+        }
+
+        if (counter == 0)
         {
-            _writer.SetPosition(begin);
+            writer.SetPosition(begin);
             return;
         }
 
-        var finalPosition = _writer.Length;
-        _writer.SetPosition(countPosition);
-        _writer.Put(_counter);
+        var finalPosition = writer.Length;
+        writer.SetPosition(countPosition);
+        writer.Put(counter);
 
         // Reset position to the end of the data
-        _writer.SetPosition(finalPosition);
+        writer.SetPosition(finalPosition);
     }
 }

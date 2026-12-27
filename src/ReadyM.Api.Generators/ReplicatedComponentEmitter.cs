@@ -206,7 +206,8 @@ partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Emp
             "ReadyM.Api.Multiplayer",
             "ReadyM.Api.Mapping.Data",
             "ReadyM.Api.Multiplayer.Extensions",
-            "ReadyM.Api.Multiplayer.ECS.Components"
+            "ReadyM.Api.Multiplayer.ECS.Components",
+            "ReadyM.Api.Multiplayer.Serialization"
         ]);
     }
 
@@ -390,7 +391,7 @@ using {ns};
         CSharpClassState classState)
     {
         sb.AppendLine("""
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
     {
 """);
 
@@ -416,7 +417,7 @@ using {ns};
         CSharpClassState classState)
     {
         sb.AppendLine("""
-    public void Deserialize(NetDataReader reader)
+    public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
     {
 """);
 
@@ -438,7 +439,7 @@ using {ns};
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void DeserializeTracking(NetDataReader reader, int id)
+    public void ReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
     {
 """);
 
@@ -466,7 +467,7 @@ using {ns};
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void WriteDelta(NetDataWriter writer)
+    public void WriteDelta(NetDataWriter writer, in NetworkSerializationContext context)
     {
         var mask = _dirtyMask;
         writer.Put(mask);
@@ -496,7 +497,7 @@ using {ns};
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadDelta(NetDataReader reader)
+    public void ReadDelta(NetDataReader reader, in NetworkSerializationContext context)
     {
 """);
         sb.AppendLine($"""
@@ -523,7 +524,7 @@ using {ns};
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadDeltaTracking(NetDataReader reader, int id)
+    public void ReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
     {
 """);
         sb.AppendLine($"""

@@ -1,10 +1,12 @@
 ﻿using System.Reflection;
 using LiteNetLib.Utils;
+using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.Serialization;
 using Xunit;
 
 namespace ReadyM.Api.Generators.Tests;
 
-public static class DeriveTestAssert
+internal static class DeriveTestAssert
 {
     public static void AssertPropertyValue<T>(object instance, string propertyName, T expectedValue)
     {
@@ -188,37 +190,40 @@ public static class DeriveTestAssert
         return value;
     }
 
-    public static byte[] InvokeSerialize(object instance)
+    public static byte[] InvokeSerialize(object instance, IInternedStringIndex? internedStrings = null)
     {
         var writer = new NetDataWriter();
-        Invoke(instance, "Serialize", writer);
+        Invoke(instance, "WriteNetwork", writer, ContextOf(internedStrings));
         return writer.CopyData();
     }
 
-    public static void InvokeDeserialize(object instance, byte[] bytes)
+    public static void InvokeDeserialize(object instance, byte[] bytes, IInternedStringIndex? internedStrings = null)
     {
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "Deserialize", reader);
+        Invoke(instance, "ReadNetwork", reader, ContextOf(internedStrings));
     }
 
-    public static byte[] InvokeWriteDelta(object instance)
+    public static byte[] InvokeWriteDelta(object instance, IInternedStringIndex? internedStrings = null)
     {
         var writer = new NetDataWriter();
-        Invoke(instance, "WriteDelta", writer);
+        Invoke(instance, "WriteDelta", writer, ContextOf(internedStrings));
         return writer.CopyData();
     }
 
-    public static void InvokeReadDelta(object instance, byte[] bytes)
+    public static void InvokeReadDelta(object instance, byte[] bytes, IInternedStringIndex? internedStrings = null)
     {
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "ReadDelta", reader);
+        Invoke(instance, "ReadDelta", reader, ContextOf(internedStrings));
     }
+
+    private static NetworkSerializationContext ContextOf(IInternedStringIndex? internedStrings)
+        => internedStrings is null ? NoInternedStrings.Context : new NetworkSerializationContext(internedStrings);
 
     public static void SkipDeltaOfType(Type componentType, byte[] bytes)
     {
         var instance = Activator.CreateInstance(componentType)!;
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "ReadDelta", reader);
+        Invoke(instance, "ReadDelta", reader, NoInternedStrings.Context);
         Assert.True(reader.EndOfData);
     }
 

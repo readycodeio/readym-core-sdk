@@ -137,10 +137,52 @@ public class RpcBaseClassTests(ITestOutputHelper output)
         Assert.Empty(Run(new ServerRpcHandlerGenerator(), source, Server));
     }
 
-    private string Run(IIncrementalGenerator generator, string source, string[] without)
+    // -- what a parameter is sent with -------------------------------------------------------------
+
+    /// <summary>A value gets the context of the class it is sent from; an id is written as it is.</summary>
+    [Fact]
+    public void A_value_parameter_is_given_the_context_on_both_sides_and_an_id_is_not()
+    {
+        const string contracts = """
+            using LiteNetLib.Utils;
+            using ReadyM.Api.Idents;
+            using ReadyM.Api.Multiplayer.Serialization;
+            using ReadyM.SDK.Attributes;
+
+            namespace Mod.Common;
+
+            public struct Load : INetworkSerializable
+            {
+                public int Grams;
+                public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Grams);
+                public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Grams = reader.GetInt();
+            }
+
+            [RpcContracts]
+            public static partial class Contracts
+            {
+                [ClientToServer] public static partial void Ping(Load load, PlayerId whose);
+                [ServerToClient] public static partial void Pong(Load load, PlayerId whose);
+            }
+            """;
+
+        var client = Run(new ServerRpcEventGenerator(), Baseless, Client, contracts);
+        Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", client);
+        Assert.Contains("whose.Serialize(__writer);", client);
+        Assert.Contains("load.ReadNetwork(reader, in SerializationContext);", client);
+        Assert.Contains("whose.Deserialize(reader);", client);
+
+        var server = Run(new ServerRpcHandlerGenerator(), Baseless, Server, contracts);
+        Assert.Contains("load.WriteNetwork(writer, in SerializationContext);", server);
+        Assert.Contains("whose.Serialize(writer);", server);
+        Assert.Contains("load.ReadNetwork(reader, in SerializationContext);", server);
+        Assert.Contains("whose.Deserialize(reader);", server);
+    }
+
+    private string Run(IIncrementalGenerator generator, string source, string[] without, string contractsSource = Contracts)
     {
         var contracts = SourceGeneratorTestHelper.RunGenerators(
-            [("Contracts.cs", Contracts)], [new ServerRpcContractGenerator()], output, Sdk,
+            [("Contracts.cs", contractsSource)], [new ServerRpcContractGenerator()], output, Sdk,
             assemblyName: "Mod.Common");
 
         var result = SourceGeneratorTestHelper.RunGenerators(

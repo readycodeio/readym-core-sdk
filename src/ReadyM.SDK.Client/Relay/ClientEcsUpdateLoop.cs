@@ -3,7 +3,6 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Worlds;
-using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
 
 namespace ReadyM.SDK.Client.Relay;
@@ -25,8 +24,6 @@ internal class ClientEcsUpdateLoop(ArchetypeRegistry archetypes, ILogger logger)
 
     public bool IsRunning { get; private set; }
     private float _applicationTime;
-
-    public ClientInternedStringIndex InternedStringIndex { get; } = new(logger);
 
     public void Start()
     {
@@ -62,7 +59,6 @@ internal class ClientEcsUpdateLoop(ArchetypeRegistry archetypes, ILogger logger)
 
         _applicationTime += deltaTime;
 
-        using var internedStrings = InternedStrings.Enter(InternedStringIndex);
         archetypes.SystemRoot.Update(new UpdateTick(deltaTime, _applicationTime));
         return true;
     }

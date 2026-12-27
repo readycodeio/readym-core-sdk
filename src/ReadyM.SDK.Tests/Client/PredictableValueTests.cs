@@ -2,6 +2,7 @@ using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Jobs;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Tests.Client.Fixtures;
@@ -21,6 +22,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// </remarks>
 public class PredictableValueTests : ClientSdkTest
 {
+    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
 
     /// <summary>Which bit of the delta mask each of the fixture's fields is.</summary>
@@ -49,7 +52,7 @@ public class PredictableValueTests : ClientSdkTest
     {
         var writer = new NetDataWriter();
 
-        Component(town).WriteDelta(writer);
+        Component(town).WriteDelta(writer, in Context);
 
         return writer.Data[0];
     }
@@ -78,13 +81,13 @@ public class PredictableValueTests : ClientSdkTest
             server.Hour = carriedHour;
 
         var writer = new NetDataWriter();
-        server.WriteDelta(writer);
+        server.WriteDelta(writer, in Context);
 
         ref var component = ref Component(town);
         var id = EntityHandle.Of(town).Id;
 
         Hooks.BeforeDeltaRead?.Invoke(id, ref component);
-        component.ReadDeltaTracking(new NetDataReader(writer.CopyData()), id);
+        component.ReadDeltaTracking(new NetDataReader(writer.CopyData()), in Context, id);
         Hooks.AfterDeltaRead?.Invoke(id, ref component);
     }
 

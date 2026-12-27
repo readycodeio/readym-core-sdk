@@ -10,10 +10,10 @@ internal sealed class InternedNetDataSerializationCodec(ICSharpSerializationCode
     private const string Codec = "global::ReadyM.Api.Multiplayer.Interning.InternedStringCodec";
 
     public void WriteNativeString(CSharpEmitSerializeContext context)
-        => context.AppendLine($"{Codec}.Write(writer, in {context.State.CurrentVar});");
+        => context.AppendLine($"{Codec}.Write(writer, in {context.State.CurrentVar}, in context);");
 
     public void ReadNativeString(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{Codec}.Read(reader, ref {context.State.CurrentVar});");
+        => context.AppendLine($"{Codec}.Read(reader, ref {context.State.CurrentVar}, in context);");
 
     public void WritePrimitive(CSharpEmitSerializeContext context) => inner.WritePrimitive(context);
     public void ReadPrimitive(CSharpEmitDeserializeContext context) => inner.ReadPrimitive(context);

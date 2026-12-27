@@ -1,4 +1,5 @@
-﻿using ReadyM.SDK.Client;
+﻿using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.SDK.Client;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
@@ -68,6 +69,7 @@ public class RpcEntityCodecTests : IDisposable
         _container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
         _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
+        _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         _container.RegisterSingleton<ReceiveSystem>();
         RpcBase.Register<Handlers>(_container);
 

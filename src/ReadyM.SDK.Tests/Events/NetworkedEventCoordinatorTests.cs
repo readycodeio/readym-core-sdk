@@ -10,6 +10,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Entities;
@@ -85,7 +86,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         public RelayMessageCode Code => Wire;
 
-        public void Serialize(NetDataWriter writer) => writer.Put(Damage);
+        public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Damage);
     }
 
     /// <summary>Stands in for what the Common project generates beside the event struct.</summary>
@@ -114,16 +115,16 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         public PlayerId Target(in Blow e) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, out Blow e)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Blow e)
         {
             e = new Blow { Damage = reader.GetInt() };
 
             return true;
         }
 
-        public void WriteReason(NetDataWriter writer, object? reason) => writer.Put((int)(reason ?? 0));
+        public void WriteReason(NetDataWriter writer, in NetworkSerializationContext context, object? reason) => writer.Put((int)(reason ?? 0));
 
-        public object? ReadReason(NetDataReader reader) => reader.GetInt();
+        public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => reader.GetInt();
     }
 
     private readonly FakeRelay _world = new();
@@ -165,7 +166,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
             Reader(),
             new ServerNetworkedEventPolicy(scopes),
             scopes,
-            new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()));
+            new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()),
+            new StubInternedStrings());
     }
 
     private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Policy.Anyone, mods);
@@ -175,7 +177,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
-            new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, _ecs);
+            new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(), _ecs);
 
         coordinator.OnScopeStart();
 

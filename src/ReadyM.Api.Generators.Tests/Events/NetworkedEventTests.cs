@@ -365,6 +365,37 @@ public class NetworkedEventTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_value_member_and_a_value_reason_are_given_the_context_and_an_id_is_not()
+    {
+        var generated = Generated(RunCommon("""
+            using LiteNetLib.Utils;
+            using ReadyM.Api.Idents;
+            using ReadyM.Api.Multiplayer.Serialization;
+            using ReadyM.SDK.Attributes;
+            namespace Other.Common;
+            public struct Weight : INetworkSerializable
+            {
+                public int Grams;
+                public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Grams);
+                public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Grams = reader.GetInt();
+            }
+            [NetworkedEvent(EventScope.Global, Policy.Anyone, Reject = typeof(Weight))]
+            public partial struct Weighed
+            {
+                public Weight Load { get; set; }
+                public PlayerId By { get; set; }
+            }
+            """));
+
+        Assert.Contains("Load.WriteNetwork(writer, in context);", generated);
+        Assert.Contains("readLoad.ReadNetwork(reader, in context);", generated);
+        Assert.Contains("given.WriteNetwork(writer, in context);", generated);
+        Assert.Contains("reason.ReadNetwork(reader, in context);", generated);
+        Assert.Contains("writer.Put(By);", generated);
+        Assert.Contains("var readBy = reader.Get<global::ReadyM.Api.Idents.PlayerId>();", generated);
+    }
+
+    [Fact]
     public void A_vector_member_is_not_an_error()
         => AssertNoError("""
             using System.Numerics;
@@ -857,7 +888,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     /// <summary>An event that named no reject type is refused bare, so there is nothing to write or read.</summary>
     [Fact]
     public void An_event_with_no_reject_type_carries_no_reason()
-        => Assert.Contains("public object? ReadReason(NetDataReader reader) => null;", Generated(RunCommon()));
+        => Assert.Contains("public object? ReadReason(NetDataReader reader, in global::ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context) => null;", Generated(RunCommon()));
 
     /// <summary>
     /// Reading needs the world and writing does not, so the event serializes itself and the contract reads

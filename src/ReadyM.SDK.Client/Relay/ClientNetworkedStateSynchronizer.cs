@@ -16,6 +16,7 @@ using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.SDK.Client.Relay.Accounting;
@@ -44,7 +45,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             {
                 owner.Logger.LogTrace("Registering client send for: {ComponentType} with ID {Id}", typeof(T).Name, id);
                 owner.SendSystemGroup.Add(new ClientSendComponentDeltaSystem<T>(
-                    id, owner._netTime, deliveryMethod, owner.RelayClient, owner._predictionHooks.For<T>()));
+                    id, owner._netTime, deliveryMethod, owner.RelayClient, owner._predictionHooks.For<T>(), owner._internedStrings));
             }
 
             owner._clearDirtySystemGroup.Add(new ClearDirtySystem<T>());
@@ -58,6 +59,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     private readonly IClientNetworkTime _netTime;
     private readonly PredictionDeltaHooks _predictionHooks;
+    private readonly ClientInternedStringIndex _internedStrings;
     protected readonly NetworkedComponentJobRegistry NetworkedComponentJobRegistry;
     private readonly ClientEcsUpdateLoop _ecsLoop;
     private readonly ClientOwnershipManager _ownershipManager;
@@ -88,9 +90,11 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         ClientEcsUpdateLoop ecsLoop,
         ClientOwnershipManager ownershipManager,
         PredictionDeltaHooks predictionHooks,
+        ClientInternedStringIndex internedStrings,
         ILogger logger)
     {
         _predictionHooks = predictionHooks;
+        _internedStrings = internedStrings;
         State = state;
         _netTime = netTime;
         _receiveSystem = receiveSystem;
@@ -396,7 +400,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
     {
         _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
         {
-            self._ecsLoop.InternedStringIndex.ApplyAppend(readerCopy);
+            self._internedStrings.ApplyAppend(readerCopy);
         }, this, _receiveSystem.Scheduler.MakeSafe(reader));
     }
 

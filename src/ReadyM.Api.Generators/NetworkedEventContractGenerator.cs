@@ -157,7 +157,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             else if (!IsSerializable(member.Type))
             {
                 Report(context, member.Locations.FirstOrDefault() ?? location, "NEVT014", "Member cannot travel",
-                    $"'{declared.Symbol.Name}.{member.Name}' is '{member.Type.ToDisplayString()}', which an event has no way to send. A member is a primitive, an enum, a System.Numerics vector, an INetSerializable, or a shape.");
+                    $"'{declared.Symbol.Name}.{member.Name}' is '{member.Type.ToDisplayString()}', which an event has no way to send. A member is a primitive, an enum, a System.Numerics vector, an id, an INetworkSerializable, or a shape.");
 
                 sendable = false;
             }
@@ -170,6 +170,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
     private static bool IsSerializable(ITypeSymbol type)
         => type.TypeKind == TypeKind.Enum
            || SerializationHelper.IsVectorLike(type)
+           || SerializationHelper.IsINetworkSerializable(type)
            || SerializationHelper.IsINetSerializable(type)
            || SerializationHelper.IsSerializablePrimitive(type.SpecialType);
 
@@ -216,7 +217,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
         sb.AppendLine($"        => {ManifestClassName}.{declared.Symbol.Name}Code + {ManifestClassName}.Offset;");
         sb.AppendLine();
         sb.AppendLine("    /// <summary>Writes this event's members, in the order they are declared.</summary>");
-        sb.AppendLine("    public void Serialize(NetDataWriter writer)");
+        sb.AppendLine($"    public void WriteNetwork(NetDataWriter writer, in {SerializationHelper.NetworkContext} context)");
         sb.AppendLine("    {");
 
         foreach (var member in declared.Members)
@@ -233,6 +234,10 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             else if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
             {
                 sb.AppendLine($"        writer.Put(({underlying.ToDisplayString()}){member.Name});");
+            }
+            else if (SerializationHelper.IsINetworkSerializable(member.Type))
+            {
+                sb.AppendLine($"        {member.Name}.WriteNetwork(writer, in context);");
             }
             else
             {
@@ -341,7 +346,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
     /// <summary>Reads the members in the order they were written. An entity this end does not have drops the event.</summary>
     private static void EmitTryRead(StringBuilder sb, DeclaredEvent declared, string type)
     {
-        sb.AppendLine($"    public bool TryRead({EntityReader} entities, NetDataReader reader, out {type} networkEvent)");
+        sb.AppendLine($"    public bool TryRead({EntityReader} entities, NetDataReader reader, in {SerializationHelper.NetworkContext} context, out {type} networkEvent)");
         sb.AppendLine("    {");
         sb.AppendLine("        networkEvent = default;");
         sb.AppendLine();
@@ -364,6 +369,11 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             {
                 sb.AppendLine($"        var {Local(member)} = default({member.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)});");
                 sb.AppendLine($"        {VectorSerialization}.Deserialize(ref {Local(member)}, reader);");
+            }
+            else if (SerializationHelper.IsINetworkSerializable(member.Type))
+            {
+                sb.AppendLine($"        var {Local(member)} = default({member.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)});");
+                sb.AppendLine($"        {Local(member)}.ReadNetwork(reader, in context);");
             }
             else
             {
@@ -394,18 +404,20 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
     /// </summary>
     private static void EmitReasonSerialization(StringBuilder sb, DeclaredEvent declared)
     {
-        sb.AppendLine("    public void WriteReason(NetDataWriter writer, object? reason)");
+        sb.AppendLine($"    public void WriteReason(NetDataWriter writer, in {SerializationHelper.NetworkContext} context, object? reason)");
 
         if (declared.RejectType is { } reject)
         {
             var named = reject.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var value = reject.TypeKind == TypeKind.Enum ? "(int)given" : "given";
+            var write = reject.TypeKind == TypeKind.Enum ? "writer.Put((int)given);"
+                : SerializationHelper.IsINetworkSerializable(reject) ? "given.WriteNetwork(writer, in context);"
+                : "writer.Put(given);";
 
             sb.AppendLine("    {");
             sb.AppendLine($"        if (reason is {named} given)");
             sb.AppendLine("        {");
             sb.AppendLine("            writer.Put((byte)1);");
-            sb.AppendLine($"            writer.Put({value});");
+            sb.AppendLine($"            {write}");
             sb.AppendLine("        }");
             sb.AppendLine("        else");
             sb.AppendLine("        {");
@@ -414,12 +426,27 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             sb.AppendLine("    }");
             sb.AppendLine();
 
-            var read = reject.TypeKind == TypeKind.Enum
-                ? $"({named})reader.GetInt()"
-                : $"reader.Get<{named}>()";
+            sb.AppendLine($"    public object? ReadReason(NetDataReader reader, in {SerializationHelper.NetworkContext} context)");
 
-            sb.AppendLine("    public object? ReadReason(NetDataReader reader)");
-            sb.AppendLine($"        => reader.GetByte() == 1 ? {read} : (object?)null;");
+            if (reject.TypeKind != TypeKind.Enum && SerializationHelper.IsINetworkSerializable(reject))
+            {
+                sb.AppendLine("    {");
+                sb.AppendLine("        if (reader.GetByte() != 1)");
+                sb.AppendLine("            return null;");
+                sb.AppendLine();
+                sb.AppendLine($"        var reason = default({named});");
+                sb.AppendLine("        reason.ReadNetwork(reader, in context);");
+                sb.AppendLine("        return reason;");
+                sb.AppendLine("    }");
+            }
+            else
+            {
+                var read = reject.TypeKind == TypeKind.Enum
+                    ? $"({named})reader.GetInt()"
+                    : $"reader.Get<{named}>()";
+
+                sb.AppendLine($"        => reader.GetByte() == 1 ? {read} : (object?)null;");
+            }
         }
         else
         {
@@ -427,7 +454,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             sb.AppendLine("    {");
             sb.AppendLine("    }");
             sb.AppendLine();
-            sb.AppendLine("    public object? ReadReason(NetDataReader reader) => null;");
+            sb.AppendLine($"    public object? ReadReason(NetDataReader reader, in {SerializationHelper.NetworkContext} context) => null;");
         }
 
         sb.AppendLine();
