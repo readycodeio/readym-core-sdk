@@ -13,9 +13,9 @@ internal struct PersistentId(Guid value) : IEquatable<PersistentId>, ISaveSerial
 
     public static PersistentId None => default;
 
-    public readonly void WriteSave(ISaveWriter writer, ISaveWriteContext context) => writer.Write(Value.ToString("N"));
+    public readonly void WriteSave(ISaveWriter writer, in SaveSerializationContext context) => writer.Write(Value.ToString("N"));
 
-    public void ReadSave(ISaveReader reader, ISaveLoadContext context)
+    public void ReadSave(ISaveReader reader, in SaveSerializationContext context)
         => Value = Guid.TryParseExact(reader.ReadString(), "N", out var value) ? value : default;
 
     public bool Equals(PersistentId other) => Value == other.Value;

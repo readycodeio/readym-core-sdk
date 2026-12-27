@@ -36,7 +36,7 @@ internal struct OriginComponent : ISavableComponent
     public readonly string SaveName => "Origin";
     public readonly ushort SaveVersion => 1;
 
-    public readonly void WriteSave(ISaveWriter writer, ISaveWriteContext context)
+    public readonly void WriteSave(ISaveWriter writer, in SaveSerializationContext context)
     {
         string? name = null;
         var kind = !Dimension.IsValid ? SavedKind.None
@@ -56,7 +56,7 @@ internal struct OriginComponent : ISavableComponent
         writer.EndObject();
     }
 
-    public void ReadSave(ISaveReader reader, ISaveLoadContext context)
+    public void ReadSave(ISaveReader reader, in SaveSerializationContext context)
     {
         reader.BeginObject();
         reader.Name(KindKey);
