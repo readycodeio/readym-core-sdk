@@ -285,40 +285,54 @@ public class SideCompanionsTests(ITestOutputHelper output)
             error.GetMessage());
     }
 
-    /// <summary>The shapes have client members and nothing would generate them: the shared project is told to name one.</summary>
+    /// <summary>
+    /// The shapes have members of both sides and nothing would generate them: the shared project is told to name a
+    /// companion for each, once per side.
+    /// </summary>
     [Fact]
-    public void A_shared_project_whose_shapes_have_client_members_and_that_names_no_client_companion_is_reported()
+    public void A_shared_project_whose_shapes_have_side_members_and_that_names_no_companion_is_reported()
     {
         var shared = Shared("Mod.Shared");
 
-        var error = Assert.Single(Reported(shared));
+        var errors = Reported(shared).OrderBy(d => d.GetMessage(), StringComparer.Ordinal).ToArray();
 
-        Assert.Equal("READYM062", error.Id);
-        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Equal(2, errors.Length);
+        Assert.All(errors, error => Assert.Equal("READYM062", error.Id));
+        Assert.All(errors, error => Assert.Equal(DiagnosticSeverity.Error, error.Severity));
         Assert.Equal(
-            "'Mod.Shared' declares shapes with client-only members, such as Curse.PredictActive, and names no client "
-            + "companion to generate them: set SdkClientCompanion to the assembly name of its client project, or to None "
-            + "if it has none",
-            error.GetMessage());
+            "'Mod.Shared' declares shapes with members generated on the client, such as Curse.PredictActive, and names "
+            + "no client companion to generate them: set SdkClientCompanion to the assembly name of its client project, "
+            + "or to None if it has none",
+            errors[0].GetMessage());
+        Assert.Equal(
+            "'Mod.Shared' declares shapes with members generated on the server, such as the walk by view of Curse (a "
+            + "plain foreach over its query), and names no server companion to generate them: set SdkServerCompanion to the assembly "
+            + "name of its server project, or to None if it has none",
+            errors[1].GetMessage());
     }
 
     [Theory]
-    [InlineData("Mod.Common", null)]
-    [InlineData("Mod.Shared", "None")]
-    [InlineData("Mod.Shared", "Mod.Game")]
-    public void A_shared_project_that_names_or_switches_off_its_client_companion_is_not_reported(string name, string? client)
+    [InlineData("Mod.Common", null, null)]
+    [InlineData("Mod.Shared", "None", "None")]
+    [InlineData("Mod.Shared", "Mod.Game", "Mod.Server")]
+    public void A_shared_project_that_names_or_switches_off_its_companions_is_not_reported(
+        string name,
+        string? client,
+        string? server)
     {
-        var shared = Shared(name, client: client);
+        var shared = Shared(name, client: client, server: server);
 
         Assert.Empty(Reported(shared));
     }
 
+    /// <summary>Without a guess, a shape still has its walk by view on each side, so both companions are asked for.</summary>
     [Fact]
-    public void A_shared_project_whose_shapes_have_no_client_members_is_not_reported()
+    public void A_shared_project_whose_shapes_have_nothing_to_guess_still_needs_both_companions()
     {
         var shared = Project("Mod.Shared", "Common", Shapes.Replace("[Predictable]", string.Empty));
 
-        Assert.Empty(Reported(shared));
+        Assert.Equal(2, Reported(shared).Count(d => d.Id == "READYM062"));
+        Assert.Contains(Reported(shared), d => d.GetMessage().Contains("such as the walk by view of Curse"));
     }
 
     /// <summary>A build passes every compiler-visible property, set or not, so a blank one is not a stated one.</summary>

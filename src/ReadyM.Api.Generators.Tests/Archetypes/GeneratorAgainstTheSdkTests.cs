@@ -81,10 +81,14 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         }
         """;
 
+    /// <summary>What a project that declares shapes runs: the walk by view of a single shape is a side member.</summary>
+    private static IIncrementalGenerator[] Generators =>
+        [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator(), new ChunkCombinationGenerator()];
+
     private SourceGeneratorTestHelper.GeneratorRunResult Run(string source = Declarations)
         => SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", source)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            Generators,
             output,
             Sdk);
 
@@ -127,7 +131,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         AssertNoErrors(result.OutputDiagnostics, "the generated code does not compile against the SDK");
     }
 
-    // -- the chunk fast path ----------------------------------------------------------------------
+    // -- the walk by view -------------------------------------------------------------------------
 
     /// <summary>
     /// A shape always gets a view. Asserting it exists is what makes a generator that emits nothing loud.
@@ -171,7 +175,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
 
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations), ("Use.cs", loop)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            Generators,
             output,
             Sdk);
 
@@ -216,7 +220,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
 
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations), ("Use.cs", loop)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            Generators,
             output,
             Sdk);
 
@@ -232,13 +236,20 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         => Assert.Contains($"public global::Mod.{shape} Keep()", Generated(Run()));
 
     /// <summary>
-    /// The shape keeps too, so a loop that hands over the shape rather than a view reads the same.
+    /// A shape has no Keep: it is already what a view keeps, and only a walk by entity hands it over, which is
+    /// asked for by name.
     /// </summary>
     [Theory]
     [InlineData("Npc")]
     [InlineData("Position")]
-    public void A_shape_keeps_as_itself(string shape)
-        => Assert.Contains($"public {shape} Keep() => this;", Generated(Run()));
+    public void A_shape_has_no_Keep(string shape)
+    {
+        var symbol = Run().OutputCompilation.GetTypeByMetadataName($"Mod.{shape}");
+
+        Assert.NotNull(symbol);
+        Assert.Empty(symbol!.GetMembers("Keep"));
+        Assert.NotEmpty(Run().OutputCompilation.GetTypeByMetadataName($"Mod.{shape}View")!.GetMembers("Keep"));
+    }
 
     /// <summary>
     /// A shape asks what else its entity is, so a mod never reaches for the handle underneath to do it.
@@ -258,12 +269,13 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         Assert.Contains("public bool TryAs<T>(out T archetype) where T : struct, global::ReadyM.SDK.Archetypes.IArchetypeQueryable", section);
     }
 
-    /// <summary>Collecting out of a loop compiles, whichever way the loop walks the shape.</summary>
-    /// <remarks>Both members are asserted above.</remarks>
+    /// <summary>The walk by entity hands over the shape itself, which is kept as it is.</summary>
     [Theory]
     [InlineData("Server", "Npc")]
     [InlineData("Client", "Npc")]
-    public void Keeping_compiles_for_a_shape_with_or_without_a_view(string half, string shape)
+    [InlineData("Server", "Position")]
+    [InlineData("Client", "Position")]
+    public void The_walk_by_entity_hands_over_the_shape_to_keep(string half, string shape)
     {
         var loop =
             $$"""
@@ -277,8 +289,8 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
                   {
                       var kept = new List<{{shape}}>();
 
-                      foreach (var found in entities.Query<{{shape}}>())
-                          kept.Add(found.Keep());
+                      foreach (var found in entities.Query<{{shape}}>().Entities())
+                          kept.Add(found);
 
                       return kept;
                   }
@@ -287,11 +299,40 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
 
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations), ("Use.cs", loop)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            Generators,
             output,
             Sdk);
 
         AssertNoErrors(result.OutputDiagnostics, $"keeping a {shape} does not compile");
+    }
+
+    /// <summary>Keep() on the shape a walk by entity hands over is not there: it is already kept.</summary>
+    [Theory]
+    [InlineData("Server")]
+    [InlineData("Client")]
+    public void Keep_on_the_shape_does_not_compile(string half)
+    {
+        var loop =
+            $$"""
+              namespace Mod;
+
+              public static class Use
+              {
+                  public static void Run(ReadyM.SDK.{{half}}.Entities.IEntities entities)
+                  {
+                      foreach (var found in entities.Query<Npc>().Entities())
+                          _ = found.Keep();
+                  }
+              }
+              """;
+
+        var result = SourceGeneratorTestHelper.RunGenerators(
+            [("Declarations.cs", Declarations), ("Use.cs", loop)],
+            Generators,
+            output,
+            Sdk);
+
+        Assert.Contains(result.OutputDiagnostics, d => d.Id == "CS1061" && d.GetMessage().Contains("Keep"));
     }
 
     private static string Generated(SourceGeneratorTestHelper.GeneratorRunResult result)
@@ -304,7 +345,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         Assert.True(errors.Length == 0, $"{what}:\n{string.Join("\n", errors.Select(e => e.ToString()))}");
     }
 
-    /// <param name="half">Both, because a mod compiled against either walks by chunk.</param>
+    /// <param name="half">Both, because a mod compiled against either walks by view.</param>
     [Theory]
     [InlineData("Server")]
     [InlineData("Client")]
@@ -327,7 +368,7 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
 
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("Declarations.cs", Declarations), ("Use.cs", loop)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new ChunkCombinationGenerator()],
+            Generators,
             output,
             Sdk);
 

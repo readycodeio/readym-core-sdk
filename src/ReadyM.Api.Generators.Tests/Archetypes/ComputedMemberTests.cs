@@ -277,7 +277,7 @@ public class ComputedMemberTests(ITestOutputHelper output)
     private SourceGeneratorTestHelper.GeneratorRunResult Run(string shapes)
         => SourceGeneratorTestHelper.RunGenerators(
             [("Health.cs", Health), ("Shapes.cs", Source(shapes))],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new RegistrationAggregatorGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new SideMembersGenerator(), new RegistrationAggregatorGenerator()],
             output,
             Sdk,
             SourceGeneratorTestHelper.SdkInternalsAssembly);

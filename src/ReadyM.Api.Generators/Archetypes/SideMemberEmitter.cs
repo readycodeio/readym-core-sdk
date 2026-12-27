@@ -10,6 +10,25 @@ internal enum SideMemberKind
 {
     /// <summary>A guess at a <c>[Predictable]</c> value, which only a client makes.</summary>
     Guess,
+
+    /// <summary>
+    /// The walk by view: the <c>GetEnumerator</c> a plain foreach over the side's query of the shape binds, which yields
+    /// the shape's view. Each side has its own, as each half has its own query type.
+    /// </summary>
+    Walk,
+}
+
+/// <summary>What a side member is on.</summary>
+internal enum SideReceiver
+{
+    /// <summary>The shape.</summary>
+    Shape,
+
+    /// <summary>The shape's view.</summary>
+    View,
+
+    /// <summary>The side's query of the shape.</summary>
+    Query,
 }
 
 /// <summary>
@@ -28,10 +47,10 @@ internal enum SideMemberKind
 internal static class SideMemberEmitter
 {
     /// <summary>The kinds of member the client has.</summary>
-    private static readonly ImmutableArray<SideMemberKind> ClientKinds = [SideMemberKind.Guess];
+    private static readonly ImmutableArray<SideMemberKind> ClientKinds = [SideMemberKind.Guess, SideMemberKind.Walk];
 
-    /// <summary>The kinds of member the server has: none yet.</summary>
-    private static readonly ImmutableArray<SideMemberKind> ServerKinds = [];
+    /// <summary>The kinds of member the server has.</summary>
+    private static readonly ImmutableArray<SideMemberKind> ServerKinds = [SideMemberKind.Walk];
 
     public static string ClientClassOf(INamedTypeSymbol shape) => shape.Name + "ClientMembers";
 
@@ -45,26 +64,40 @@ internal static class SideMemberEmitter
 
     /// <summary>
     /// Every member the client generates for a shape, each on the receiver it is on: the guess at each of its own
-    /// <c>[Predictable]</c> values and of those its includes bring, under the names it gives them, on the shape; and the
-    /// guess at each it puts on an archetype it extends, on that archetype and on its view. Empty when it has none.
+    /// <c>[Predictable]</c> values and of those its includes bring, under the names it gives them, on the shape; the
+    /// guess at each it puts on an archetype it extends, on that archetype and on its view; and the walk by view, on the
+    /// client's query of the shape, when the shape has a view. Empty when it has none.
     /// </summary>
     /// <param name="model">The shape, read from this compilation or from the metadata of the assembly that declared it.</param>
-    public static ImmutableArray<SideMember> ClientMembers(DeclarationModel model) => Members(model, ClientKinds);
+    /// <param name="viewed">
+    /// Whether the shape has a view, which the walk yields: for a shape of this compilation, whether the target carries
+    /// views; for one read from metadata, whether its assembly has the view.
+    /// </param>
+    public static ImmutableArray<SideMember> ClientMembers(DeclarationModel model, bool viewed)
+        => Members(model, ClientKinds, SdkRuntime.ClientQuery, viewed);
 
-    /// <summary>Every member the server generates for a shape. Empty while the server has no kind of member.</summary>
-    public static ImmutableArray<SideMember> ServerMembers(DeclarationModel model) => Members(model, ServerKinds);
+    /// <summary>Every member the server generates for a shape: the walk by view, when the shape has a view.</summary>
+    /// <param name="model">The shape.</param>
+    /// <param name="viewed">See <see cref="ClientMembers"/>.</param>
+    public static ImmutableArray<SideMember> ServerMembers(DeclarationModel model, bool viewed)
+        => Members(model, ServerKinds, SdkRuntime.ServerQuery, viewed);
 
     /// <summary>The class of the client's members of a shape, written from <see cref="ClientMembers"/>. Null when it has none.</summary>
     /// <param name="model">The shape, read from this compilation or from the metadata of the assembly that declared it.</param>
     /// <param name="views">Whether the target carries chunk views, which an extended archetype's view is one of.</param>
-    public static string? Client(DeclarationModel model, bool views)
-        => Write(model, ClientClassOf(model.Symbol), ClientMembers(model), views);
+    /// <param name="viewed">Whether the shape has a view (see <see cref="ClientMembers"/>).</param>
+    public static string? Client(DeclarationModel model, bool views, bool viewed)
+        => Write(model, ClientClassOf(model.Symbol), ClientMembers(model, viewed), views);
 
     /// <summary>The class of the server's members of a shape, written from <see cref="ServerMembers"/>. Null when it has none.</summary>
-    public static string? Server(DeclarationModel model, bool views)
-        => Write(model, ServerClassOf(model.Symbol), ServerMembers(model), views);
+    public static string? Server(DeclarationModel model, bool views, bool viewed)
+        => Write(model, ServerClassOf(model.Symbol), ServerMembers(model, viewed), views);
 
-    private static ImmutableArray<SideMember> Members(DeclarationModel model, ImmutableArray<SideMemberKind> kinds)
+    private static ImmutableArray<SideMember> Members(
+        DeclarationModel model,
+        ImmutableArray<SideMemberKind> kinds,
+        string query,
+        bool viewed)
     {
         var members = ImmutableArray.CreateBuilder<SideMember>();
 
@@ -75,6 +108,11 @@ internal static class SideMemberEmitter
                 case SideMemberKind.Guess:
                     Guesses(model, members);
                     break;
+
+                case SideMemberKind.Walk:
+                    if (viewed)
+                        members.Add(Walk(model, query));
+                    break;
             }
         }
 
@@ -82,12 +120,12 @@ internal static class SideMemberEmitter
     }
 
     /// <summary>
-    /// One extension block per receiver, in the order the members are listed. A view's block is left out where the target
-    /// carries no views, as the view type is not there.
+    /// One extension block per receiver, in the order the members are listed. A block on a view or a query is left out
+    /// where the target carries no views, as the view type is not there.
     /// </summary>
     private static string? Write(DeclarationModel model, string name, ImmutableArray<SideMember> members, bool views)
     {
-        var written = members.Where(member => views || !member.OnView).ToList();
+        var written = members.Where(member => views || member.Receives == SideReceiver.Shape).ToList();
 
         if (written.Count == 0)
             return null;
@@ -119,9 +157,14 @@ internal static class SideMemberEmitter
 
     private static void Block(SourceWriter writer, SideMember receiver, List<SideMember> members)
     {
-        var handle = receiver.OnView ? "view.Handle" : $"{ArchetypeNames.EntityHandle}.Of(shape)";
+        var (header, handle) = receiver.Receives switch
+        {
+            SideReceiver.View => ($"in {receiver.ReceiverType} view", "view.Handle"),
+            SideReceiver.Query => ($"{receiver.ReceiverType} query", string.Empty),
+            _ => ($"in {receiver.ReceiverType} shape", $"{ArchetypeNames.EntityHandle}.Of(shape)"),
+        };
 
-        using (writer.Braces($"extension(in {receiver.ReceiverType} {(receiver.OnView ? "view" : "shape")})"))
+        using (writer.Braces($"extension({header})"))
         {
             for (var at = 0; at < members.Count; at++)
             {
@@ -150,6 +193,16 @@ internal static class SideMemberEmitter
                 writer.Line($"public void {member.Name}({member.Type} value)");
                 writer.Line($"    => {member.Accessors}.Predict{member.Value}({handle}, value);");
                 break;
+
+            case SideMemberKind.Walk:
+                writer.Line("/// <summary>");
+                writer.Line("/// Walks the query by view, which is what a plain foreach over it does: the loop variable is the view,");
+                writer.Line("/// valid only inside the loop. <c>.Entities()</c> walks it by entity instead.");
+                writer.Line("/// </summary>");
+                writer.Line(ArchetypeNames.Hidden);
+                writer.Line($"public {ChunkNames.ChunkQuery}<{member.Type}>.Enumerator {member.Name}()");
+                writer.Line($"    => query.Chunks<{member.Type}>();");
+                break;
         }
     }
 
@@ -162,11 +215,11 @@ internal static class SideMemberEmitter
         var self = model.QualifiedName;
 
         foreach (var accessor in model.Accessors.Where(accessor => accessor.IsPredictable))
-            members.Add(Guess(model.Symbol, self, onView: false, accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
+            members.Add(Guess(model.Symbol, self, SideReceiver.Shape, accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
 
         foreach (var (include, accessor) in model.FlattenedAccessors())
             if (accessor.IsPredictable && accessor.IsExposed)
-                members.Add(Guess(model.Symbol, self, onView: false, include.Named(accessor.Name), accessor, include.Accessors, include.IsHidden));
+                members.Add(Guess(model.Symbol, self, SideReceiver.Shape, include.Named(accessor.Name), accessor, include.Accessors, include.IsHidden));
 
         foreach (var (archetype, prefix) in model.Extends)
         {
@@ -175,32 +228,48 @@ internal static class SideMemberEmitter
             var view = ArchetypeNames.QualifiedViewOf(archetype);
 
             foreach (var accessor in extended)
-                members.Add(Guess(archetype, shape, onView: false, prefix + accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
+                members.Add(Guess(archetype, shape, SideReceiver.Shape, prefix + accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
 
             foreach (var accessor in extended)
-                members.Add(Guess(archetype, view, onView: true, prefix + accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
+                members.Add(Guess(archetype, view, SideReceiver.View, prefix + accessor.Name, accessor, model.QualifiedAccessors, hidden: false));
         }
     }
 
     private static SideMember Guess(
         INamedTypeSymbol receiver,
         string receiverType,
-        bool onView,
+        SideReceiver receives,
         string name,
         AccessorModel accessor,
         string accessors,
         bool hidden)
-        => new(SideMemberKind.Guess, receiver, receiverType, onView, "Predict" + name, accessor.Name, accessor.Type, accessors, hidden);
+        => new(SideMemberKind.Guess, receiver, receiverType, receives, "Predict" + name, accessor.Name, accessor.Type, accessors, hidden);
 
     /// <summary>
-    /// One generated member: the receiver it is on (a shape, or the view of one), its name, and what its text is made
-    /// from. Never part of a pipeline model, as it holds the receiver's symbol.
+    /// The walk by view, on the side's query of the shape. Its type is the view it yields; it reads nothing through the
+    /// accessors, as the view does that.
+    /// </summary>
+    private static SideMember Walk(DeclarationModel model, string query)
+        => new(
+            SideMemberKind.Walk,
+            model.Symbol,
+            $"{query}<{model.QualifiedName}>",
+            SideReceiver.Query,
+            "GetEnumerator",
+            value: string.Empty,
+            ArchetypeNames.QualifiedViewOf(model.Symbol),
+            accessors: string.Empty,
+            hidden: true);
+
+    /// <summary>
+    /// One generated member: the receiver it is on (a shape, the view of one, or the side's query of one), its name, and
+    /// what its text is made from. Never part of a pipeline model, as it holds the receiver's symbol.
     /// </summary>
     internal sealed class SideMember(
         SideMemberKind kind,
         INamedTypeSymbol receiver,
         string receiverType,
-        bool onView,
+        SideReceiver receives,
         string name,
         string value,
         string type,
@@ -209,14 +278,14 @@ internal static class SideMemberEmitter
     {
         public SideMemberKind Kind { get; } = kind;
 
-        /// <summary>The shape the member is on, or whose view it is on.</summary>
+        /// <summary>The shape the member is on, or whose view or query it is on.</summary>
         public INamedTypeSymbol Receiver { get; } = receiver;
 
-        /// <summary>The receiver as the extension block names it: the shape, or its view.</summary>
+        /// <summary>The receiver as the extension block names it: the shape, its view, or the side's query of it.</summary>
         public string ReceiverType { get; } = receiverType;
 
-        /// <summary>Whether the member is on the receiver's view rather than on the receiver.</summary>
-        public bool OnView { get; } = onView;
+        /// <summary>What the member is on.</summary>
+        public SideReceiver Receives { get; } = receives;
 
         /// <summary>The generated member's name.</summary>
         public string Name { get; } = name;
@@ -224,6 +293,7 @@ internal static class SideMemberEmitter
         /// <summary>What the declaring shape calls the value, which its accessors name the helper after.</summary>
         public string Value { get; } = value;
 
+        /// <summary>The value's type, or for the walk, the view it yields.</summary>
         public string Type { get; } = type;
 
         /// <summary>The accessors of the shape that declares the value.</summary>
@@ -232,7 +302,12 @@ internal static class SideMemberEmitter
         /// <summary>Whether the declaring shape is hidden, which hides what it brings onto the shape that took it.</summary>
         public bool Hidden { get; } = hidden;
 
+        /// <summary>How a message names the member: <c>Receiver.Member</c>, or for the walk, the loop that binds it.</summary>
+        public string Display => Kind == SideMemberKind.Walk
+            ? $"the walk by view of {Receiver.Name} (a plain foreach over its query)"
+            : $"{Receiver.Name}.{Name}";
+
         public bool SameReceiver(SideMember other)
-            => OnView == other.OnView && SymbolEqualityComparer.Default.Equals(Receiver, other.Receiver);
+            => Receives == other.Receives && SymbolEqualityComparer.Default.Equals(Receiver, other.Receiver);
     }
 }

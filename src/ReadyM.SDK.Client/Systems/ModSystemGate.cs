@@ -29,7 +29,7 @@ internal sealed class ModSystemGate(IEntities entities, ILogger logger) : BaseSy
 
     private bool HasWorld()
     {
-        foreach (var _ in entities.Query<World>())
+        foreach (var _ in entities.Query<World>().Entities())
             return true;
 
         return false;
