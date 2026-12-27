@@ -1,7 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.Client;
-using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.RPC;
@@ -24,7 +23,6 @@ public class RpcLateBindTests : ClientSdkTest
         Container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         Container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         Container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
-        Container.RegisterSingleton<ReceiveSystem>();
         Container.RegisterSingleton(new Dependency("wired"));
         RpcBase.Register<Handlers>(Container);
     }

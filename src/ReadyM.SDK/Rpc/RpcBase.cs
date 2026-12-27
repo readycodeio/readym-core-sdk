@@ -1,13 +1,10 @@
 ﻿using System;
 using System.ComponentModel;
 using DryIoc;
-using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
-using ReadyM.Api.Helpers;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Managers;
-using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
@@ -18,8 +15,8 @@ namespace ReadyM.Api.Multiplayer.RPC;
 /// Base class for all client RPC handlers.
 /// </summary>
 /// <remarks>
-/// DI hands a handler class out with RelayClient, Serializer, SerializationContext, Entities, Logger and the
-/// scheduler set by LateBind; they are not set inside the class's own constructor, and a class built with new has none of them.
+/// DI hands a handler class out with RelayClient, Serializer, SerializationContext, Entities and Logger
+/// set by LateBind; they are not set inside the class's own constructor, and a class built with new has none of them.
 /// </remarks>
 public abstract class RpcBase : IHostedService
 {
@@ -41,8 +38,6 @@ public abstract class RpcBase : IHostedService
     /// <summary>Where a skipped entity parameter is reported.</summary>
     internal ILogger Logger { get; private set; } = null!;
 
-    private PendingActionScheduler<CommandBufferSynced> Scheduler { get; set; } = null!;
-
     /// <summary>Hands the class what its author left out of its constructor, right after DI built it.</summary>
     internal void LateBind(
         IRpcClient relayClient,
@@ -50,15 +45,13 @@ public abstract class RpcBase : IHostedService
         IInternedStringIndex internedStrings,
         INetworkedEntityManager networkedEntities,
         IEntityApi entities,
-        ILogger logger,
-        PendingActionScheduler<CommandBufferSynced> scheduler)
+        ILogger logger)
     {
         RelayClient = relayClient;
         Serializer = serializer;
         SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
-        Scheduler = scheduler;
     }
 
     /// <summary>Registers a handler class as a singleton DI builds and late-binds before handing it out.</summary>
@@ -66,8 +59,7 @@ public abstract class RpcBase : IHostedService
     public static void Register<THandlers>(IDependencyContainer services) where THandlers : RpcBase
         => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
             r.Resolve<IRpcClient>(), r.Resolve<IRelaySerializer>(), r.Resolve<IInternedStringIndex>(),
-            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
-            r.Resolve<ReceiveSystem>().Scheduler));
+            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>()));
 
     /// <summary>
     /// Initializes the RPC class, e.g. by registering RPC handlers.
@@ -90,16 +82,5 @@ public abstract class RpcBase : IHostedService
     public virtual void Dispose()
     {
         DeInitRpc();
-    }
-
-    /// <exclude />
-    /// <summary>
-    /// Schedules a callback to be run on the game thread.
-    /// All RPC handlers are already doing this, there is no need to call this method manually.
-    /// </summary>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    protected void RunOnGameThread(Action callback)
-    {
-        Scheduler.Schedule((_, c) => c(), callback);
     }
 }

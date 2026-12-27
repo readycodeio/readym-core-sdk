@@ -8,7 +8,6 @@ using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
-using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.RPC;
@@ -70,7 +69,6 @@ public class RpcEntitySerializationTests : IDisposable
         _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
         _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
-        _container.RegisterSingleton<ReceiveSystem>();
         RpcBase.Register<Handlers>(_container);
 
         _container.StartEntityLifecycle();

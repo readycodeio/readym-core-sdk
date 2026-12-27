@@ -359,49 +359,17 @@ partial class {{className}}{{baseList}}
             {
 """);
 
-        // Read off the header here rather than inside the callback, so the game thread is handed a
-        // value instead of a reference to a struct the reader loop has moved on from.
         if (withSender)
             dispatchBranches.AppendLine($"                var {SenderParameterName} = header.Sender;");
+
+        foreach (var p in payloadParams)
+            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, $"{className}.On{eventName}") : DeserializeStatement(p));
 
         var names = payloadParams.Select(p => p.Name);
         var dispatchArgs = string.Join(", ", withSender ? new[] { SenderParameterName }.Concat(names) : names);
 
-        if (!payloadParams.Any(p => p.IsEntity))
-        {
-            foreach (var p in payloadParams)
-                dispatchBranches.AppendLine(DeserializeStatement(p, "reader", "                "));
-
-            dispatchBranches.AppendLine($"                RunOnGameThread(() => On{eventName}({dispatchArgs}));");
-        }
-        else
-        {
-            // Entities are looked up on the game thread, where the world they are in is not changing under the lookup.
-            // The reader is the loop's, so the game thread is handed a copy of what is left of the message to read.
-            var handler = $"{className}.On{eventName}";
-
-            dispatchBranches.AppendLine("""
-                var __payload = reader.GetRemainingBytes();
-                RunOnGameThread(() =>
-                {
-                    var __reader = new NetDataReader(__payload);
-""");
-
-            foreach (var p in payloadParams)
-            {
-                dispatchBranches.AppendLine(p.IsEntity
-                    ? $"                    {ReadEntityStatement(p, handler)}"
-                    : DeserializeStatement(p, "__reader", "                    "));
-            }
-
-            dispatchBranches.AppendLine($$"""
-
-                    On{{eventName}}({{dispatchArgs}});
-                });
-""");
-        }
-
-        dispatchBranches.AppendLine("""
+        dispatchBranches.AppendLine($$"""
+                On{{eventName}}({{dispatchArgs}});
                 break;
             }
 """);
@@ -409,7 +377,7 @@ partial class {{className}}{{baseList}}
 
     /// <summary>Reads an entity parameter, and skips the handler when the entity it names is not found.</summary>
     private static string ReadEntityStatement(PayloadParam p, string handler) =>
-        $"if (!{RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, __reader, "
+        $"                if (!{RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "TryReadOptional" : "TryRead")}(this, reader, "
         + $"out {p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}, "
         + $"\"{handler}\", \"{p.Name}\")) return;";
 
@@ -420,32 +388,32 @@ partial class {{className}}{{baseList}}
         : p.IsNetSerializable ? $"        {p.Name}.Serialize(__writer);"
         : $"        Serializer.SerializeObject(__writer, {p.Name});";
 
-    private static string DeserializeStatement(PayloadParam p, string reader, string indent)
+    private static string DeserializeStatement(PayloadParam p)
     {
         var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (p.IsSerializablePrimitive)
         {
             var getter = SerializationHelper.GetDeserializationMethod(p.Type.SpecialType);
-            return $"{indent}var {p.Name} = {reader}.{getter}();";
+            return $"                var {p.Name} = reader.{getter}();";
         }
 
         if (p.IsNetworkSerializable)
         {
             return $"""
-{indent}var {p.Name} = new {typeFqn}();
-{indent}{p.Name}.ReadNetwork({reader}, in SerializationContext);
+                var {p.Name} = new {typeFqn}();
+                {p.Name}.ReadNetwork(reader, in SerializationContext);
 """;
         }
 
         if (p.IsNetSerializable)
         {
             return $"""
-{indent}var {p.Name} = new {typeFqn}();
-{indent}{p.Name}.Deserialize({reader});
+                var {p.Name} = new {typeFqn}();
+                {p.Name}.Deserialize(reader);
 """;
         }
 
-        return $"{indent}var {p.Name} = Serializer.DeserializeObject<{typeFqn}>({reader});";
+        return $"                var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);";
     }
 
     private static string FormatParamList(List<PayloadParam> payloadParams) =>

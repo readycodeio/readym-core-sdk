@@ -6,8 +6,8 @@ using ReadyM.Api.Multiplayer.Protocol.Enums;
 namespace ReadyM.SDK.Client.Relay;
 
 /// <summary>
-/// A client's handlers for the messages it receives, by code. Handlers are added on the game thread and invoked on
-/// the network thread, so each code's handler is replaced whole rather than changed in place.
+/// A client's handlers for the messages it receives, by code. Handlers are invoked on the ECS thread and may be
+/// added on another, so each code's handler is replaced whole rather than changed in place.
 /// </summary>
 internal sealed class RelayMessageHandlerRegistry
 {

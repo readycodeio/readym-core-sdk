@@ -122,7 +122,7 @@ public class ClientToClientsTests(ITestOutputHelper output)
         var generated = ClientCode();
 
         Assert.Contains("var sender = header.Sender;", generated);
-        Assert.Contains("RunOnGameThread(() => OnChatMessage(sender, text));", generated);
+        Assert.Contains("OnChatMessage(sender, text);", generated);
     }
 
     /// <summary>A separate dispatcher, because the two spaces arrive through different relay callbacks.</summary>

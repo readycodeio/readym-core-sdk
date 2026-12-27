@@ -178,7 +178,8 @@ internal interface IRelayClient : IRpcClient, IDisposable
     /// 1) Directly addressed to us.
     /// 2) Address to all players in the area of interest where we are.
     /// 3) Global messages send to everyone on the server regardless of area of interest. TODO: Rate limiting?
-    /// Always called from the same NETWORK thread.
+    /// Always called from the ECS thread, like the handlers added per code. The reader's buffer is reused once the
+    /// handlers return, so none may keep the reader or schedule it.
     /// </summary>
     event Action<ServerEventHeader, NetDataReader>? OnAnyBuiltInMessage;
 

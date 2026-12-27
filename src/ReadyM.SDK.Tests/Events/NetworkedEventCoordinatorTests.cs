@@ -37,9 +37,6 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     private readonly List<string> _ran = [];
 
-    /// <summary>The ECS thread's scheduler. With no thread set, as in most tests, what it is handed runs at once.</summary>
-    private readonly PendingActionUpdater<CommandBufferSynced> _ecs = new(null!, new FailOnErrorLogger());
-
     /// <summary>What a mod's generated handler set is, as the coordinator sees it.</summary>
     private sealed class Handlers(string name, List<string> ran, params string[] after)
         : INetworkedEventHandlers<Blow>
@@ -180,7 +177,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
             new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
+            new FakeNetworkedEntities(), new FailOnErrorLogger());
 
         coordinator.OnScopeStart();
 
@@ -488,47 +485,19 @@ public class NetworkedEventCoordinatorTests : IDisposable
     }
 
     /// <summary>
-    /// The relay delivers on its own thread, but a mod's handlers may touch the world, so they wait for the ECS
-    /// thread's next update: a mod defining its own event never has to schedule anything itself.
+    /// The relay delivers on the ECS thread and reuses the message's buffer afterwards, so the handlers run while it
+    /// delivers, on its thread.
     /// </summary>
     [Fact]
-    public void A_client_runs_handlers_on_the_ecs_thread_whichever_thread_delivered_the_event()
+    public void A_client_runs_handlers_while_the_event_is_delivered()
     {
-        _ecs.SetThread(Thread.CurrentThread);
         var mod = new Handlers("A", _ran);
         var (_, relay) = OnClient(mod);
 
-        OnAnotherThread(() => relay.Deliver(Wire, Arriving(false, Somebody, 3)));
-
-        Assert.Empty(_ran);
-
-        _ecs.Update();
+        relay.Deliver(Wire, Arriving(false, Somebody, 3));
 
         Assert.Equal(["A:Apply:3", "A:Observe:3"], _ran);
         Assert.All(mod.RanOn, thread => Assert.Same(Thread.CurrentThread, thread));
-    }
-
-    /// <summary>Runs on a thread of its own and waits for it, which a task does not promise: a waited task may run inline.</summary>
-    private static void OnAnotherThread(Action action)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                failure = ex;
-            }
-        });
-
-        thread.Start();
-        thread.Join();
-
-        if (failure is not null)
-            throw new InvalidOperationException("The other thread failed", failure);
     }
 
     [Fact]

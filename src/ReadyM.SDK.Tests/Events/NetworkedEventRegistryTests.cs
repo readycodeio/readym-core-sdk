@@ -1,10 +1,8 @@
 using System.Collections.Generic;
-using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.DI;
-using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Managers;
@@ -141,8 +139,6 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         container.RegisterSingleton<INetworkedEventEntityReader>(
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
-        container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(
-            new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
         container.RegisterSingleton(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())));
         container.RegisterSingleton<ServerNetworkedEventScopes>();
         container.RegisterSingleton<ServerNetworkedEventPolicy>();

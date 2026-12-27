@@ -1,8 +1,6 @@
-using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
-using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Managers;
@@ -14,8 +12,8 @@ using ReadyM.SDK.Attributes;
 namespace ReadyM.SDK.Events;
 
 /// <summary>
-/// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread
-/// whichever thread the relay delivered it on.
+/// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread,
+/// where the relay delivers it.
 /// </summary>
 internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEventContract<T> contract,
@@ -25,8 +23,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     PredictedRaiseRegistry predictedRaises,
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
-    ILogger logger,
-    PendingActionScheduler<CommandBufferSynced> ecsScheduler)
+    ILogger logger)
     : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
     where T : struct, INetworkedEvent
 {
@@ -49,11 +46,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
         _onMessageReceived = null;
     }
 
-    // Read there too, since reading an event's entity members looks them up in the world
     private void OnMessageReceived(ServerEventHeader header, NetDataReader reader)
-        => ecsScheduler.Schedule(static (_, self, reader0) => self.Receive(reader0), this, ecsScheduler.MakeSafe(reader));
-
-    private void Receive(NetDataReader reader)
     {
         if (!NetworkedEventHeader.TryRead(reader, out var eventHeader)
             || !contract.TryRead(entities, reader, in _context, out var networkEvent))

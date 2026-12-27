@@ -153,33 +153,32 @@ public class EntityParameterTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A client hands the game thread a copy of the message, and reads and looks the entities up there, where the
-    /// entities they name are created and deleted.
+    /// The relay calls a client's dispatcher on the thread its entities are created and deleted on, so it reads the
+    /// message and looks the entities up in place, without a copy or another hand-off.
     /// </summary>
     [Fact]
-    public void A_client_reads_and_looks_up_entities_on_the_game_thread()
+    public void A_client_reads_and_looks_up_entities_where_the_message_is_delivered()
     {
         var client = Generated(RunClient());
         var hit = client[client.IndexOf("case global::Other.Common.ServerRpcManifest.HitCode:", StringComparison.Ordinal)..];
         hit = hit[..hit.IndexOf("break;\n            }", StringComparison.Ordinal)];
 
-        var copy = hit.IndexOf("var __payload = reader.GetRemainingBytes();", StringComparison.Ordinal);
-        var gameThread = hit.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
         var read = hit.IndexOf(
-            $"if (!{EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
+            $"if (!{EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
             StringComparison.Ordinal);
         var handler = hit.IndexOf("OnHit(sender, attacker, target, damage);", StringComparison.Ordinal);
 
-        Assert.True(copy >= 0 && copy < gameThread, "the message is copied before the game thread");
-        Assert.True(read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
+        Assert.True(read >= 0 && read < handler, "the entity is read and looked up before the handler");
+        Assert.DoesNotContain("GetRemainingBytes", hit);
+        Assert.DoesNotContain("=>", hit);
         Assert.Contains(
-            $"if (!{EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
+            $"if (!{EntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
             hit);
-        Assert.Contains("var damage = __reader.GetInt();", hit);
+        Assert.Contains("var damage = reader.GetInt();", hit);
     }
 
     [Fact]
-    public void A_message_without_entities_is_dispatched_as_before()
+    public void A_message_without_entities_is_read_the_same_way()
     {
         var client = Generated(RunClient(contracts: """
             using ReadyM.Api.Multiplayer;
@@ -203,7 +202,8 @@ public class EntityParameterTests(ITestOutputHelper output)
             public partial class Events { }
             """));
 
-        Assert.Contains("RunOnGameThread(() => OnTell(value));", client);
+        Assert.Contains("var value = reader.GetInt();", client);
+        Assert.Contains("OnTell(value);", client);
         Assert.DoesNotContain("RpcEntitySerializationHelper", client);
     }
 

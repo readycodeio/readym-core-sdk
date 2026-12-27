@@ -11,6 +11,7 @@ using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Client.Relay.Utilities;
+using CommandBufferSynced = Friflo.Engine.ECS.CommandBufferSynced;
 
 namespace ReadyM.SDK.Client.Relay;
 
@@ -61,6 +62,8 @@ internal class RelayClient : IRelayClient
     private readonly NetworkThreadContext _netThreadContext = new();
 
     private readonly PendingActionUpdater<IRelayClientNetworkThreadContext> _scheduler;
+
+    private readonly PendingActionScheduler<CommandBufferSynced> _ecsScheduler;
 
     // NOTE: This gets assigned early on inside the `OnConnected` event handler. From that point on it is
     // readonly and immutable until the client disconnects. Since `PlayerId` for the client needs to be available
@@ -193,6 +196,7 @@ internal class RelayClient : IRelayClient
         => _scheduler;
 
     /// <param name="offsets">The codes this client's mods were given, which say which are relayed between clients.</param>
+    /// <param name="ecsScheduler">Where the messages for registered handlers are dispatched.</param>
     /// <param name="waitWhenIdle">What the network loop awaits after a pass that had nothing scheduled.</param>
     public RelayClient(
         string host,
@@ -200,6 +204,7 @@ internal class RelayClient : IRelayClient
         RelayConnectionOptions options,
         NetworkSessionStats netStats,
         RpcOffsetProvider offsets,
+        PendingActionScheduler<CommandBufferSynced> ecsScheduler,
         Func<CancellationToken, Task> waitWhenIdle,
         ILogger logger,
         bool noDisconnect)
@@ -207,6 +212,7 @@ internal class RelayClient : IRelayClient
         _logger = logger;
         _offsets = offsets;
         _netStats = netStats;
+        _ecsScheduler = ecsScheduler;
         _waitWhenIdle = waitWhenIdle;
 
         _options = options;
@@ -221,7 +227,9 @@ internal class RelayClient : IRelayClient
 
         _client = new NetManager(_listener)
         {
-            AutoRecycle = true,
+            // A message for the registered handlers is read on the ECS thread, after the receive callback returned, so
+            // LiteNetLib must not take its buffer back by itself. Each one is given back with NetPacketReader.Recycle.
+            AutoRecycle = false,
             EnableStatistics = true,
             UnsyncedEvents = true,
         };
@@ -588,14 +596,66 @@ internal class RelayClient : IRelayClient
         _netThreadContext.AreaPlayers.Clear();
     }
 
+    // The message belongs to this thread until it is scheduled, and to the ECS thread from then on. Whichever has it gives
+    // it back, exactly once: a second Recycle puts one reader in LiteNetLib's pool twice, and two messages would share it.
     private void OnListenerNetworkReceiveEvent(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod deliverymethod)
+    {
+        var isForHandlers = false;
+        RelayMessageCode eventCode;
+
+        try
+        {
+            isForHandlers = !HandleOnNetworkThread(peer, reader, out eventCode);
+        }
+        finally
+        {
+            if (!isForHandlers)
+                reader.Recycle();
+        }
+
+        if (isForHandlers)
+            _ecsScheduler.Schedule(static (_, self, eventCode0, reader0) => self.Dispatch(eventCode0, reader0), this, eventCode, reader);
+    }
+
+    /// <summary>Runs the registered handlers of a message on the ECS thread, and gives it back when they are done.</summary>
+    private void Dispatch(RelayMessageCode eventCode, NetPacketReader reader)
+    {
+        try
+        {
+            if (eventCode <= RelayMessageCode.MaxBuiltInEvent)
+            {
+                if (!_handlers.InvokeServerMessage(new ServerEventHeader(eventCode, Api.Idents.PlayerId.Server), reader))
+                    _logger.LogError("Unhandled built-in code: {Code}", eventCode);
+            }
+            else if (_offsets.IsRelayedBetweenClients(eventCode))
+            {
+                if (!_handlers.InvokeClientMessage(reader.GetCustomRelayEventHeader(eventCode), reader))
+                    _logger.LogError("Unhandled client RPC code: {Code}", eventCode);
+            }
+            else if (!_handlers.InvokeServerMessage(new ServerEventHeader(eventCode, Api.Idents.PlayerId.Server), reader))
+            {
+                _logger.LogError("Unhandled server RPC code: {Code}", eventCode);
+            }
+        }
+        finally
+        {
+            reader.Recycle();
+        }
+    }
+
+    /// <summary>Handles the messages about connections, areas and cells.</summary>
+    /// <returns>False when the message is for the registered handlers.</returns>
+    private bool HandleOnNetworkThread(NetPeer peer, NetPacketReader reader, out RelayMessageCode eventCode)
     {
         // LiteNetLib still delivers what the server sent before it heard of our disconnect. The session was already
         // cleared, on the thread that disconnected, so applying it would leak into the next session.
         if (peer.ConnectionState is ConnectionState.ShutdownRequested or ConnectionState.Disconnected)
-            return;
+        {
+            eventCode = default;
+            return true;
+        }
 
-        var eventCode = reader.GetMessageCode();
+        eventCode = reader.GetMessageCode();
         AppendToRecvStats(eventCode, reader.UserDataSize);
 
         switch (eventCode)
@@ -824,29 +884,10 @@ internal class RelayClient : IRelayClient
                 break;
             }
             default:
-            {
-                if (eventCode <= RelayMessageCode.MaxBuiltInEvent)
-                {
-                    if (!_handlers.InvokeServerMessage(new ServerEventHeader(eventCode, Api.Idents.PlayerId.Server), reader))
-                        _logger.LogError("Unhandled built-in code: {Code}", eventCode);
-
-                    return;
-                }
-
-                if (_offsets.IsRelayedBetweenClients(eventCode))
-                {
-                    if (!_handlers.InvokeClientMessage(reader.GetCustomRelayEventHeader(eventCode), reader))
-                        _logger.LogError("Unhandled client RPC code: {Code}", eventCode);
-
-                    return;
-                }
-
-                if (!_handlers.InvokeServerMessage(new ServerEventHeader(eventCode, Api.Idents.PlayerId.Server), reader))
-                    _logger.LogError("Unhandled server RPC code: {Code}", eventCode);
-
-                return;
-            }
+                return false;
         }
+
+        return true;
     }
 
     private readonly object _statLock = new();
@@ -929,6 +970,12 @@ internal class RelayClient : IRelayClient
     // NOTE: This indicates getting disconnected from the server, not other peers getting disconnected
     private void OnPeerDisconnectedEvent(NetPeer peer, DisconnectInfo info)
     {
+        // A server that disconnects us sends the reason in a message, which is given back like any other. Without one
+        // LiteNetLib takes the empty reader back itself.
+        var hasServerReason = info.AdditionalData.TryGetByte(out var serverReason);
+        if (!info.AdditionalData.IsNull)
+            info.AdditionalData.Recycle();
+
         _logger.LogInformation("Disconnected from server: {Reason}", info.Reason);
 
         ClearSession();
@@ -944,9 +991,9 @@ internal class RelayClient : IRelayClient
         {
             _netThreadContext.LastDisconnectedReason = DisconnectedReason.Timeout;
         }
-        else if (info.AdditionalData.TryGetByte(out var b))
+        else if (hasServerReason)
         {
-            _netThreadContext.LastDisconnectedReason = (DisconnectedReason)b;
+            _netThreadContext.LastDisconnectedReason = (DisconnectedReason)serverReason;
             _logger.LogWarning("Disconnected from server with reason: {Reason}", _netThreadContext.LastDisconnectedReason);
         }
 

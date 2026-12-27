@@ -266,54 +266,48 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     protected void OnEcsSnapshotMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
+        var scopeNetId = reader.Get<NetworkId>();
+        var metas = ReadMetas(reader);
+
+        // The snapshot of an area or a cell contains its scope entity. A player's scope entity was already received
+        // in the global snapshot.
+        MetadataComponent? scopeMeta = null;
+        foreach (var meta in metas)
         {
-            var scopeNetId = readerCopy.Get<NetworkId>();
-            var metas = ReadMetas(readerCopy);
+            if (scopeNetId != default && meta.NetId == scopeNetId)
+                scopeMeta = meta;
+        }
 
-            // The snapshot of an area or a cell contains its scope entity. A player's scope entity was already received
-            // in the global snapshot.
-            MetadataComponent? scopeMeta = null;
-            foreach (var meta in metas)
-            {
-                if (scopeNetId != default && meta.NetId == scopeNetId)
-                    scopeMeta = meta;
-            }
+        if (scopeNetId != default && scopeMeta is null && !NetEntity.TryGetEntityByNetworkId(scopeNetId, out var held))
+        {
+            Logger.LogWarning("Dropped the snapshot of scope {Scope}, whose entity is not here", scopeNetId);
+            return;
+        }
 
-            if (scopeNetId != default && scopeMeta is null && !self.NetEntity.TryGetEntityByNetworkId(scopeNetId, out var held))
-            {
-                self.Logger.LogWarning("Dropped the snapshot of scope {Scope}, whose entity is not here", scopeNetId);
-                return;
-            }
-
-            if (self.RelayClient.PlayerId is { } playerId)
-                self.Ledger.LocalPlayer = playerId;
-            var scope = self.Ledger.ApplyEnterScope(scopeNetId, scopeMeta);
-            var players = self.Create(scopeNetId, metas);
-            self.NetworkedComponentJobRegistry.ApplySnapshot(readerCopy);
-            self.State.ScopeEntered(scope);
-            foreach (var player in players)
-                self.State.PlayerEntityArrived(player);
-        }, this, _receiveSystem.Scheduler.MakeSafe(reader));
+        if (RelayClient.PlayerId is { } playerId)
+            Ledger.LocalPlayer = playerId;
+        var scope = Ledger.ApplyEnterScope(scopeNetId, scopeMeta);
+        var players = Create(scopeNetId, metas);
+        NetworkedComponentJobRegistry.ApplySnapshot(reader);
+        State.ScopeEntered(scope);
+        foreach (var player in players)
+            State.PlayerEntityArrived(player);
     }
 
     // NOTE: Someone else created an entity, and we are notified about it
     protected void OnEcsCreateEntityMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
+        var scopeNetId = reader.Get<NetworkId>();
+        if (scopeNetId != default && !NetEntity.TryGetEntityByNetworkId(scopeNetId, out var held))
         {
-            var scopeNetId = readerCopy.Get<NetworkId>();
-            if (scopeNetId != default && !self.NetEntity.TryGetEntityByNetworkId(scopeNetId, out var held))
-            {
-                self.Logger.LogWarning("Dropped entities created in scope {Scope}, which is not here", scopeNetId);
-                return;
-            }
+            Logger.LogWarning("Dropped entities created in scope {Scope}, which is not here", scopeNetId);
+            return;
+        }
 
-            var players = self.Create(scopeNetId, ReadMetas(readerCopy));
-            self.NetworkedComponentJobRegistry.ApplySnapshot(readerCopy);
-            foreach (var player in players)
-                self.State.PlayerEntityArrived(player);
-        }, this, _receiveSystem.Scheduler.MakeSafe(reader));
+        var players = Create(scopeNetId, ReadMetas(reader));
+        NetworkedComponentJobRegistry.ApplySnapshot(reader);
+        foreach (var player in players)
+            State.PlayerEntityArrived(player);
     }
 
     private static MetadataComponent[] ReadMetas(NetDataReader reader)
@@ -344,75 +338,59 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 
     protected void OnEcsLeaveScopeMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, scopeNetId) =>
-        {
-            if (self.NetEntity.TryGetEntityByNetworkId(scopeNetId, out var scope))
-                self.State.ScopeLeaving(scope.Value);
-            self.Ledger.ApplyLeaveScope(scopeNetId);
-        }, this, reader.Get<NetworkId>());
+        var scopeNetId = reader.Get<NetworkId>();
+        if (NetEntity.TryGetEntityByNetworkId(scopeNetId, out var scope))
+            State.ScopeLeaving(scope.Value);
+        Ledger.ApplyLeaveScope(scopeNetId);
     }
 
     // NOTE: Someone else deleted an entity, and we are notified about it
     protected void OnEcsDeleteEntityMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, netId) =>
-        {
-            if (self.NetEntity.TryGetEntityByNetworkId(netId, out var entity) && entity.Value.HasComponent<PlayerScopeComponent>())
-                self.State.ScopeLeaving(entity.Value);
-            self.Ledger.ApplyDelete(netId);
-        }, this, reader.Get<NetworkId>());
+        var netId = reader.Get<NetworkId>();
+        if (NetEntity.TryGetEntityByNetworkId(netId, out var entity) && entity.Value.HasComponent<PlayerScopeComponent>())
+            State.ScopeLeaving(entity.Value);
+        Ledger.ApplyDelete(netId);
     }
 
     protected void OnEcsChangeOwnershipMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
+        var newOwner = reader.Get<PlayerId>();
+        while (reader.TryGetNetworkId(out var netId))
         {
-            var newOwner = readerCopy.Get<PlayerId>();
-            while (readerCopy.TryGetNetworkId(out var netId))
+            // The server sends an ownership message after every scope change, even when the owner is the same, so
+            // an unchanged owner is skipped.
+            if (!NetEntity.TryGetEntityByNetworkId(netId, out var entity)
+                || entity.Value.GetComponent<MetadataComponent>().Owner == newOwner)
             {
-                // The server sends an ownership message after every scope change, even when the owner is the same, so
-                // an unchanged owner is skipped.
-                if (!self.NetEntity.TryGetEntityByNetworkId(netId, out var entity)
-                    || entity.Value.GetComponent<MetadataComponent>().Owner == newOwner)
-                {
-                    continue;
-                }
-
-                self.Ledger.ApplyOwnerChange(netId, newOwner);
-                self.OnOwnershipChanged(entity.Value);
+                continue;
             }
-        }, this, _receiveSystem.Scheduler.MakeSafe(reader));
+
+            Ledger.ApplyOwnerChange(netId, newOwner);
+            OnOwnershipChanged(entity.Value);
+        }
     }
 
     protected void OnEcsChangeScopeMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
         var netId = reader.Get<NetworkId>();
         var scopeNetId = reader.Get<NetworkId>();
-        _receiveSystem.Scheduler.Schedule(static (_, self, netId0, scopeNetId0) =>
-        {
-            if (self.NetEntity.TryGetEntityByNetworkId(netId0, out var entity))
-                self.Ledger.ApplyScopeChange(scopeNetId0, entity.Value.GetComponent<MetadataComponent>());
-            else
-                self.Logger.LogWarning("Received change scope event for locally non-existent entity: {Id}", netId0);
-        }, this, netId, scopeNetId);
+        if (NetEntity.TryGetEntityByNetworkId(netId, out var entity))
+            Ledger.ApplyScopeChange(scopeNetId, entity.Value.GetComponent<MetadataComponent>());
+        else
+            Logger.LogWarning("Received change scope event for locally non-existent entity: {Id}", netId);
     }
 
     protected void OnEcsInternedStringsMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
-        {
-            self._internedStrings.ApplyAppend(readerCopy);
-        }, this, _receiveSystem.Scheduler.MakeSafe(reader));
+        _internedStrings.ApplyAppend(reader);
     }
 
     protected void OnEcsDeltaMessageHandler(ServerEventHeader header, NetDataReader reader)
     {
-        _receiveSystem.Scheduler.Schedule(static (_, self, readerCopy) =>
-        {
-            var serverTime = readerCopy.GetUInt();
-            self._netTime.SetObservedTime(serverTime);
-            self.NetworkedComponentJobRegistry.ApplyDelta(readerCopy);
-        }, this, _receiveSystem.Scheduler.MakeSafe(reader));
+        var serverTime = reader.GetUInt();
+        _netTime.SetObservedTime(serverTime);
+        NetworkedComponentJobRegistry.ApplyDelta(reader);
     }
 
     #endregion
