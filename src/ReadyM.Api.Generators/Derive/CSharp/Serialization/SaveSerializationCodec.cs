@@ -60,16 +60,16 @@ internal sealed class SaveSerializationCodec : ICSharpSerializationCodec
     }
 
     public void WriteSelf(CSharpEmitSerializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar}.WriteSave(writer, context);");
+        => context.AppendLine($"{context.State.CurrentVar}.WriteSave(writer, in context);");
 
     public void ReadSelf(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, context);");
+        => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, in context);");
 
     public void WriteEntityRef(CSharpEmitSerializeContext context)
-        => context.AppendLine($"context.WriteEntityRef(writer, {context.State.CurrentVar});");
+        => context.AppendLine($"SaveEntityRefCodec.Write(writer, {context.State.CurrentVar}, in context);");
 
     public void ReadEntityRef(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar} = context.ReadEntityRef(reader);");
+        => context.AppendLine($"{context.State.CurrentVar} = SaveEntityRefCodec.Read(reader, in context);");
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
     {

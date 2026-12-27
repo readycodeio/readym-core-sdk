@@ -151,7 +151,7 @@ partial struct {{info.Name}} : {{contract}}
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void WriteSave(ISaveWriter writer, ISaveWriteContext context)
+    public void WriteSave(ISaveWriter writer, in SaveSerializationContext context)
     {
         writer.BeginObject();
 """);
@@ -183,7 +183,7 @@ partial struct {{info.Name}} : {{contract}}
         sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadSave(ISaveReader reader, ISaveLoadContext context)
+    public void ReadSave(ISaveReader reader, in SaveSerializationContext context)
     {
         reader.BeginObject();
 """);

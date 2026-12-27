@@ -6,6 +6,6 @@ namespace ReadyM.Api.Saves;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public interface ISaveSerializable
 {
-    void WriteSave(ISaveWriter writer, ISaveWriteContext context);
-    void ReadSave(ISaveReader reader, ISaveLoadContext context);
+    void WriteSave(ISaveWriter writer, in SaveSerializationContext context);
+    void ReadSave(ISaveReader reader, in SaveSerializationContext context);
 }
