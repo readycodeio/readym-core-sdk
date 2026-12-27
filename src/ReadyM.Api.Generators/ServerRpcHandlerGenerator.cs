@@ -271,6 +271,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
     private static string SerializeStatement(PayloadParam p) =>
         p.IsEntity ? $"        {RpcEntityParams.Codec}.{(p.IsOptional ? "WriteOptional" : "Write")}(writer, {p.Name}, \"{p.Name}\");"
         : p.IsSerializablePrimitive ? $"        writer.Put({p.Name});"
+        : p.IsNetworkSerializable ? $"        {p.Name}.WriteNetwork(writer, in SerializationContext);"
         : p.IsNetSerializable ? $"        {p.Name}.Serialize(writer);"
         : $"        Serializer.SerializeObject(writer, {p.Name});";
 
@@ -294,6 +295,12 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
             return $"                var {p.Name} = reader.{getter}();";
         }
 
+        if (p.IsNetworkSerializable)
+        {
+            return $"                var {p.Name} = new {typeFqn}();\n"
+                   + $"                {p.Name}.ReadNetwork(reader, in SerializationContext);";
+        }
+
         if (p.IsNetSerializable)
         {
             return $"                var {p.Name} = new {typeFqn}();\n"
@@ -313,17 +320,24 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
                 p.Type,
                 p.Name,
                 SerializationHelper.IsSerializablePrimitive(p.Type.SpecialType),
+                SerializationHelper.IsINetworkSerializable(p.Type),
                 SerializationHelper.IsINetSerializable(p.Type),
                 RpcEntityParams.IsShape(p.Type, out _, out var optional),
                 optional))
             .ToList();
 
     private sealed class PayloadParam(
-        ITypeSymbol type, string name, bool isSerializablePrimitive, bool isNetSerializable, bool isEntity, bool isOptional)
+        ITypeSymbol type, string name, bool isSerializablePrimitive, bool isNetworkSerializable, bool isNetSerializable,
+        bool isEntity, bool isOptional)
     {
         public ITypeSymbol Type { get; } = type;
         public string Name { get; } = name;
         public bool IsSerializablePrimitive { get; } = isSerializablePrimitive;
+
+        /// <summary>A value, which writes and reads itself with the handler class's context.</summary>
+        public bool IsNetworkSerializable { get; } = isNetworkSerializable;
+
+        /// <summary>An id, which needs no context.</summary>
         public bool IsNetSerializable { get; } = isNetSerializable;
 
         /// <summary>A shape, which travels as its entity's network id.</summary>

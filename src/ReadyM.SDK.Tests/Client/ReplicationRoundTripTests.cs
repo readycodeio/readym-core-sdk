@@ -1,5 +1,6 @@
 ﻿
 using LiteNetLib.Utils;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
@@ -11,11 +12,13 @@ namespace ReadyM.SDK.Tests.Client;
 /// </summary>
 public class ReplicationRoundTripTests : ClientSdkTest
 {
+    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+
     private static byte[] Snapshot<T>(in T component) where T : struct, global::ReadyM.Api.Multiplayer.ECS.Components.INetworkedComponent
     {
         var writer = new NetDataWriter();
 
-        component.Serialize(writer);
+        component.WriteNetwork(writer, in Context);
 
         return writer.CopyData();
     }
@@ -24,7 +27,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
     {
         var writer = new NetDataWriter();
 
-        component.WriteDelta(writer);
+        component.WriteDelta(writer, in Context);
 
         return writer.CopyData();
     }
@@ -40,7 +43,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>());
 
         var received = default(TelemetryComponent);
-        received.Deserialize(new NetDataReader(sent));
+        received.ReadNetwork(new NetDataReader(sent), in Context);
 
         Assert.Equal(11, received.Ticks);
         Assert.Equal(2.5f, received.Load);
@@ -56,7 +59,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         rig.Load = 1f;
 
         var received = default(TelemetryComponent);
-        received.Deserialize(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())));
+        received.ReadNetwork(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
 
         // Moved apart from the sender, so a delta that carried everything would overwrite it and
         // a delta that carried only the change would leave it alone.
@@ -66,7 +69,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
 
         rig.Ticks = 7;
 
-        received.ReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())));
+        received.ReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
 
         Assert.Equal(7, received.Ticks);
         Assert.Equal(99f, received.Load);
@@ -102,7 +105,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<RosterComponent>());
 
         var received = default(RosterComponent);
-        received.Deserialize(new NetDataReader(sent));
+        received.ReadNetwork(new NetDataReader(sent), in Context);
 
         Assert.Equal(2, received.MembersCount);
         Assert.Equal(3, received.GetMembers(0));

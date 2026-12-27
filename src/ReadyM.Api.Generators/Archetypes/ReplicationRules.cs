@@ -70,8 +70,8 @@ internal static class ReplicationRules
         "READYM046",
         "Replicated value cannot be sent",
         "'{0}.{1}' is a '{2}', which the SDK cannot send, so '{0}' would fail when it is replicated. "
-        + "Use a number, bool, enum, vector, NativeString, NativeList, NativeDictionary or a type with "
-        + "Serialize and Deserialize methods, or keep the value on a shape that does not replicate.",
+        + "Use a number, bool, enum, vector, NativeString, NativeList, NativeDictionary, an id "
+        + "or an INetworkSerializable, or keep the value on a shape that does not replicate.",
         "ReadyM",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

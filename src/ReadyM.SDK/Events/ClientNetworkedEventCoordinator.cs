@@ -4,7 +4,9 @@ using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Events;
@@ -19,10 +21,13 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     IRpcClient relay,
     INetworkedEventEntityReader entities,
     PredictedRaiseRegistry predictedRaises,
+    IInternedStringIndex internedStrings,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler)
     : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
     where T : struct, INetworkedEvent
 {
+    private readonly NetworkSerializationContext _context = new(internedStrings);
+
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;
 
@@ -47,7 +52,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     private void Receive(NetDataReader reader)
     {
         if (!NetworkedEventHeader.TryRead(reader, out var eventHeader)
-            || !contract.TryRead(entities, reader, out var networkEvent))
+            || !contract.TryRead(entities, reader, in _context, out var networkEvent))
             return;
 
         if (eventHeader.Refused)
@@ -65,7 +70,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     {
         predictedRaises.RollBackRefused(contract.Code);
 
-        var cancellation = EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader));
+        var cancellation = EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in _context));
         RunStage(Stage.Rejected, ref networkEvent, new EventContext(origin, origin == relay.PlayerId, cancellation, DimensionId.Invalid));
     }
 }

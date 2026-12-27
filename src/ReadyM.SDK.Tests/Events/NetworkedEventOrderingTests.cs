@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Events;
 using Xunit;
@@ -24,7 +25,7 @@ public class NetworkedEventOrderingTests
     {
         public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
 
-        public void Serialize(NetDataWriter writer)
+        public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }
     }

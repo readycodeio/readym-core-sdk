@@ -8,6 +8,7 @@ using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Systems;
+using ReadyM.Api.Multiplayer.Interning;
 
 namespace ReadyM.SDK.Client.Relay.ECS.Systems;
 
@@ -15,8 +16,9 @@ internal class ClientSendComponentDeltaSystem<T>(
     NetworkedComponentId componentId,
     INetworkTime networkTime,
     DeliveryMethod deliveryMethod, IRelayClient relay,
-    PredictionDeltaHooks<T> predictionHooks)
-	: SendComponentDeltaSystemBase<T>(networkTime, componentId, false, predictionHooks)
+    PredictionDeltaHooks<T> predictionHooks,
+    IInternedStringIndex internedStrings)
+	: SendComponentDeltaSystemBase<T>(networkTime, componentId, false, predictionHooks, internedStrings)
     where T : struct, INetworkedComponent
 {
     protected override QueryFilter SetupFilter(QueryFilter filter, SendContext context)

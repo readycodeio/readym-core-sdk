@@ -3,7 +3,7 @@ using System;
 namespace ReadyM.Api.Serialization;
 
 /// <summary>
-/// Defines how a struct should be serialized when using <c>[DeriveINetSerializable]</c>.
+/// Defines how a struct should be serialized when using <c>[DeriveINetworkSerializable]</c>.
 /// </summary>
 [Flags]
 public enum SerializableMode : byte

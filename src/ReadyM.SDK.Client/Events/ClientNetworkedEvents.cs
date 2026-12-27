@@ -1,14 +1,19 @@
 using LiteNetLib;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Client.Events;
 
 /// <summary>Sends raised events to the server, which runs their stages and answers.</summary>
-internal sealed class ClientNetworkedEvents(IRpcClient relay, PredictedRaiseRegistry predictedRaises, ArchetypeRegistry archetypes)
+internal sealed class ClientNetworkedEvents(
+    IRpcClient relay, PredictedRaiseRegistry predictedRaises, ArchetypeRegistry archetypes, IInternedStringIndex internedStrings)
     : IClientNetworkedEvents
 {
+    private readonly NetworkSerializationContext _context = new(internedStrings);
+
     /// <summary>Set from the client's update, so a prediction can time out while nothing answers it.</summary>
     public double Now { get; set; }
 
@@ -18,7 +23,7 @@ internal sealed class ClientNetworkedEvents(IRpcClient relay, PredictedRaiseRegi
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
         var message = RelayMessage.ToServer(networkEvent.Code, DeliveryMethod.ReliableOrdered);
-        networkEvent.Serialize(message.Writer);
+        networkEvent.WriteNetwork(message.Writer, in _context);
         relay.SendMessage(message);
 
         return predictedRaises.StartRaise(networkEvent.Code, Now);

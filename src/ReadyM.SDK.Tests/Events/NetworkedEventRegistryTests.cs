@@ -7,8 +7,10 @@ using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.RPC;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
@@ -35,7 +37,7 @@ public class NetworkedEventRegistryTests
     {
         public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
 
-        public void Serialize(NetDataWriter writer)
+        public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }
     }
@@ -64,18 +66,18 @@ public class NetworkedEventRegistryTests
 
         public PlayerId Target(in Knock networkEvent) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, out Knock networkEvent)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Knock networkEvent)
         {
             networkEvent = default;
 
             return true;
         }
 
-        public void WriteReason(NetDataWriter writer, object? reason)
+        public void WriteReason(NetDataWriter writer, in NetworkSerializationContext context, object? reason)
         {
         }
 
-        public object? ReadReason(NetDataReader reader) => null;
+        public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => null;
     }
 
     /// <summary>
@@ -134,6 +136,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<IEntityApi>(api);
         container.RegisterSingleton(rpc);
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
+        container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         container.RegisterSingleton<INetworkedEventEntityReader>(
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(

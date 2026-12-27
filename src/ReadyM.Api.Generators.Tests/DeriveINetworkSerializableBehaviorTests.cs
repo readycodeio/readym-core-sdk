@@ -3,7 +3,7 @@ using static ReadyM.Api.Generators.Tests.DeriveTestAssert;
 
 namespace ReadyM.Api.Generators.Tests;
 
-public sealed class DeriveINetSerializableBehaviorTests(ITestOutputHelper output)
+public sealed class DeriveINetworkSerializableBehaviorTests(ITestOutputHelper output)
 {
     [Fact]
     public void PrimitiveCoverageStruct_SerializeAndDeserialize_BehaveAsExpected()
@@ -29,7 +29,7 @@ public enum LargeState : int
     Two = 2
 }
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct PrimitiveCoverageSerializable
 {
     private bool _flag;
@@ -50,7 +50,7 @@ public partial struct PrimitiveCoverageSerializable
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -176,7 +176,7 @@ public sealed class ManagedPayload
     }
 }
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct ComplexSerializable
 {
     private CustomValue _value;
@@ -185,7 +185,7 @@ public partial struct ComplexSerializable
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -236,13 +236,13 @@ using ReadyM.Api.Multiplayer.Generators;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct ZeroFieldSerializable
 {
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -275,14 +275,14 @@ using ReadyM.Api.Multiplayer.Generators;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct SingleFieldSerializable
 {
     private int _value;
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -321,7 +321,7 @@ using ReadyM.Api.Serialization;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable(mode: SerializableMode.MapFields | SerializableMode.MapPublic | SerializableMode.MapInternal)]
+[DeriveINetworkSerializable(mode: SerializableMode.MapFields | SerializableMode.MapPublic | SerializableMode.MapInternal)]
 public partial struct NonPrivateMappedFieldsSerializable
 {
     private int _privateValue;
@@ -330,7 +330,7 @@ public partial struct NonPrivateMappedFieldsSerializable
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -377,7 +377,7 @@ using ReadyM.Api.Serialization;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable(mode: SerializableMode.MapProperties | SerializableMode.MapPublic | SerializableMode.MapInternal)]
+[DeriveINetworkSerializable(mode: SerializableMode.MapProperties | SerializableMode.MapPublic | SerializableMode.MapInternal)]
 public partial struct PropertyMappedSerializable
 {
     public int PublicValue { get; set; }
@@ -390,7 +390,7 @@ public partial struct PropertyMappedSerializable
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -464,7 +464,7 @@ public struct NestedValue
     }
 }
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct GeneratedShapeSerializable
 {
     private int _count;
@@ -474,7 +474,7 @@ public partial struct GeneratedShapeSerializable
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)
@@ -498,6 +498,55 @@ public partial struct GeneratedShapeSerializable
     }
 
     [Fact]
+    public void A_nested_value_is_given_the_context_and_an_id_is_not()
+    {
+        const string source = """
+using LiteNetLib.Utils;
+using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.ECS.Components;
+using ReadyM.Api.Multiplayer.Generators;
+using ReadyM.Api.Multiplayer.Serialization;
+
+namespace ReadyM.Api.Generators.Tests.TestTypes;
+
+[DeriveINetworkSerializable]
+public partial struct Inner : INetworkSerializable
+{
+    public int Count;
+}
+
+[DeriveINetworkSerializable]
+public partial struct Outer : INetworkSerializable
+{
+    public Inner Nested;
+    public PlayerId Player;
+}
+
+[DeriveINetworkedComponent]
+public partial struct OuterComponent : INetworkedComponent
+{
+    private Inner _nested;
+    private PlayerId _player;
+}
+""";
+
+        foreach (var generatedText in new[]
+                 {
+                     Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output)),
+                     Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkedComponentGenerator>(source, output)),
+                 })
+        {
+            Assert.Matches(@"(?i)nested\w*\.WriteNetwork\(writer, in context\);", generatedText);
+            Assert.Matches(@"(?i)player\w*\.Serialize\(writer\);", generatedText);
+            Assert.Contains(".ReadNetwork(reader, in context);", generatedText);
+            Assert.Contains(".Deserialize(reader);", generatedText);
+        }
+    }
+
+    private static string Generated(SourceGeneratorTestHelper.GeneratorRunResult result)
+        => string.Join(Environment.NewLine, result.GeneratedSyntaxTrees.Select(t => t.GetText().ToString()));
+
+    [Fact]
     public void ManagedStringField_NullAndNonNullValues_RoundTripAsExpected()
     {
         const string source = """
@@ -506,14 +555,14 @@ using ReadyM.Api.Multiplayer.Generators;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-[DeriveINetSerializable]
+[DeriveINetworkSerializable]
 public partial struct NullableStringSerializable
 {
     private string? _name;
 }
 """;
 
-        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetSerializableGenerator>(source, output);
+        var result = SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output);
 
         var outputErrors = result.OutputDiagnostics
             .Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error)

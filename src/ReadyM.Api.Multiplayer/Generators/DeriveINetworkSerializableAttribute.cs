@@ -8,7 +8,7 @@ namespace ReadyM.Api.Multiplayer.Generators;
 /// </summary>
 /// <param name="mode">Determines which members of the struct are serialized. See <see cref="SerializableMode"/> for details.</param>
 [AttributeUsage(AttributeTargets.Struct)]
-public sealed class DeriveINetSerializableAttribute(SerializableMode mode = SerializableMode.Default) : Attribute
+public sealed class DeriveINetworkSerializableAttribute(SerializableMode mode = SerializableMode.Default) : Attribute
 {
     public readonly SerializableMode Mode = mode;
 }

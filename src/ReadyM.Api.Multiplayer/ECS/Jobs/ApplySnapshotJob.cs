@@ -6,14 +6,17 @@ using ReadyM.Api.ECS.Jobs;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Values;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Jobs;
 
-internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity) : IJob<NetDataReader>
+internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity, NetworkSerializationContext context) : IJob<NetDataReader>
     where T : struct, INetworkedComponent
 {
     private readonly bool _useSetComponent =
         typeof(T).GetInterfaces().Any(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(IIndexedComponent<>));
+
+    private readonly NetworkSerializationContext _context = context;
 
     [ThreadStatic]
     private static T _skipInstance;
@@ -29,7 +32,7 @@ internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity) : IJob<Net
             if (!netEntity.TryGetEntityByNetworkId(netId, out var entity))
             {
                 // snapshots are required to create entities, so if we don't have the entity, we skip the delta
-                _skipInstance.Deserialize(reader);
+                _skipInstance.ReadNetwork(reader, in _context);
                 continue;
             }
 
@@ -44,12 +47,14 @@ internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity) : IJob<Net
                 if (entity.Value.HasComponent<T>())
                 {
                     var comp = entity.Value.GetComponent<T>();
-                    comp.DeserializeTracking(reader, entity.Value.Id);
+                    comp.ReadNetworkTracking(reader, in _context, entity.Value.Id);
                     entity.Value.Set(comp);
                 }
                 else
                 {
-                    entity.Value.AddComponent(reader.Get<T>());
+                    var comp = default(T);
+                    comp.ReadNetwork(reader, in _context);
+                    entity.Value.AddComponent(comp);
                 }
             }
             else
@@ -57,11 +62,13 @@ internal class ApplySnapshotJob<T>(INetworkedEntityManager netEntity) : IJob<Net
                 if (entity.Value.HasComponent<T>())
                 {
                     ref var comp = ref entity.Value.GetComponent<T>();
-                    comp.DeserializeTracking(reader, entity.Value.Id);
+                    comp.ReadNetworkTracking(reader, in _context, entity.Value.Id);
                 }
                 else
                 {
-                    entity.Value.AddComponent(reader.Get<T>());
+                    var comp = default(T);
+                    comp.ReadNetwork(reader, in _context);
+                    entity.Value.AddComponent(comp);
                 }
             }
         }

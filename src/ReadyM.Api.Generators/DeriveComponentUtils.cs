@@ -46,11 +46,11 @@ internal static class DeriveComponentUtils
                 "mode",
                 (1 << 0) | (1 << 2));
         }
-        else if (AttributeUtils.HasAttribute(symbol, "DeriveINetSerializableAttribute"))
+        else if (AttributeUtils.HasAttribute(symbol, "DeriveINetworkSerializableAttribute"))
         {
             mode = AttributeUtils.GetAttribute<byte>(
                 symbol,
-                "DeriveINetSerializableAttribute",
+                "DeriveINetworkSerializableAttribute",
                 "mode",
                 (1 << 0) | (1 << 2));
         }

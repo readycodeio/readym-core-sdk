@@ -2,6 +2,7 @@ using System.ComponentModel;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Entities;
 
@@ -34,11 +35,11 @@ public interface INetworkedEventContract<T> where T : struct, INetworkedEvent
     PlayerId Target(in T networkEvent);
 
     /// <summary>Reads the event, failing if it names an entity this end does not have.</summary>
-    bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, out T networkEvent);
+    bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out T networkEvent);
 
     /// <summary>Writes a refusal's reason, of the type the declaration named, or its absence.</summary>
-    void WriteReason(NetDataWriter writer, object? reason);
+    void WriteReason(NetDataWriter writer, in NetworkSerializationContext context, object? reason);
 
     /// <summary>Reads that reason back, or null where the refusal carried none.</summary>
-    object? ReadReason(NetDataReader reader);
+    object? ReadReason(NetDataReader reader, in NetworkSerializationContext context);
 }

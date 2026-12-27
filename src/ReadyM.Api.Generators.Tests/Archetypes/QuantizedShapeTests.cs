@@ -177,7 +177,7 @@ public class QuantizedShapeTests(ITestOutputHelper output)
     private static NetDataWriter WriteDelta(object component)
     {
         var writer = new NetDataWriter();
-        Invoke(component, "WriteDelta", writer);
+        Invoke(component, "WriteDelta", writer, NoInternedStrings.Context);
         return writer;
     }
 

@@ -1,7 +1,9 @@
 using LiteNetLib.Utils;
 using ReadyM.Api.DI;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Events;
@@ -19,12 +21,15 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     INetworkedEventEntityReader entities,
     ServerNetworkedEventPolicy policy,
     ServerNetworkedEventScopes scopes,
-    ServerNetworkedEventSender sender)
+    ServerNetworkedEventSender sender,
+    IInternedStringIndex internedStrings)
     : NetworkedEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
     private const string PolicyCancellerName = "policy";
+
+    private readonly NetworkSerializationContext _context = new(internedStrings);
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;
@@ -78,7 +83,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     // The dimension is the sender's current one, as the relay passes it
     private void OnMessageReceived(ServerEventHeader header, DimensionId dimension, NetDataReader reader)
     {
-        if (contract.TryRead(entities, reader, out var networkEvent))
+        if (contract.TryRead(entities, reader, in _context, out var networkEvent))
             Dispatch(networkEvent, header.Sender, checkPolicy: true, dimension);
     }
 
@@ -130,7 +135,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     {
         var payload = Serialize(in networkEvent);
         payload.Put(context.CancelledBy);
-        contract.WriteReason(payload, context.CancellationReason);
+        contract.WriteReason(payload, in _context, context.CancellationReason);
 
         sender.SendRefusal(contract.Code, context.Origin, payload);
         RunStage(Stage.Rejected, ref networkEvent, context);
@@ -183,10 +188,10 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
         }
     }
 
-    private static NetDataWriter Serialize(in T networkEvent)
+    private NetDataWriter Serialize(in T networkEvent)
     {
         var writer = new NetDataWriter();
-        networkEvent.Serialize(writer);
+        networkEvent.WriteNetwork(writer, in _context);
 
         return writer;
     }

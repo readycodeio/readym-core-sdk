@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace ReadyM.Api.Generators;
 
 [Generator]
-internal class DeriveINetSerializableGenerator : IIncrementalGenerator
+internal class DeriveINetworkSerializableGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -22,7 +22,7 @@ internal class DeriveINetSerializableGenerator : IIncrementalGenerator
         return syntaxNode is TypeDeclarationSyntax { AttributeLists.Count: > 0 } typeDecl &&
                typeDecl.AttributeLists
                    .SelectMany(a => a.Attributes)
-                   .Any(attr => attr.Name is IdentifierNameSyntax { Identifier.Text: "DeriveINetSerializable" });
+                   .Any(attr => attr.Name is IdentifierNameSyntax { Identifier.Text: "DeriveINetworkSerializable" });
     }
 
     private (string Name, string Code) Transform(GeneratorSyntaxContext context, CancellationToken ct)
@@ -32,13 +32,13 @@ internal class DeriveINetSerializableGenerator : IIncrementalGenerator
 
         var symbol = DeriveUtils.GetTargetSymbol(context, ct);
         var targetModel = DeriveComponentUtils.GetTargetModel(false, symbol, context);
-        var code = GenerateINetSerializableImpl(targetModel);
+        var code = GenerateINetworkSerializableImpl(targetModel);
         var genName = DeriveUtils.GetGeneratedFileName(symbol);
 
         return (genName, code);
     }
 
-    private string GenerateINetSerializableImpl(DeriveTargetModel model)
+    private string GenerateINetworkSerializableImpl(DeriveTargetModel model)
     {
         var info = model.Source;
 
@@ -48,6 +48,7 @@ internal class DeriveINetSerializableGenerator : IIncrementalGenerator
 using System.Diagnostics.Contracts;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace {info.Namespace};
 
@@ -79,7 +80,7 @@ partial struct {info.Name}
 
         sb.AppendLine("""
     [Pure]
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
     {
 """);
 
@@ -100,6 +101,12 @@ partial struct {info.Name}
         writer.Put({field.Name});
 """);
             }
+            else if (SerializationHelper.IsINetworkSerializable(field.Type))
+            {
+                sb.AppendLine($"""
+        {field.Name}.WriteNetwork(writer, in context);
+""");
+            }
             else
             {
                 sb.AppendLine($"""
@@ -114,7 +121,7 @@ partial struct {info.Name}
 """);
 
         sb.AppendLine("""
-    public void Deserialize(NetDataReader reader)
+    public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
     {
 """);
 
@@ -134,6 +141,12 @@ partial struct {info.Name}
                 var getMethod = SerializationHelper.GetDeserializationMethod(field.Type.SpecialType);
                 sb.AppendLine($"""
         {field.Name} = reader.{getMethod}();
+""");
+            }
+            else if (SerializationHelper.IsINetworkSerializable(field.Type))
+            {
+                sb.AppendLine($"""
+        {field.Name}.ReadNetwork(reader, in context);
 """);
             }
             else

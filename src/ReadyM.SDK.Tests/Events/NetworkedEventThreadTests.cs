@@ -8,6 +8,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client.Events;
@@ -60,7 +61,8 @@ public class NetworkedEventThreadTests : IDisposable
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()),
             new ServerNetworkedEventPolicy(scopes),
             scopes,
-            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers())));
+            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()),
+            new StubInternedStrings()));
     }
 
     public void Dispose()
@@ -71,7 +73,7 @@ public class NetworkedEventThreadTests : IDisposable
         _archetypes.Dispose();
     }
 
-    private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes);
+    private INetworkedEvents Client() => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes, new StubInternedStrings());
 
     private IServerNetworkedEvents Server()
         => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
@@ -167,7 +169,7 @@ public class NetworkedEventThreadTests : IDisposable
     {
         public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
 
-        public void Serialize(NetDataWriter writer)
+        public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }
     }
@@ -196,17 +198,17 @@ public class NetworkedEventThreadTests : IDisposable
 
         public PlayerId Target(in Ping networkEvent) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, out Ping networkEvent)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Ping networkEvent)
         {
             networkEvent = default;
             return true;
         }
 
-        public void WriteReason(NetDataWriter writer, object? reason)
+        public void WriteReason(NetDataWriter writer, in NetworkSerializationContext context, object? reason)
         {
         }
 
-        public object? ReadReason(NetDataReader reader) => null;
+        public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => null;
     }
 
     private sealed class Handlers(List<string> ran) : INetworkedEventHandlers<Ping>
