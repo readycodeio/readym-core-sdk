@@ -198,7 +198,7 @@ public class ReplicatedWriteAnalyzerTests(ITestOutputHelper output)
                 public int Reading { get; set; }
             }
 
-            public sealed class Mappings : IShapeMappings
+            public sealed class DialMappingRegistration : IShapeMappingRegistration
             {
                 public void Register(IShapeMappingRegistry registry)
                     => registry.For<Vitals, Dial>()

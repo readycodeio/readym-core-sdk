@@ -9,9 +9,36 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
 
     private readonly Dictionary<(Type Component, Type Context, int Field, Way Way), object> _collections = [];
 
+    private bool _sealed;
+
+    public ShapeMappingRegistry(IEnumerable<IShapeMappingRegistration> registrations)
+    {
+        foreach (var registration in registrations)
+            registration.Register(this);
+
+        _sealed = true;
+    }
+
     public IShapeMappingScope<TShape, TContext> For<TShape, TContext>()
         where TShape : struct, IArchetypeQueryable
-        => new Scope<TShape, TContext>(this);
+    {
+        ThrowIfSealed(typeof(TShape).Name);
+        return new Scope<TShape, TContext>(this);
+    }
+
+    private void ThrowIfSealed(string what)
+    {
+        if (_sealed)
+            throw new InvalidOperationException(
+                $"{nameof(ShapeMappingRegistry)} finished construction, so {what} cannot be mapped any more.");
+    }
+
+    private void ThrowIfNotSealed(string what)
+    {
+        if (!_sealed)
+            throw new InvalidOperationException(
+                $"{nameof(ShapeMappingRegistry)} is still being constructed, so {what} cannot be read yet.");
+    }
 
     internal Collected<TAccess, TContext>? FindPull<TAccess, TContext>(ValueAccess access)
 #if NET
@@ -33,9 +60,12 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
 #if NET
         where TAccess : allows ref struct
 #endif
-        => _collections.TryGetValue((access.Component, typeof(TContext), access.Field, way), out var found)
+    {
+        ThrowIfNotSealed("a collection mapping");
+        return _collections.TryGetValue((access.Component, typeof(TContext), access.Field, way), out var found)
             ? (Collected<TAccess, TContext>)found
             : null;
+    }
 
     private void Add<TAccess, TContext>(
         ValueAccess access,
@@ -45,6 +75,7 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
         where TAccess : allows ref struct
 #endif
     {
+        ThrowIfSealed("a collection");
         _collections[(access.Component, typeof(TContext), access.Field, Way.Pull)] = pull;
 
         if (push is not null)
@@ -58,23 +89,35 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
     }
 
     internal Mapping<TValue, TContext>? Find<TValue, TContext>(ValueAccess<TValue> access)
-        => _mappings.TryGetValue((access.Component, typeof(TContext), access.Field), out var found)
+    {
+        ThrowIfNotSealed("a value mapping");
+        return _mappings.TryGetValue((access.Component, typeof(TContext), access.Field), out var found)
             ? (Mapping<TValue, TContext>)found
             : null;
+    }
 
     private void Add<TValue, TContext>(ValueAccess<TValue> access, Mapping<TValue, TContext> mapping)
-        => _mappings[(access.Component, typeof(TContext), access.Field)] = mapping;
+    {
+        ThrowIfSealed(typeof(TValue).Name);
+        _mappings[(access.Component, typeof(TContext), access.Field)] = mapping;
+    }
 
     /// <summary>A shape-wide mapping sits under the same key with no field, which nothing else can take.</summary>
     private const int WholeShape = -1;
 
     internal Mapping<TShape, TContext>? FindShape<TShape, TContext>(ShapeAccess access)
-        => _mappings.TryGetValue((access.Component, typeof(TContext), WholeShape), out var found)
+    {
+        ThrowIfNotSealed("a shape mapping");
+        return _mappings.TryGetValue((access.Component, typeof(TContext), WholeShape), out var found)
             ? (Mapping<TShape, TContext>)found
             : null;
+    }
 
     private void Add<TShape, TContext>(ShapeAccess access, Mapping<TShape, TContext> mapping)
-        => _mappings[(access.Component, typeof(TContext), WholeShape)] = mapping;
+    {
+        ThrowIfSealed(typeof(TShape).Name);
+        _mappings[(access.Component, typeof(TContext), WholeShape)] = mapping;
+    }
 
     internal sealed class Mapping<TValue, TContext>(Action<TValue, TContext>? push, Pull<TValue, TContext> pull)
     {

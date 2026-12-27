@@ -6,6 +6,7 @@ using ReadyM.Api.ECS.Worlds;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Benchmarks;
 
@@ -29,7 +30,7 @@ internal static class ClientWorld
     /// <summary>An entity api whose creates are dispatched, with no handlers to run.</summary>
     public static ClientEntityApi Api(EntityStore world, ArchetypeRegistry archetypes)
     {
-        var api = new ClientEntityApi(world, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes);
+        var api = new ClientEntityApi(world, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([]));
         new ClientEntityLifecycle(api, world, new EntityHandlerRegistry([], [], [])).Start();
         return api;
     }

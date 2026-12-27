@@ -6,6 +6,7 @@ using ReadyM.SDK.Chunks;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -255,6 +256,7 @@ public class ViewWritePolicyTests : IDisposable
             new FailOnErrorLogger<ClientEntityApi>(),
             _archetypes,
             _archetypes,
+            new ShapeMappingRegistry([]),
             new Directory(policy));
 
         var entity = _store.CreateEntity(new TelemetryComponent());

@@ -9,6 +9,7 @@ using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using IComponent = Friflo.Engine.ECS.IComponent;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Server;
 
@@ -86,7 +87,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void A_host_built_entity_runs_what_its_shapes_asked_for()
     {
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]));
         var entity = _store.CreateEntity(new StampedComponent());
 
         Created(api, entity, local: true);
@@ -100,7 +101,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_that_arrived_from_elsewhere_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]));
         var entity = _store.CreateEntity(new StampedComponent());
 
         Created(api, entity, local: false);
@@ -112,7 +113,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_carrying_nothing_a_mod_declared_is_left_alone()
     {
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]));
         var entity = _store.CreateEntity(new ChestComponent());
 
         Created(api, entity, local: true);
@@ -123,7 +124,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void One_that_arrived_from_elsewhere_still_runs_its_native_inits()
     {
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]));
         var entity = _store.CreateEntity(new StampedComponent());
         var init = new RecordingNativeInit();
         using var twin = Twin();
@@ -138,7 +139,7 @@ public class HostBuiltEntityTests : IDisposable
     [Fact]
     public void A_disposed_lifecycle_runs_nothing_more()
     {
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes);
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]));
         var entity = _store.CreateEntity(new StampedComponent());
         var init = new RecordingNativeInit();
         using var twin = Twin();

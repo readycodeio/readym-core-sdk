@@ -24,32 +24,6 @@ namespace ReadyM.SDK.Client;
 
 internal static class DependencyInjectionExtensions
 {
-    /// <summary>
-    /// Register data mappings declared in all loaded mods.
-    /// A game calls this once its mods are loaded and before anything reaches a sync point.
-    /// </summary>
-    /// <returns>How many sets of mappings were collected, which a game can log.</returns>
-    /// <remarks>
-    /// Collected once, so every mod has to have registered its own by the time this runs. A mod
-    /// entered through [ModEntry] registers them in its Register.
-    /// </remarks>
-    public static int ApplyShapeMappings(this IDependencyContainer container)
-    {
-        var mappings = new ShapeMappingRegistry();
-        var collected = 0;
-
-        foreach (var declared in container.ResolveAll<IShapeMappings>())
-        {
-            declared.Register(mappings);
-            collected++;
-        }
-
-        SyncExtensions.Use(mappings);
-
-        return collected;
-    }
-
-
     /// <summary>Builds the client's entity dispatch and subscribes it; the driver calls it once, before anything creates an entity.</summary>
     public static void StartEntityLifecycle(this IDependencyContainer container)
         => container.Resolve<ClientEntityLifecycle>().Start();
@@ -68,6 +42,7 @@ internal static class DependencyInjectionExtensions
     public static void RegisterSdk(this IDependencyContainer container)
     {
         container.RegisterSingleton<IEntities, ClientEntities>();
+        container.RegisterSingleton<ShapeMappingRegistry>();
         container.RegisterSingleton<ClientEntityApi>();
         container.RegisterMapping<IEntityApi, ClientEntityApi>();
         container.RegisterSingleton<EntityHandlerRegistry>();

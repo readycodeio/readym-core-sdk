@@ -5,6 +5,7 @@ using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
+using ReadyM.SDK.Client.Mapping;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -14,7 +15,7 @@ public class ClientEntityLifecycleTests : ClientSdkTest
     // A second api over the harness's world, which no lifecycle listens to yet
     private ClientEntityApi UnheardApi()
         => new(Store, new FailOnErrorLogger<ClientEntityApi>(), Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(),
-            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>());
+            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(), new ShapeMappingRegistry([]));
 
     private ClientEntityLifecycle Lifecycle(ClientEntityApi api)
         => new(api, Store, Container.Resolve<EntityHandlerRegistry>());
@@ -70,7 +71,7 @@ public class ClientEntityLifecycleTests : ClientSdkTest
         var store = new EntityStore();
         using var archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
         archetypes.SetThread(Thread.CurrentThread);
-        var api = new ClientEntityApi(store, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes);
+        var api = new ClientEntityApi(store, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([]));
         var lifecycle = new ClientEntityLifecycle(api, store, Container.Resolve<EntityHandlerRegistry>());
         lifecycle.Start();
         var crate = new ClientEntities(store, api).Create<Crateload>();
