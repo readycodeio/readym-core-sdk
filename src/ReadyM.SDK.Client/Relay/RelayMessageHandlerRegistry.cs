@@ -79,19 +79,30 @@ internal sealed class RelayMessageHandlerRegistry
         return Invoke(handlers, header, reader) | Invoke(AnyClientRpc, header, reader);
     }
 
-    /// <summary>Each handler reads the message from where it starts.</summary>
+    /// <summary>Each handler reads the message from where it starts, and runs also when one before it threw.</summary>
     private static bool Invoke<THeader>(Action<THeader, NetDataReader>? handlers, THeader header, NetDataReader reader)
     {
         if (handlers is null)
             return false;
 
         var position = reader.Position;
+        List<Exception>? errors = null;
 
         foreach (var handler in handlers.GetInvocationList())
         {
             reader.SetPosition(position);
-            ((Action<THeader, NetDataReader>)handler).Invoke(header, reader);
+            try
+            {
+                ((Action<THeader, NetDataReader>)handler).Invoke(header, reader);
+            }
+            catch (Exception ex)
+            {
+                (errors ??= []).Add(ex);
+            }
         }
+
+        if (errors is not null)
+            throw new AggregateException(errors);
 
         return true;
     }
