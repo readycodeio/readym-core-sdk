@@ -41,11 +41,11 @@ public readonly ref struct ScopedQuery<T1, T2>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;
@@ -154,11 +154,11 @@ public readonly ref struct ScopedQuery<T1, T2, T3>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;
@@ -269,11 +269,11 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;
@@ -386,11 +386,11 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;
@@ -505,11 +505,11 @@ public readonly ref struct ScopedQuery<T1, T2, T3, T4, T5, T6>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;

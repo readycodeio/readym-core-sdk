@@ -45,9 +45,9 @@ public readonly ref struct EntityQuery<T>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }

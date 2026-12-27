@@ -36,11 +36,11 @@ public readonly ref struct ScopedQuery<T> where T : struct, IArchetypeQueryable
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
         private readonly Scope _scope;
         private readonly DimensionId? _dimension;
 
-        internal EntityWalk(ServerEntityApi? api, Scope scope, DimensionId? dimension)
+        internal EntityWalk(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
         {
             _api = api;
             _scope = scope;

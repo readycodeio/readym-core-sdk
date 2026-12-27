@@ -42,9 +42,9 @@ public readonly ref struct EntityQuery<T1, T2>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }
@@ -149,9 +149,9 @@ public readonly ref struct EntityQuery<T1, T2, T3>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }
@@ -258,9 +258,9 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }
@@ -369,9 +369,9 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }
@@ -482,9 +482,9 @@ public readonly ref struct EntityQuery<T1, T2, T3, T4, T5, T6>
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
     {
-        private readonly ServerEntityApi? _api;
+        private readonly ModServerEntityApi? _api;
 
-        internal EntityWalk(ServerEntityApi? api)
+        internal EntityWalk(ModServerEntityApi? api)
         {
             _api = api;
         }
