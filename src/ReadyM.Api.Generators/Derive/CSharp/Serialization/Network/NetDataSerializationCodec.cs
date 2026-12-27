@@ -1,7 +1,7 @@
 using System;
 using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
 
 internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
 {
@@ -40,22 +40,11 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
         context.AppendLine($"{context.State.CurrentVar}.Deserialize(reader);");
     }
 
-    // Ids and vectors have nothing to ask the context for
-    public void WriteSelf(CSharpEmitSerializeContext context)
-        => context.AppendLine(SerializationHelper.IsINetworkSerializable(context.State.CurrentType)
-            ? $"{context.State.CurrentVar}.WriteNetwork(writer, in context);"
-            : $"{context.State.CurrentVar}.Serialize(writer);");
+    public void WriteSerializable(CSharpEmitSerializeContext context)
+        => context.AppendLine($"{context.State.CurrentVar}.WriteNetwork(writer, in context);");
 
-    public void ReadSelf(CSharpEmitDeserializeContext context)
-        => context.AppendLine(SerializationHelper.IsINetworkSerializable(context.State.CurrentType)
-            ? $"{context.State.CurrentVar}.ReadNetwork(reader, in context);"
-            : $"{context.State.CurrentVar}.Deserialize(reader);");
-
-    public void WriteEntityRef(CSharpEmitSerializeContext context)
-        => context.AppendLine("throw new System.NotSupportedException(\"Entity references are not supported in networked serialization; reference entities by NetworkId.\");");
-
-    public void ReadEntityRef(CSharpEmitDeserializeContext context)
-        => context.AppendLine("throw new System.NotSupportedException(\"Entity references are not supported in networked serialization; reference entities by NetworkId.\");");
+    public void ReadSerializable(CSharpEmitDeserializeContext context)
+        => context.AppendLine($"{context.State.CurrentVar}.ReadNetwork(reader, in context);");
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
     {

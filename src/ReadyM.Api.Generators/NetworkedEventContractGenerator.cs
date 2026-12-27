@@ -229,7 +229,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             }
             else if (SerializationHelper.IsVectorLike(member.Type))
             {
-                sb.AppendLine($"        {VectorSerialization}.Serialize({member.Name}, writer);");
+                sb.AppendLine($"        {VectorSerialization}.WriteNetwork({member.Name}, writer, in context);");
             }
             else if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
             {
@@ -368,7 +368,7 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             else if (SerializationHelper.IsVectorLike(member.Type))
             {
                 sb.AppendLine($"        var {Local(member)} = default({member.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)});");
-                sb.AppendLine($"        {VectorSerialization}.Deserialize(ref {Local(member)}, reader);");
+                sb.AppendLine($"        {VectorSerialization}.ReadNetwork(ref {Local(member)}, reader, in context);");
             }
             else if (SerializationHelper.IsINetworkSerializable(member.Type))
             {

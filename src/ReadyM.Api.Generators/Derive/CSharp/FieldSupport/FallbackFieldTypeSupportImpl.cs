@@ -14,8 +14,8 @@ internal class FallbackFieldTypeSupportImpl : CSharpFieldTypeSupportImplBase
         => context.Append("false /* invalid field */");
 
     protected override void EmitGetterBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
-        => context.Append($"throw new System.NotSupportedException(\"No support for field type {symbol.ToDisplayString()}\");");
+        => context.AppendLine($"#error {context.Field}: type '{symbol.ToDisplayString()}' is not supported for a component field");
 
     protected override void EmitSetterBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool fromApi = false)
-        => context.Append($"throw new System.NotSupportedException(\"No support for field type {symbol.ToDisplayString()}\");");
+        => context.AppendLine($"#error {context.Field}: type '{symbol.ToDisplayString()}' is not supported for a component field");
 }

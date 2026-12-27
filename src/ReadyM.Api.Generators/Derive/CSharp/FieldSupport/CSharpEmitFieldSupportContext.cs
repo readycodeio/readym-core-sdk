@@ -19,6 +19,10 @@ internal class CSharpEmitFieldSupportContext(
     public string TypeName
         => Model.Source.Name;
 
+    /// <summary>The component and field, for errors.</summary>
+    public string Field
+        => $"{TypeName}.{Member.Source.Name}";
+
     public string CurrentMaskVar { get; private set; } = "_dirtyMask";
     public string CurrentApiMaskVar { get; private set; } = "_apiMask";
 
@@ -40,7 +44,7 @@ internal class CSharpEmitFieldSupportContext(
     {
         using (State.WithCurrent(varName, varType))
         {
-            var nestedContext = new CSharpEmitSerializeContext(State, serializeVisitor, codec);
+            var nestedContext = new CSharpEmitSerializeContext(State, serializeVisitor, codec, Field);
             serializeVisitor.Visit(varType, nestedContext);
         }
     }
@@ -49,7 +53,7 @@ internal class CSharpEmitFieldSupportContext(
     {
         using (State.WithCurrent(varName, varType))
         {
-            var nestedContext = new CSharpEmitDeserializeContext(State, deserializeVisitor, codec);
+            var nestedContext = new CSharpEmitDeserializeContext(State, deserializeVisitor, codec, Field);
             deserializeVisitor.Visit(varType, nestedContext);
         }
     }

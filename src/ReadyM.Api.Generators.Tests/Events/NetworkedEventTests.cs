@@ -359,8 +359,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
             }
             """));
 
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.Serialize(Where, writer);", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.Deserialize(ref readWhere, reader);", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.WriteNetwork(Where, writer, in context);", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.ReadNetwork(ref readWhere, reader, in context);", generated);
         Assert.DoesNotContain("writer.Put(Where)", generated);
     }
 

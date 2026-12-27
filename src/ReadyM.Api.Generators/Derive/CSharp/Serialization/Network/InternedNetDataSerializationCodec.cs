@@ -1,6 +1,6 @@
 using System;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
 
 /// <summary>
 /// The network codec for a field marked [Interned]: strings go through InternedStringSerializationExtensions, everything else is unchanged.
@@ -21,11 +21,8 @@ internal sealed class InternedNetDataSerializationCodec(ICSharpSerializationCode
     public void WriteEnum(CSharpEmitSerializeContext context) => inner.WriteEnum(context);
     public void ReadEnum(CSharpEmitDeserializeContext context) => inner.ReadEnum(context);
 
-    public void WriteSelf(CSharpEmitSerializeContext context) => inner.WriteSelf(context);
-    public void ReadSelf(CSharpEmitDeserializeContext context) => inner.ReadSelf(context);
-
-    public void WriteEntityRef(CSharpEmitSerializeContext context) => inner.WriteEntityRef(context);
-    public void ReadEntityRef(CSharpEmitDeserializeContext context) => inner.ReadEntityRef(context);
+    public void WriteSerializable(CSharpEmitSerializeContext context) => inner.WriteSerializable(context);
+    public void ReadSerializable(CSharpEmitDeserializeContext context) => inner.ReadSerializable(context);
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
         => inner.SerializeCollection(context, sourceVar, iterVar, emitElement);

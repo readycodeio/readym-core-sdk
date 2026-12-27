@@ -2,7 +2,7 @@ using System;
 using Microsoft.CodeAnalysis;
 using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Save;
 
 /// <summary>
 /// The save codec: writes into the format-neutral ISaveWriter/ISaveReader.
@@ -59,16 +59,10 @@ internal sealed class SaveSerializationCodec : ICSharpSerializationCodec
         context.AppendLine("reader.EndObject();");
     }
 
-    public void WriteSelf(CSharpEmitSerializeContext context)
+    public void WriteSerializable(CSharpEmitSerializeContext context)
         => context.AppendLine($"{context.State.CurrentVar}.WriteSave(writer, in context);");
 
-    public void ReadSelf(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, in context);");
-
-    public void WriteEntityRef(CSharpEmitSerializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar}.WriteSave(writer, in context);");
-
-    public void ReadEntityRef(CSharpEmitDeserializeContext context)
+    public void ReadSerializable(CSharpEmitDeserializeContext context)
         => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, in context);");
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
@@ -163,6 +157,7 @@ internal sealed class SaveSerializationCodec : ICSharpSerializationCodec
             SpecialType.System_UInt64 => "ReadULong",
             SpecialType.System_Single => "ReadFloat",
             SpecialType.System_Double => "ReadDouble",
+            SpecialType.System_Char => "ReadChar",
             SpecialType.System_String => "ReadString",
             _ => throw new ArgumentException($"Unsupported save primitive: {specialType}"),
         };

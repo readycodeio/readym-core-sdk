@@ -2,6 +2,11 @@
 
 namespace ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
 
+/// <summary>
+/// How one kind of field behaves in a networked component: its getter, setter, dirty flag and delta. It never decides how the
+/// value is written: it asks the context to serialize the value, which goes to the
+/// <see cref="Serialization.ICSharpTypeSerializationImpl"/> for its type.
+/// </summary>
 internal interface ICSharpFieldTypeSupportImpl : IDeriveSupportImplBase<ITypeSymbol>
 {
     void EmitDirtyMethods(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
