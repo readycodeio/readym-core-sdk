@@ -27,6 +27,7 @@ internal class ApplyDeltaJob<T>(
     private static readonly bool ServerAuthoritative = typeof(IServerAuthoritative).IsAssignableFrom(typeof(T));
 
     private readonly NetworkSerializationContext _context = context;
+    private readonly NetworkSerializationContext _skipping = context with { Entities = null };
 
     [ThreadStatic]
     private static T _skipInstance;
@@ -45,7 +46,7 @@ internal class ApplyDeltaJob<T>(
             if (!netEntity.TryGetEntityByNetworkId(netId, out var entity))
             {
                 // entity is dead or unknown, skip
-                _skipInstance.ReadDelta(reader, in _context);
+                _skipInstance.ReadDelta(reader, in _skipping);
                 continue;
             }
 
@@ -54,7 +55,7 @@ internal class ApplyDeltaJob<T>(
             if (authoritativeSender.HasValue && owner != authoritativeSender.Value)
             {
                 // Non-owner sender: consume the bytes to stay aligned, but do not apply/relay.
-                _skipInstance.ReadDelta(reader, in _context);
+                _skipInstance.ReadDelta(reader, in _skipping);
                 continue;
             }
 
@@ -62,7 +63,7 @@ internal class ApplyDeltaJob<T>(
             {
                 // Server-authoritative component: consume the bytes to stay aligned, but do not apply/relay.
                 logger.LogWarning("Dropping delta for server-authoritative {Component} entity {NetId} from client {Sender}", typeof(T).Name, netId, authoritativeSender.Value);
-                _skipInstance.ReadDelta(reader, in _context);
+                _skipInstance.ReadDelta(reader, in _skipping);
                 continue;
             }
 

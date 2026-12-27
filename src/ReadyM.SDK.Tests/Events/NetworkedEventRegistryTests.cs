@@ -7,6 +7,7 @@ using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.RPC;
@@ -137,6 +138,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton(rpc);
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
+        container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         container.RegisterSingleton<INetworkedEventEntityReader>(
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(

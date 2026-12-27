@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
@@ -31,6 +32,7 @@ public sealed class ServerRpcLateBindTests : IDisposable
         _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
         _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
+        _container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
 
         ServerRpcHandlersBase.Register<Handlers>(_container);
     }
@@ -90,6 +92,7 @@ public sealed class ServerRpcLateBindTests : IDisposable
         Assert.Same(_container.Resolve<RpcApi>(), handlers.BoundRpc);
         Assert.Same(_container.Resolve<IRelaySerializer>(), handlers.BoundSerializer);
         Assert.Same(_container.Resolve<IInternedStringIndex>(), handlers.BoundInternedStrings);
+        Assert.Same(_container.Resolve<INetworkedEntityManager>(), handlers.BoundNetworkedEntities);
         Assert.Same(_container.Resolve<IEntityApi>(), handlers.Entities);
         Assert.Same(_container.Resolve<ILogger>(), handlers.Logger);
     }
@@ -106,6 +109,8 @@ public sealed class ServerRpcLateBindTests : IDisposable
         public IRelaySerializer BoundSerializer => Serializer;
 
         public IInternedStringIndex BoundInternedStrings => SerializationContext.InternedStrings;
+
+        public INetworkedEntityManager? BoundNetworkedEntities => SerializationContext.Entities;
 
         public int Started { get; private set; }
 

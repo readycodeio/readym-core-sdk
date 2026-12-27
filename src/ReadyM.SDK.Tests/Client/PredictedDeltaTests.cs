@@ -30,7 +30,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// </summary>
 public class PredictedDeltaTests : IDisposable
 {
-    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+    private static readonly NetworkSerializationContext Context = new(
+        new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger(), nameof(PredictedDeltaTests));
 
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
 

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Serialization;
@@ -47,13 +48,14 @@ public abstract class RpcBase : IHostedService
         IRpcClient relayClient,
         IRelaySerializer serializer,
         IInternedStringIndex internedStrings,
+        INetworkedEntityManager networkedEntities,
         IEntityApi entities,
         ILogger logger,
         PendingActionScheduler<CommandBufferSynced> scheduler)
     {
         RelayClient = relayClient;
         Serializer = serializer;
-        SerializationContext = new NetworkSerializationContext(internedStrings);
+        SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
         Scheduler = scheduler;
@@ -64,7 +66,7 @@ public abstract class RpcBase : IHostedService
     public static void Register<THandlers>(IDependencyContainer services) where THandlers : RpcBase
         => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
             r.Resolve<IRpcClient>(), r.Resolve<IRelaySerializer>(), r.Resolve<IInternedStringIndex>(),
-            r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
+            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
             r.Resolve<ReceiveSystem>().Scheduler));
 
     /// <summary>

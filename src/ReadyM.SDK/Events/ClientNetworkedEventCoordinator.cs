@@ -1,9 +1,11 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Serialization;
@@ -22,11 +24,13 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEventEntityReader entities,
     PredictedRaiseRegistry predictedRaises,
     IInternedStringIndex internedStrings,
+    INetworkedEntityManager networkedEntities,
+    ILogger logger,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler)
     : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
     where T : struct, INetworkedEvent
 {
-    private readonly NetworkSerializationContext _context = new(internedStrings);
+    private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;

@@ -2,6 +2,7 @@
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -12,7 +13,8 @@ namespace ReadyM.SDK.Tests.Client;
 /// </summary>
 public class ReplicationRoundTripTests : ClientSdkTest
 {
-    private static readonly NetworkSerializationContext Context = new(new StubInternedStrings());
+    private static readonly NetworkSerializationContext Context = new(
+        new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger(), nameof(ReplicationRoundTripTests));
 
     private static byte[] Snapshot<T>(in T component) where T : struct, global::ReadyM.Api.Multiplayer.ECS.Components.INetworkedComponent
     {

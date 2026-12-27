@@ -4,10 +4,12 @@ using System.Collections.Generic;
 using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Jobs;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Interning;
@@ -201,13 +203,15 @@ internal abstract class SendComponentDeltaSystemBase<T> : SendComponentDeltaSyst
         NetworkedComponentId componentId,
         bool clearFlags,
         PredictionDeltaHooks<T>? predictionHooks,
-        IInternedStringIndex internedStrings)
+        IInternedStringIndex internedStrings,
+        INetworkedEntityManager entities,
+        ILogger logger)
         : base(networkTime, componentId)
     {
         Filter.AllComponents(ComponentTypes.Get<T>());
         _predictionHooks = predictionHooks;
         _clearFlags = clearFlags;
-        _context = new NetworkSerializationContext(internedStrings);
+        _context = new NetworkSerializationContext(internedStrings, entities, logger, typeof(T).Name);
         _queryCache = new QueryCacheHelper<SendContext, Entity?, ArchetypeQuery<MetadataComponent, T>>(
             context => context.ScopeEntity,
             context =>

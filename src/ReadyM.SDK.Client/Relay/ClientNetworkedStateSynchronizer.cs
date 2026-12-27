@@ -45,7 +45,8 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             {
                 owner.Logger.LogTrace("Registering client send for: {ComponentType} with ID {Id}", typeof(T).Name, id);
                 owner.SendSystemGroup.Add(new ClientSendComponentDeltaSystem<T>(
-                    id, owner._netTime, deliveryMethod, owner.RelayClient, owner._predictionHooks.For<T>(), owner._internedStrings));
+                    id, owner._netTime, deliveryMethod, owner.RelayClient, owner._predictionHooks.For<T>(), owner._internedStrings,
+                    owner.NetEntity, owner.Logger));
             }
 
             owner._clearDirtySystemGroup.Add(new ClearDirtySystem<T>());

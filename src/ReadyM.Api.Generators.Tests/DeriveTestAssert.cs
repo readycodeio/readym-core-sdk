@@ -2,6 +2,7 @@
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Serialization;
+using ReadyM.SDK.TestHarness;
 using Xunit;
 
 namespace ReadyM.Api.Generators.Tests;
@@ -217,7 +218,7 @@ internal static class DeriveTestAssert
     }
 
     private static NetworkSerializationContext ContextOf(IInternedStringIndex? internedStrings)
-        => internedStrings is null ? NoInternedStrings.Context : new NetworkSerializationContext(internedStrings);
+        => new(internedStrings ?? new NoInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger(), nameof(DeriveTestAssert));
 
     public static void SkipDeltaOfType(Type componentType, byte[] bytes)
     {

@@ -12,6 +12,7 @@ using Xunit;
 using ReadyM.Native.Container;
 using ReadyM.Native.LowLevel;
 using ReadyM.Native.Serialization;
+using ReadyM.SDK.TestHarness;
 using static ReadyM.Api.Generators.Tests.DeriveTestAssert;
 
 namespace ReadyM.Api.Generators.Tests;
@@ -242,7 +243,7 @@ public partial struct UninternedComponent : INetworkedComponent
 
         var reader = new NetDataReader(bytes);
         using (ApplyDeltaScope(currentTime: 100, lastObserved: 40, changes))
-            Invoke(receiver, 3, method, reader, new NetworkSerializationContext(client), 1);
+            Invoke(receiver, 3, method, reader, new NetworkSerializationContext(client, new FakeNetworkedEntities(), _log, "InternedComponent"), 1);
 
         Assert.True(reader.EndOfData);
         AssertValues(receiver, 7, Run, [Moving], Plain);

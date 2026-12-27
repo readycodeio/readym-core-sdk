@@ -167,7 +167,9 @@ public class NetworkedEventCoordinatorTests : IDisposable
             new ServerNetworkedEventPolicy(scopes),
             scopes,
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()),
-            new StubInternedStrings());
+            new StubInternedStrings(),
+            new FakeNetworkedEntities(),
+            new FailOnErrorLogger());
     }
 
     private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Policy.Anyone, mods);
@@ -177,7 +179,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
-            new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(), _ecs);
+            new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
+            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
 
         coordinator.OnScopeStart();
 

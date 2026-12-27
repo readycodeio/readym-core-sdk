@@ -2,6 +2,7 @@
 using DryIoc;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
+using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
@@ -31,11 +32,17 @@ public abstract class ServerRpcHandlersBase : IHostedService
     internal ILogger Logger { get; private set; } = null!;
 
     /// <summary>Hands the class what its author left out of its constructor, right after DI built it.</summary>
-    internal void LateBind(RpcApi rpc, IRelaySerializer serializer, IInternedStringIndex internedStrings, IEntityApi entities, ILogger logger)
+    internal void LateBind(
+        RpcApi rpc,
+        IRelaySerializer serializer,
+        IInternedStringIndex internedStrings,
+        INetworkedEntityManager networkedEntities,
+        IEntityApi entities,
+        ILogger logger)
     {
         Rpc = rpc;
         Serializer = serializer;
-        SerializationContext = new NetworkSerializationContext(internedStrings);
+        SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
     }
@@ -44,8 +51,8 @@ public abstract class ServerRpcHandlersBase : IHostedService
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void Register<THandlers>(IDependencyContainer services) where THandlers : ServerRpcHandlersBase
         => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
-            r.Resolve<RpcApi>(), r.Resolve<IRelaySerializer>(), r.Resolve<IInternedStringIndex>(), r.Resolve<IEntityApi>(),
-            r.Resolve<ILogger>()));
+            r.Resolve<RpcApi>(), r.Resolve<IRelaySerializer>(), r.Resolve<IInternedStringIndex>(),
+            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>()));
 
     protected abstract void InitRpc();
     protected abstract void DeInitRpc();
