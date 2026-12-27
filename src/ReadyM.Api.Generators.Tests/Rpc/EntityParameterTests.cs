@@ -99,9 +99,9 @@ public class EntityParameterTests(ITestOutputHelper output)
         }
         """;
 
-    private const string Codec = "global::ReadyM.SDK.Entities.RpcEntityCodec";
+    private const string EntitySerialization = "global::ReadyM.SDK.Entities.RpcEntitySerializationHelper";
 
-    private const string ServerCodec = "global::ReadyM.SDK.Server.Entities.ServerRpcEntityCodec";
+    private const string ServerEntitySerialization = "global::ReadyM.SDK.Server.Entities.ServerRpcEntitySerializationHelper";
 
     // -- the mod's side of it --------------------------------------------------------------------------
 
@@ -131,11 +131,11 @@ public class EntityParameterTests(ITestOutputHelper output)
         var server = Generated(RunServer());
         var client = Generated(RunClient());
 
-        Assert.Contains($"{Codec}.Write(writer, hero, \"hero\");", server);
-        Assert.Contains($"{Codec}.WriteOptional(writer, other, \"other\");", server);
-        Assert.Contains($"{Codec}.Write(__writer, hero, \"hero\");", client);
-        Assert.Contains($"{Codec}.WriteOptional(__writer, vitals, \"vitals\");", client);
-        Assert.Contains($"{Codec}.Write(__writer, attacker, \"attacker\");", client);
+        Assert.Contains($"{EntitySerialization}.Write(writer, hero, \"hero\");", server);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(writer, other, \"other\");", server);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, \"hero\");", client);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, vitals, \"vitals\");", client);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, attacker, \"attacker\");", client);
     }
 
     /// <summary>The server handles a message on the thread its world changes on, so it looks up as it reads.</summary>
@@ -145,10 +145,10 @@ public class EntityParameterTests(ITestOutputHelper output)
         var server = Generated(RunServer());
 
         Assert.Contains(
-            $"if (!{ServerCodec}.TryRead(this, reader, out global::Other.Common.Hero hero, \"Referee.OnAsk\", \"hero\"))\n                    break;",
+            $"if (!{ServerEntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero hero, \"Referee.OnAsk\", \"hero\"))\n                    break;",
             server);
         Assert.Contains(
-            $"if (!{ServerCodec}.TryReadOptional(this, reader, out global::Other.Common.Vitals? vitals, \"Referee.OnAsk\", \"vitals\"))\n                    break;",
+            $"if (!{ServerEntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Vitals? vitals, \"Referee.OnAsk\", \"vitals\"))\n                    break;",
             server);
     }
 
@@ -166,14 +166,14 @@ public class EntityParameterTests(ITestOutputHelper output)
         var copy = hit.IndexOf("var __payload = reader.GetRemainingBytes();", StringComparison.Ordinal);
         var gameThread = hit.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
         var read = hit.IndexOf(
-            $"if (!{Codec}.TryRead(this, __reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
+            $"if (!{EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
             StringComparison.Ordinal);
         var handler = hit.IndexOf("OnHit(sender, attacker, target, damage);", StringComparison.Ordinal);
 
         Assert.True(copy >= 0 && copy < gameThread, "the message is copied before the game thread");
         Assert.True(read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
         Assert.Contains(
-            $"if (!{Codec}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
+            $"if (!{EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
             hit);
         Assert.Contains("var damage = __reader.GetInt();", hit);
     }
@@ -204,7 +204,7 @@ public class EntityParameterTests(ITestOutputHelper output)
             """));
 
         Assert.Contains("RunOnGameThread(() => OnTell(value));", client);
-        Assert.DoesNotContain("RpcEntityCodec", client);
+        Assert.DoesNotContain("RpcEntitySerializationHelper", client);
     }
 
     // -- what cannot be sent -------------------------------------------------------------------------

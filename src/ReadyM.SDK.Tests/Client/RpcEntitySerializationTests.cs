@@ -26,7 +26,7 @@ namespace ReadyM.SDK.Tests.Client;
 /// What generated RPC code does with a shape parameter: writes its entity's network id, and on the other end finds the
 /// entity by it and hands it over as the shape the handler takes, or says why it skipped the handler.
 /// </summary>
-public class RpcEntityCodecTests : IDisposable
+public class RpcEntitySerializationTests : IDisposable
 {
     private readonly TestContainer _container;
 
@@ -34,7 +34,7 @@ public class RpcEntityCodecTests : IDisposable
     private readonly LocalPlayer _player = new();
     private readonly Warnings _warnings = new();
 
-    public RpcEntityCodecTests()
+    public RpcEntitySerializationTests()
     {
         _container = new TestContainer();
         _container.Init();
@@ -55,8 +55,8 @@ public class RpcEntityCodecTests : IDisposable
         _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
 
         // The test assembly's entity handlers, native inits and services, as the client's scan registers them
-        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(RpcEntityCodecTests).Assembly);
-        GeneratedShapes.RegisterServicesFixMe(_container, typeof(RpcEntityCodecTests).Assembly);
+        GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(RpcEntitySerializationTests).Assembly);
+        GeneratedShapes.RegisterServicesFixMe(_container, typeof(RpcEntitySerializationTests).Assembly);
         _container.RegisterSingleton<EntityHandlerRegistry>();
         _container.RegisterSingleton<ClientEntityLifecycle>();
 
@@ -104,9 +104,9 @@ public class RpcEntityCodecTests : IDisposable
     public void An_entity_arrives_as_the_same_entity()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.Write(w, rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.True(RpcEntityCodec.TryRead(Rpc, message, out Rig found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found).RawEntity);
     }
 
@@ -115,18 +115,18 @@ public class RpcEntityCodecTests : IDisposable
     public void An_entity_arrives_as_a_mixin_it_carries()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.Write(w, rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.True(RpcEntityCodec.TryRead(Rpc, message, out Telemetry found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, message, out Telemetry found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found).RawEntity);
     }
 
     [Fact]
     public void Null_arrives_as_null_without_a_warning()
     {
-        var message = Sent(w => RpcEntityCodec.WriteOptional(w, (Rig?)null, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)null, "rig"));
 
-        Assert.True(RpcEntityCodec.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
         Assert.Null(found);
         Assert.Empty(_warnings.Messages);
     }
@@ -135,9 +135,9 @@ public class RpcEntityCodecTests : IDisposable
     public void A_nullable_parameter_sent_with_an_entity_arrives_with_it()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.WriteOptional(w, (Rig?)rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)rig, "rig"));
 
-        Assert.True(RpcEntityCodec.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found!.Value).RawEntity);
     }
 
@@ -148,13 +148,13 @@ public class RpcEntityCodecTests : IDisposable
         var rig = Entities.Create<Rig>();
         var reader = Sent(w =>
         {
-            RpcEntityCodec.WriteOptional(w, (Rig?)null, "none");
-            RpcEntityCodec.Write(w, rig, "rig");
+            RpcEntitySerializationHelper.WriteOptional(w, (Rig?)null, "none");
+            RpcEntitySerializationHelper.Write(w, rig, "rig");
             w.Put(42);
         });
 
-        Assert.True(RpcEntityCodec.TryReadOptional(Rpc, reader, out Rig? _, "OnRig", "none"));
-        Assert.True(RpcEntityCodec.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, reader, out Rig? _, "OnRig", "none"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
         Assert.Equal(42, reader.GetInt());
     }
 
@@ -165,12 +165,12 @@ public class RpcEntityCodecTests : IDisposable
         var rig = Entities.Create<Rig>();
         var reader = Sent(w =>
         {
-            RpcEntityCodec.Write(w, rig, "rig");
+            RpcEntitySerializationHelper.Write(w, rig, "rig");
             w.Put(42);
         });
         Entities.Delete(rig);
 
-        Assert.False(RpcEntityCodec.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
         Assert.Equal(42, reader.GetInt());
     }
 
@@ -180,9 +180,9 @@ public class RpcEntityCodecTests : IDisposable
     public void An_entity_of_another_shape_skips_the_handler()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.Write(w, rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.False(RpcEntityCodec.TryRead(Rpc, message, out Signpost _, "OnSign", "post"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Signpost _, "OnSign", "post"));
         Assert.Contains(_warnings.Messages, m => m.Contains("OnSign") && m.Contains("post") && m.Contains(nameof(Signpost)));
     }
 
@@ -190,10 +190,10 @@ public class RpcEntityCodecTests : IDisposable
     public void An_entity_gone_by_the_time_it_arrives_skips_the_handler()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.Write(w, rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
         Entities.Delete(rig);
 
-        Assert.False(RpcEntityCodec.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
         Assert.Single(_warnings.Messages);
     }
 
@@ -201,10 +201,10 @@ public class RpcEntityCodecTests : IDisposable
     public void A_nullable_parameter_naming_a_missing_entity_skips_the_handler()
     {
         var rig = Entities.Create<Rig>();
-        var message = Sent(w => RpcEntityCodec.WriteOptional(w, (Rig?)rig, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)rig, "rig"));
         Entities.Delete(rig);
 
-        Assert.False(RpcEntityCodec.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
         Assert.Null(found);
         Assert.Single(_warnings.Messages);
     }
@@ -213,9 +213,9 @@ public class RpcEntityCodecTests : IDisposable
     [Fact]
     public void A_required_parameter_that_arrives_as_null_skips_the_handler()
     {
-        var message = Sent(w => RpcEntityCodec.WriteOptional(w, (Rig?)null, "rig"));
+        var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)null, "rig"));
 
-        Assert.False(RpcEntityCodec.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
         Assert.Single(_warnings.Messages);
     }
 
@@ -224,7 +224,7 @@ public class RpcEntityCodecTests : IDisposable
     [Fact]
     public void A_shape_with_no_entity_behind_it_cannot_be_sent()
     {
-        var thrown = Assert.Throws<InvalidOperationException>(() => RpcEntityCodec.Write(new NetDataWriter(), default(Rig), "rig"));
+        var thrown = Assert.Throws<InvalidOperationException>(() => RpcEntitySerializationHelper.Write(new NetDataWriter(), default(Rig), "rig"));
 
         Assert.Contains("'rig'", thrown.Message);
     }
@@ -235,13 +235,13 @@ public class RpcEntityCodecTests : IDisposable
         var rig = Entities.Create<Rig>();
         Entities.Delete(rig);
 
-        Assert.Throws<InvalidOperationException>(() => RpcEntityCodec.WriteOptional(new NetDataWriter(), (Rig?)rig, "rig"));
+        Assert.Throws<InvalidOperationException>(() => RpcEntitySerializationHelper.WriteOptional(new NetDataWriter(), (Rig?)rig, "rig"));
     }
 
     /// <summary>The generator refuses a shape like this in a contract; this is what it would have run into.</summary>
     [Fact]
     public void A_local_entity_cannot_be_sent()
-        => Assert.Throws<InvalidOperationException>(() => RpcEntityCodec.Write(new NetDataWriter(), Entities.Create<Prop>(), "prop"));
+        => Assert.Throws<InvalidOperationException>(() => RpcEntitySerializationHelper.Write(new NetDataWriter(), Entities.Create<Prop>(), "prop"));
 
     /// <summary>Handlers that never register for anything, which is all a read needs of them.</summary>
     private sealed class Handlers : RpcBase

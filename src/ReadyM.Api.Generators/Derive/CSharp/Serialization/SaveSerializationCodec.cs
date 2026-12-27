@@ -66,10 +66,10 @@ internal sealed class SaveSerializationCodec : ICSharpSerializationCodec
         => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, in context);");
 
     public void WriteEntityRef(CSharpEmitSerializeContext context)
-        => context.AppendLine($"SaveEntityRefCodec.Write(writer, {context.State.CurrentVar}, in context);");
+        => context.AppendLine($"{context.State.CurrentVar}.WriteSave(writer, in context);");
 
     public void ReadEntityRef(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar} = SaveEntityRefCodec.Read(reader, in context);");
+        => context.AppendLine($"{context.State.CurrentVar}.ReadSave(reader, in context);");
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
     {

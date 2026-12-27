@@ -8,9 +8,9 @@ namespace ReadyM.Api.Saves;
 /// <summary>Writes an entity as its persistent id, and reads it back. Called by generated code.</summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public static class SaveEntityRefCodec
+public static class EntityRefSaveExtensions
 {
-    public static void Write(ISaveWriter writer, Entity entity, in SaveSerializationContext context)
+    public static void WriteSave(this in Entity entity, ISaveWriter writer, in SaveSerializationContext context)
     {
         var id = PersistentId.None;
         if (!entity.IsNull)
@@ -28,22 +28,23 @@ public static class SaveEntityRefCodec
         id.WriteSave(writer, in context);
     }
 
-    public static Entity Read(ISaveReader reader, in SaveSerializationContext context)
+    public static void ReadSave(this ref Entity entity, ISaveReader reader, in SaveSerializationContext context)
     {
         var id = default(PersistentId);
         id.ReadSave(reader, in context);
         if (id == PersistentId.None)
-            return default;
+        {
+            entity = default;
+            return;
+        }
 
-        var entity = context.Loaded!.Resolve(id);
+        entity = context.Loaded!.Resolve(id);
         if (entity.IsNull)
             entity = ResolveFromWorld(id, in context);
 
         if (entity.IsNull)
             context.Diagnostics.Report(new SaveDiagnostic(
                 SaveDiagnosticPhase.Load, SaveDiagnosticCode.UnresolvedEntityReference, id, null, null));
-
-        return entity;
     }
 
     private static Entity ResolveFromWorld(PersistentId id, in SaveSerializationContext context)

@@ -3,17 +3,17 @@ using System;
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
 /// <summary>
-/// The network codec for a field marked [Interned]: strings go through InternedStringCodec, everything else is unchanged.
+/// The network codec for a field marked [Interned]: strings go through InternedStringSerializationExtensions, everything else is unchanged.
 /// </summary>
 internal sealed class InternedNetDataSerializationCodec(ICSharpSerializationCodec inner) : ICSharpSerializationCodec
 {
-    private const string Codec = "global::ReadyM.Api.Multiplayer.Interning.InternedStringCodec";
+    private const string InternedStringSerialization = "global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions";
 
     public void WriteNativeString(CSharpEmitSerializeContext context)
-        => context.AppendLine($"{Codec}.Write(writer, in {context.State.CurrentVar}, in context);");
+        => context.AppendLine($"{InternedStringSerialization}.SerializeInterned(in {context.State.CurrentVar}, writer, in context);");
 
     public void ReadNativeString(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{Codec}.Read(reader, ref {context.State.CurrentVar}, in context);");
+        => context.AppendLine($"{InternedStringSerialization}.DeserializeInterned(ref {context.State.CurrentVar}, reader, in context);");
 
     public void WritePrimitive(CSharpEmitSerializeContext context) => inner.WritePrimitive(context);
     public void ReadPrimitive(CSharpEmitDeserializeContext context) => inner.ReadPrimitive(context);

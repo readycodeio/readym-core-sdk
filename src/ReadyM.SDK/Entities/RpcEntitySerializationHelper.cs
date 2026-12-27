@@ -15,7 +15,7 @@ namespace ReadyM.SDK.Entities;
 /// generator only lets shapes through that can be on the network.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public static class RpcEntityCodec
+public static class RpcEntitySerializationHelper
 {
     private const byte Absent = 0;
     private const byte Present = 1;

@@ -10,10 +10,10 @@ namespace ReadyM.Api.Generators;
 /// </summary>
 internal static class RpcEntityParams
 {
-    public const string Codec = "global::ReadyM.SDK.Entities.RpcEntityCodec";
+    public const string EntitySerialization = "global::ReadyM.SDK.Entities.RpcEntitySerializationHelper";
 
-    /// <summary>Where the server reads, since the codec's reads take the client's handler base.</summary>
-    public const string ServerCodec = "global::ReadyM.SDK.Server.Entities.ServerRpcEntityCodec";
+    /// <summary>Where the server reads, since the reads of <see cref="EntitySerialization"/> take the client's handler base.</summary>
+    public const string ServerEntitySerialization = "global::ReadyM.SDK.Server.Entities.ServerRpcEntitySerializationHelper";
 
     /// <summary>Whether a parameter is an archetype or a mixin, or a nullable one, which is then optional.</summary>
     public static bool IsShape(ITypeSymbol type, out INamedTypeSymbol shape, out bool optional)
