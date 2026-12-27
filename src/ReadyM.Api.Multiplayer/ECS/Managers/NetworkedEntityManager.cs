@@ -210,6 +210,24 @@ internal sealed class NetworkedEntityManager : INetworkedEntityManager, IDisposa
         }
     }
 
+    public NetworkId GetNetworkId(RawEntity entity)
+    {
+        var found = _world.GetEntityByRawEntity(entity);
+        return !found.IsNull && found.TryGetComponent<MetadataComponent>(out var meta) ? meta.NetId : default;
+    }
+
+    public bool TryGetEntity(NetworkId netId, out RawEntity entity)
+    {
+        if (!TryGetEntityByNetworkId(netId, out var found))
+        {
+            entity = default;
+            return false;
+        }
+
+        entity = found.Value.RawEntity;
+        return true;
+    }
+
     public void DeleteEntitiesInScope(Entity scopeEntity, bool skipSync, bool deleteScopeEntity)
     {
         if (!scopeEntity.Tags.Has<ScopeEntityTag>())

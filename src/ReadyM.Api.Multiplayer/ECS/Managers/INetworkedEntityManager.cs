@@ -27,6 +27,13 @@ internal interface INetworkedEntityManager
     /// </summary>
     void MoveToScope(Entity entity, Entity? scopeEntity);
     bool TryGetEntityByNetworkId(NetworkId netId, [NotNullWhen(true)] out Entity? entity);
+
+    /// <summary>The entity's network id; the default for none, and for one that is deleted or not networked.</summary>
+    NetworkId GetNetworkId(RawEntity entity);
+
+    /// <summary>The entity with this network id; false, and the default, when it is not here.</summary>
+    bool TryGetEntity(NetworkId netId, out RawEntity entity);
+
     void DeleteEntitiesInScope(Entity scopeEntity, bool skipSync, bool deleteScopeEntity);
     void DeleteAllNetworkedEntities(bool skipSync);
     void DeleteEntities(IReadOnlyList<Entity> entities, bool skipSync);
