@@ -11,6 +11,7 @@ using ReadyM.Api.Generators.Derive.CSharp;
 using ReadyM.Api.Generators.Derive.CSharp.ConflictResolution;
 using ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
+using ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
 using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
 namespace ReadyM.Api.Generators;
@@ -670,8 +671,8 @@ using {ns};
             emitState,
             member,
             model,
-            CSharpFieldSupportRegistry.EmitSerializeVisitor,
-            CSharpFieldSupportRegistry.EmitDeserializeVisitor,
+            CSharpFieldSupportRegistry.NetworkSerializeVisitor,
+            CSharpFieldSupportRegistry.NetworkDeserializeVisitor,
             CodecOf(member));
         var fieldName = member.Source.Name;
         var fieldType = member.Source.Type;

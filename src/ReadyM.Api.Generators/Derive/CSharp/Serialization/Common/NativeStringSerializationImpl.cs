@@ -1,7 +1,7 @@
 ﻿using System;
 using Microsoft.CodeAnalysis;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
 
 internal class NativeStringSerializationImpl : CSharpTypeSerializationImplBase
 {

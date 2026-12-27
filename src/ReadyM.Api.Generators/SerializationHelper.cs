@@ -78,6 +78,15 @@ internal static class SerializationHelper
         => type.AllInterfaces.Any(i => i.Name == "INetworkSerializable"
             && i.ContainingNamespace.ToDisplayString() == "ReadyM.Api.Multiplayer.Serialization");
 
+    /// <summary>
+    /// A value that writes and reads itself with the save context. The interface of a [DeriveSaveSerializable] type is generated, so
+    /// a generator sees only the attribute when the type is in the same project.
+    /// </summary>
+    public static bool IsISaveSerializable(ITypeSymbol type)
+        => AttributeUtils.HasAttribute(type, "DeriveSaveSerializableAttribute")
+           || type.AllInterfaces.Any(i => i.Name == "ISaveSerializable"
+               && i.ContainingNamespace.ToDisplayString() == "ReadyM.Api.Saves");
+
     /// <summary>An id, which the connection writes too and which needs no context.</summary>
     public static bool IsINetSerializable(ITypeSymbol type)
     {
@@ -258,18 +267,4 @@ internal static class SerializationHelper
         size = null;
         return false;
     }
-    
-    internal static bool HasSerializeMethod(ITypeSymbol type)
-        => type.GetMembers("Serialize")
-            .OfType<IMethodSymbol>()
-            .Any(m =>
-                m.Parameters.Length == 1 &&
-                m.Parameters[0].Type.ToDisplayString() == "LiteNetLib.Utils.NetDataWriter");
-
-    internal static bool HasDeserializeMethod(ITypeSymbol type)
-        => type.GetMembers("Deserialize")
-            .OfType<IMethodSymbol>()
-            .Any(m =>
-                m.Parameters.Length == 1 &&
-                m.Parameters[0].Type.ToDisplayString() == "LiteNetLib.Utils.NetDataReader");
 }

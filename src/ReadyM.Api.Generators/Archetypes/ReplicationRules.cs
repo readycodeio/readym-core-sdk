@@ -142,7 +142,8 @@ internal static class ReplicationRules
                     found.Add(Diagnostic.Create(CollectionIsExposed, declared, model.Name, accessor.Name));
             }
 
-            if (model.IsReplicated && accessor.Declared is { } property && !CSharpFieldSupportRegistry.CanSend(property.Type))
+            if (model.IsReplicated && accessor.Declared is { } property
+                && !CSharpFieldSupportRegistry.NetworkSerializeVisitor.TryGetImpl(property.Type, false, out _))
                 found.Add(Diagnostic.Create(ValueCannotBeSent, declared, model.Name, accessor.Name,
                     property.Type.ToDisplayString()));
         }

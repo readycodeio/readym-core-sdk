@@ -246,7 +246,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct CustomValue : IEquatable<CustomValue>
+public struct CustomValue : INetSerializable, IEquatable<CustomValue>
 {
     public int Id;
     public float Amount;
@@ -1155,7 +1155,7 @@ using ReadyM.Api.Serialization;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct DeltaOnlyValue : IDeltaEquatable<DeltaOnlyValue>
+public struct DeltaOnlyValue : INetSerializable, IDeltaEquatable<DeltaOnlyValue>
 {
     public float Amount;
 
@@ -1228,7 +1228,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct EquatableOnlyValue : IEquatable<EquatableOnlyValue>
+public struct EquatableOnlyValue : INetSerializable, IEquatable<EquatableOnlyValue>
 {
     public int Id;
 

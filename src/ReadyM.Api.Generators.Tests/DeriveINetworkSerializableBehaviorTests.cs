@@ -498,7 +498,7 @@ public partial struct GeneratedShapeSerializable
     }
 
     [Fact]
-    public void A_nested_value_is_given_the_context_and_an_id_is_not()
+    public void A_nested_value_and_an_id_are_written_through_their_own_methods()
     {
         const string source = """
 using LiteNetLib.Utils;
@@ -530,17 +530,17 @@ public partial struct OuterComponent : INetworkedComponent
 }
 """;
 
-        foreach (var generatedText in new[]
-                 {
-                     Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output)),
-                     Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkedComponentGenerator>(source, output)),
-                 })
-        {
-            Assert.Matches(@"(?i)nested\w*\.WriteNetwork\(writer, in context\);", generatedText);
-            Assert.Matches(@"(?i)player\w*\.Serialize\(writer\);", generatedText);
-            Assert.Contains(".ReadNetwork(reader, in context);", generatedText);
-            Assert.Contains(".Deserialize(reader);", generatedText);
-        }
+        var value = Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output));
+        Assert.Contains("Nested.WriteNetwork(writer, in context);", value);
+        Assert.Contains("Nested.ReadNetwork(reader, in context);", value);
+        Assert.Contains("Player.Serialize(writer);", value);
+        Assert.Contains("Player.Deserialize(reader);", value);
+
+        var component = Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkedComponentGenerator>(source, output));
+        Assert.Contains("_nested.WriteNetwork(writer, in context);", component);
+        Assert.Contains("_player.WriteNetwork(writer, in context);", component);
+        Assert.DoesNotContain("Serialize(", component);
+        Assert.DoesNotContain("Deserialize(", component);
     }
 
     private static string Generated(SourceGeneratorTestHelper.GeneratorRunResult result)

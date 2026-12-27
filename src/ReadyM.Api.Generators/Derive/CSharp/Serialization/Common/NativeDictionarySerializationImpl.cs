@@ -2,7 +2,7 @@
 using Microsoft.CodeAnalysis;
 using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
 
 internal class NativeDictionarySerializationImpl : CSharpTypeSerializationImplBase
 {

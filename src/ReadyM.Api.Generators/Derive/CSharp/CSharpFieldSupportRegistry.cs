@@ -2,9 +2,22 @@
 using Microsoft.CodeAnalysis;
 using ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
+using ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
+using ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
+using ReadyM.Api.Generators.Derive.CSharp.Serialization.Save;
 
 namespace ReadyM.Api.Generators.Derive.CSharp;
 
+/// <summary>
+/// The impls each generator picks from, over three separate jobs. <see cref="ICSharpFieldTypeSupportImpl"/> decides how a field
+/// behaves in a component, <see cref="ICSharpTypeSerializationImpl"/> what kind of type a value is and what it is made of, and
+/// <see cref="ICSharpSerializationCodec"/> the lines that write and read it. None of them answers a question of another.
+/// </summary>
+/// <remarks>
+/// A visitor is built over exactly the impls its side needs: the common ones plus its own. Whether a side can write a type is
+/// therefore whether its list has an impl for it, and the items of a collection are looked up in the same list. A new kind of
+/// type is a new impl in a list; a new concern is a new hierarchy that hands types to the serialization one.
+/// </remarks>
 internal class CSharpFieldSupportRegistry
 {
     private static readonly ICSharpFieldTypeSupportImpl[] CSharpFieldSupportImpls =
@@ -20,16 +33,28 @@ internal class CSharpFieldSupportRegistry
         new EquatableFieldTypeSupportImpl(),
     ];
 
-    private static readonly ICSharpTypeSerializationImpl[] CSharpSerializationImpls =
+    private static readonly ICSharpTypeSerializationImpl[] CommonSerializationImpls =
     [
-        new EntitySerializationImpl(),
         new PrimitiveSerializationImpl(),
         new EnumSerializationImpl(),
         new VectorLikeSerializationImpl(),
         new NativeListSerializationImpl(),
         new NativeDictionarySerializationImpl(),
         new NativeStringSerializationImpl(),
-        new CustomMethodSerializationImpl(),
+    ];
+
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
+    [
+        ..CommonSerializationImpls,
+        new NetworkSerializableSerializationImpl(),
+        new IdSerializationImpl(),
+    ];
+
+    internal static readonly ICSharpTypeSerializationImpl[] SaveSerializationImpls =
+    [
+        ..CommonSerializationImpls,
+        new SaveSerializableSerializationImpl(),
+        new EntityReferenceSerializationImpl(),
     ];
 
     internal static readonly ICSharpSerializationCodec NetDataCodec = new NetDataSerializationCodec();
@@ -41,29 +66,23 @@ internal class CSharpFieldSupportRegistry
         new FallbackFieldTypeSupportImpl()
     );
 
-    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> EmitSerializeVisitor = new(
-        CSharpSerializationImpls,
-        new FallbackTypeSerializationImpl()
-    );
-    
-    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> EmitDeserializeVisitor = new(
-        CSharpSerializationImpls,
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> NetworkSerializeVisitor = new(
+        NetworkSerializationImpls,
         new FallbackTypeSerializationImpl()
     );
 
-    /// <summary>Whether a value of this type can be sent, rather than throwing when it is.</summary>
-    internal static bool CanSend(ITypeSymbol type)
-    {
-        // An entity reference is supported only to say, at run time, that it cannot be sent.
-        if (!EmitSerializeVisitor.TryGetImpl(type, false, out var impl) || impl is EntitySerializationImpl)
-            return false;
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> NetworkDeserializeVisitor = new(
+        NetworkSerializationImpls,
+        new FallbackTypeSerializationImpl()
+    );
 
-        if (SerializationHelper.IsNativeList(type, out var item))
-            return CanSend(item);
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> SaveSerializeVisitor = new(
+        SaveSerializationImpls,
+        new FallbackTypeSerializationImpl()
+    );
 
-        if (SerializationHelper.IsNativeDictionary(type, out var key, out var value, out _))
-            return CanSend(key) && CanSend(value);
-
-        return true;
-    }
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> SaveDeserializeVisitor = new(
+        SaveSerializationImpls,
+        new FallbackTypeSerializationImpl()
+    );
 }

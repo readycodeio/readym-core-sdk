@@ -956,11 +956,10 @@ public class ReplicationTests(ITestOutputHelper output)
             }
             """);
 
-    /// <summary>It compiled before, and the generated serializer threw the first time the entity was sent.</summary>
     [Theory]
     [InlineData("global::System.Collections.Generic.List<int>")]
     [InlineData("global::System.Collections.Generic.Dictionary<string, int>")]
-    [InlineData("global::ReadyM.Native.Container.NativeList<global::Friflo.Engine.ECS.Entity>")]
+    [InlineData("global::Friflo.Engine.ECS.Entity")]
     public void A_replicated_shape_cannot_hold_a_value_it_cannot_send(string type)
         => AssertReports("READYM046", $$"""
             [ArchetypeMixin(Replication.ServerAuthoritative)]
@@ -969,6 +968,16 @@ public class ReplicationTests(ITestOutputHelper output)
                 private partial {{type}} Items { get; set; }
             }
             """);
+
+    [Fact]
+    public void Nor_a_collection_of_one()
+        => Assert.Contains("#error SubjectComponent.items: type 'Friflo.Engine.ECS.Entity' is not supported", Generated("""
+            [ArchetypeMixin(Replication.ServerAuthoritative)]
+            public readonly partial struct Subject
+            {
+                private partial global::ReadyM.Native.Container.NativeList<global::Friflo.Engine.ECS.Entity> Items { get; set; }
+            }
+            """));
 
     [Fact]
     public void A_local_shape_can_hold_a_plain_collection()

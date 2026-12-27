@@ -1,6 +1,6 @@
 using Microsoft.CodeAnalysis;
 
-namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
+namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
 
 internal sealed class EnumSerializationImpl : CSharpTypeSerializationImplBase
 {

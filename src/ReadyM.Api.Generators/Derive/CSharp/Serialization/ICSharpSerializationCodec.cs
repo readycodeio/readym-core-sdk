@@ -3,8 +3,9 @@ using System;
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
 /// <summary>
-/// Seam between the shared value walk and the target format. The serialization strategies decide structure
-/// (which types are leaves, how a collection recurses); the codec decides the concrete read/write calls and the collection framing.
+/// The format: every line that writes or reads a value comes from here, one codec per format. It is told what to write by the
+/// method an impl calls. It never decides whether a type is supported and never looks at what kind of type it was given, so a
+/// new kind of type that writes itself needs no edit here.
 /// </summary>
 internal interface ICSharpSerializationCodec
 {
@@ -17,13 +18,9 @@ internal interface ICSharpSerializationCodec
     void WriteNativeString(CSharpEmitSerializeContext context);
     void ReadNativeString(CSharpEmitDeserializeContext context);
 
-    /// <summary>A value type that serialises itself (custom method / save-serializable).</summary>
-    void WriteSelf(CSharpEmitSerializeContext context);
-    void ReadSelf(CSharpEmitDeserializeContext context);
-
-    /// <summary>A cross-entity reference.</summary>
-    void WriteEntityRef(CSharpEmitSerializeContext context);
-    void ReadEntityRef(CSharpEmitDeserializeContext context);
+    /// <summary>A value that writes and reads itself, through the format's own method.</summary>
+    void WriteSerializable(CSharpEmitSerializeContext context);
+    void ReadSerializable(CSharpEmitDeserializeContext context);
 
     /// <summary>Frames a list and iterates its elements; <paramref name="emitElement"/> writes one element.</summary>
     void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement);

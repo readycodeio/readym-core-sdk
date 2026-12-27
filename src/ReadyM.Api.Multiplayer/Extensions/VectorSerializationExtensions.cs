@@ -1,5 +1,6 @@
 using System.Numerics;
 using LiteNetLib.Utils;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.Extensions;
 
@@ -9,33 +10,33 @@ namespace ReadyM.Api.Multiplayer.Extensions;
 /// </summary>
 public static class VectorSerializationExtensions
 {
-    public static void Serialize(this Vector2 vector, NetDataWriter writer)
+    public static void WriteNetwork(this Vector2 vector, NetDataWriter writer, in NetworkSerializationContext context)
     {
         writer.Put(vector.X);
         writer.Put(vector.Y);
     }
 
-    public static void Deserialize(this ref Vector2 vector, NetDataReader reader)
+    public static void ReadNetwork(this ref Vector2 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
         vector.X = reader.GetFloat();
         vector.Y = reader.GetFloat();
     }
     
-    public static void Serialize(this Vector3 vector, NetDataWriter writer)
+    public static void WriteNetwork(this Vector3 vector, NetDataWriter writer, in NetworkSerializationContext context)
     {
         writer.Put(vector.X);
         writer.Put(vector.Y);
         writer.Put(vector.Z);
     }
 
-    public static void Deserialize(this ref Vector3 vector, NetDataReader reader)
+    public static void ReadNetwork(this ref Vector3 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
         vector.X = reader.GetFloat();
         vector.Y = reader.GetFloat();
         vector.Z = reader.GetFloat();
     }
     
-    public static void Serialize(this Vector4 vector, NetDataWriter writer)
+    public static void WriteNetwork(this Vector4 vector, NetDataWriter writer, in NetworkSerializationContext context)
     {
         writer.Put(vector.X);
         writer.Put(vector.Y);
@@ -43,7 +44,7 @@ public static class VectorSerializationExtensions
         writer.Put(vector.W);
     }
 
-    public static void Deserialize(this ref Vector4 vector, NetDataReader reader)
+    public static void ReadNetwork(this ref Vector4 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
         vector.X = reader.GetFloat();
         vector.Y = reader.GetFloat();

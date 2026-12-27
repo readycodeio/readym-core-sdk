@@ -30,5 +30,6 @@ public interface ISaveWriter
     void Write(ulong value);
     void Write(float value);
     void Write(double value);
+    void Write(char value);
     void Write(string value);
 }

@@ -35,5 +35,6 @@ public interface ISaveReader
     ulong ReadULong();
     float ReadFloat();
     double ReadDouble();
+    char ReadChar();
     string ReadString();
 }
