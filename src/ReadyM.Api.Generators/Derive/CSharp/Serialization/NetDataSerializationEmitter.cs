@@ -3,7 +3,7 @@ using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
-internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
+internal sealed class NetDataSerializationEmitter : ICSharpSerializationEmitter
 {
     public void WritePrimitive(CSharpEmitSerializeContext context)
         => context.AppendLine($"writer.Put({context.State.CurrentVar});");

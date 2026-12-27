@@ -672,7 +672,7 @@ using {ns};
             model,
             CSharpFieldSupportRegistry.EmitSerializeVisitor,
             CSharpFieldSupportRegistry.EmitDeserializeVisitor,
-            CodecOf(member));
+            EmitterOf(member));
         var fieldName = member.Source.Name;
         var fieldType = member.Source.Type;
         context.State.ResetCurrent(fieldName, fieldType);
@@ -687,14 +687,14 @@ using {ns};
         return context;
     }
 
-    private static ICSharpSerializationCodec CodecOf(DeriveMemberModel member)
+    private static ICSharpSerializationEmitter EmitterOf(DeriveMemberModel member)
     {
         if (IsQuantized(member))
-            return new QuantizedNetDataSerializationCodec(CSharpFieldSupportRegistry.NetDataCodec, member.Quantization!);
+            return new QuantizedNetDataSerializationEmitter(CSharpFieldSupportRegistry.NetDataEmitter, member.Quantization!);
 
         return member.Interned && IsInternable(member.Source.Type)
-            ? CSharpFieldSupportRegistry.InternedNetDataCodec
-            : CSharpFieldSupportRegistry.NetDataCodec;
+            ? CSharpFieldSupportRegistry.InternedNetDataEmitter
+            : CSharpFieldSupportRegistry.NetDataEmitter;
     }
 
     private const string NativeString256Name = "ReadyM.Native.Container.NativeString256";

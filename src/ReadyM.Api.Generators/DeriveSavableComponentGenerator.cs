@@ -165,7 +165,7 @@ partial struct {{info.Name}} : {{contract}}
             var context = new CSharpEmitSerializeContext(
                 new CSharpEmitState(sb, methodState),
                 CSharpFieldSupportRegistry.EmitSerializeVisitor,
-                CSharpFieldSupportRegistry.SaveCodec);
+                CSharpFieldSupportRegistry.SaveEmitter);
             context.State.ResetIndent("        ");
             context.AppendLine($"writer.Name(\"{SaveKey(member.Source.Name)}\");");
             context.EmitSerializeVar(member.Source.Name, member.Source.Type);
@@ -197,7 +197,7 @@ partial struct {{info.Name}} : {{contract}}
             var context = new CSharpEmitDeserializeContext(
                 new CSharpEmitState(sb, methodState),
                 CSharpFieldSupportRegistry.EmitDeserializeVisitor,
-                CSharpFieldSupportRegistry.SaveCodec);
+                CSharpFieldSupportRegistry.SaveEmitter);
             context.State.ResetIndent("        ");
 
             context.AppendLine($"if (reader.TryName(\"{SaveKey(member.Source.Name)}\"))");

@@ -11,7 +11,7 @@ internal class CSharpEmitFieldSupportContext(
     DeriveTargetModel model,
     IDeriveSupportVisitor<ITypeSymbol, CSharpEmitSerializeContext> serializeVisitor,
     IDeriveSupportVisitor<ITypeSymbol, CSharpEmitDeserializeContext> deserializeVisitor,
-    ICSharpSerializationCodec codec) : CSharpEmitContextBase(state)
+    ICSharpSerializationEmitter emitter) : CSharpEmitContextBase(state)
 {
     public readonly DeriveMemberModel Member = member;
     public readonly DeriveTargetModel Model = model;
@@ -40,7 +40,7 @@ internal class CSharpEmitFieldSupportContext(
     {
         using (State.WithCurrent(varName, varType))
         {
-            var nestedContext = new CSharpEmitSerializeContext(State, serializeVisitor, codec);
+            var nestedContext = new CSharpEmitSerializeContext(State, serializeVisitor, emitter);
             serializeVisitor.Visit(varType, nestedContext);
         }
     }
@@ -49,7 +49,7 @@ internal class CSharpEmitFieldSupportContext(
     {
         using (State.WithCurrent(varName, varType))
         {
-            var nestedContext = new CSharpEmitDeserializeContext(State, deserializeVisitor, codec);
+            var nestedContext = new CSharpEmitDeserializeContext(State, deserializeVisitor, emitter);
             deserializeVisitor.Visit(varType, nestedContext);
         }
     }

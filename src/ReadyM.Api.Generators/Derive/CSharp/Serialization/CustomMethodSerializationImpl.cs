@@ -9,8 +9,8 @@ internal sealed class CustomMethodSerializationImpl : CSharpTypeSerializationImp
            || SerializationHelper.HasSerializeMethod(type) && SerializationHelper.HasDeserializeMethod(type);
 
     protected override void EmitSerialize(ITypeSymbol symbol, CSharpEmitSerializeContext context)
-        => context.Codec.WriteSelf(context);
+        => context.Emitter.WriteSelf(context);
 
     protected override void EmitDeserialize(ITypeSymbol symbol, CSharpEmitDeserializeContext context)
-        => context.Codec.ReadSelf(context);
+        => context.Emitter.ReadSelf(context);
 }

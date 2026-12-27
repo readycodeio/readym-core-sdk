@@ -32,9 +32,9 @@ internal class CSharpFieldSupportRegistry
         new CustomMethodSerializationImpl(),
     ];
 
-    internal static readonly ICSharpSerializationCodec NetDataCodec = new NetDataSerializationCodec();
-    internal static readonly ICSharpSerializationCodec InternedNetDataCodec = new InternedNetDataSerializationCodec(NetDataCodec);
-    internal static readonly ICSharpSerializationCodec SaveCodec = new SaveSerializationCodec();
+    internal static readonly ICSharpSerializationEmitter NetDataEmitter = new NetDataSerializationEmitter();
+    internal static readonly ICSharpSerializationEmitter InternedNetDataEmitter = new InternedNetDataSerializationEmitter(NetDataEmitter);
+    internal static readonly ICSharpSerializationEmitter SaveEmitter = new SaveSerializationEmitter();
 
     internal static readonly DeriveTypeSupportVisitorBase<ICSharpFieldTypeSupportImpl> FieldTypeSupportVisitor = new(
         CSharpFieldSupportImpls,

@@ -5,9 +5,9 @@ namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 internal class CSharpEmitSerializeContext(
     CSharpEmitState state,
     IDeriveSupportVisitor<ITypeSymbol, CSharpEmitSerializeContext> visitor,
-    ICSharpSerializationCodec codec) : CSharpEmitContextBase(state)
+    ICSharpSerializationEmitter emitter) : CSharpEmitContextBase(state)
 {
-    public readonly ICSharpSerializationCodec Codec = codec;
+    public readonly ICSharpSerializationEmitter Emitter = emitter;
 
     public void EmitSerializeVar(string varName, ITypeSymbol varType)
     {

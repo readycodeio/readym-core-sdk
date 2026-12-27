@@ -13,7 +13,7 @@ internal class NativeStringSerializationImpl : CSharpTypeSerializationImplBase
         if (!SerializationHelper.IsNativeString(symbol, out _))
             throw new InvalidOperationException($"Type {symbol.ToDisplayString()} is not a supported native string type");
 
-        context.Codec.WriteNativeString(context);
+        context.Emitter.WriteNativeString(context);
     }
 
     protected override void EmitDeserialize(ITypeSymbol symbol, CSharpEmitDeserializeContext context)
@@ -21,6 +21,6 @@ internal class NativeStringSerializationImpl : CSharpTypeSerializationImplBase
         if (!SerializationHelper.IsNativeString(symbol, out _))
             throw new InvalidOperationException($"Type {symbol.ToDisplayString()} is not a supported native string type");
 
-        context.Codec.ReadNativeString(context);
+        context.Emitter.ReadNativeString(context);
     }
 }

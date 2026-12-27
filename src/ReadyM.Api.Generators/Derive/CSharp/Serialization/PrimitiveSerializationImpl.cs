@@ -8,8 +8,8 @@ internal sealed class PrimitiveSerializationImpl : CSharpTypeSerializationImplBa
         => SerializationHelper.IsSerializablePrimitive(type.SpecialType);
 
     protected override void EmitSerialize(ITypeSymbol symbol, CSharpEmitSerializeContext context)
-        => context.Codec.WritePrimitive(context);
+        => context.Emitter.WritePrimitive(context);
 
     protected override void EmitDeserialize(ITypeSymbol symbol, CSharpEmitDeserializeContext context)
-        => context.Codec.ReadPrimitive(context);
+        => context.Emitter.ReadPrimitive(context);
 }

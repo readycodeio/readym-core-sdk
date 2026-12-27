@@ -18,7 +18,7 @@ internal class NativeDictionarySerializationImpl : CSharpTypeSerializationImplBa
         var itemVar = context.MethodState.NewVarName("d");
         var keyVar = context.MethodState.NewVarName("key");
         var valueVar = context.MethodState.NewVarName("value");
-        context.Codec.SerializeDictionary(context, sourceVar, itemVar, keyVar, valueVar,
+        context.Emitter.SerializeDictionary(context, sourceVar, itemVar, keyVar, valueVar,
             () => context.EmitSerializeVar(keyVar, keyType),
             () => context.EmitSerializeVar(valueVar, valueType));
     }
@@ -31,7 +31,7 @@ internal class NativeDictionarySerializationImpl : CSharpTypeSerializationImplBa
         var targetVar = context.State.CurrentVar;
         var keyVar = context.MethodState.NewVarName("key");
         var valueVar = context.MethodState.NewVarName("value");
-        context.Codec.DeserializeDictionary(context, targetVar,
+        context.Emitter.DeserializeDictionary(context, targetVar,
             keyVar, FullyQualifiedTypeName(keyType), () => context.EmitDeserializeVar(keyVar, keyType),
             valueVar, FullyQualifiedTypeName(valueType), () => context.EmitDeserializeVar(valueVar, valueType));
     }

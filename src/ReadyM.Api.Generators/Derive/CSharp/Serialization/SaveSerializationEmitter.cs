@@ -5,9 +5,9 @@ using static ReadyM.Api.Generators.DeriveCSharpUtils;
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
 /// <summary>
-/// The save codec: writes into the format-neutral ISaveWriter/ISaveReader.
+/// The save emitter: writes into the format-neutral ISaveWriter/ISaveReader.
 /// </summary>
-internal sealed class SaveSerializationCodec : ICSharpSerializationCodec
+internal sealed class SaveSerializationEmitter : ICSharpSerializationEmitter
 {
     public void WritePrimitive(CSharpEmitSerializeContext context)
         => context.AppendLine($"writer.Write({context.State.CurrentVar});");

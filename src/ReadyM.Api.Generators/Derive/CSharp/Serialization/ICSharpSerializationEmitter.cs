@@ -4,9 +4,9 @@ namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
 /// <summary>
 /// Seam between the shared value walk and the target format. The serialization strategies decide structure
-/// (which types are leaves, how a collection recurses); the codec decides the concrete read/write calls and the collection framing.
+/// (which types are leaves, how a collection recurses); the emitter decides the concrete read/write calls and the collection framing.
 /// </summary>
-internal interface ICSharpSerializationCodec
+internal interface ICSharpSerializationEmitter
 {
     void WritePrimitive(CSharpEmitSerializeContext context);
     void ReadPrimitive(CSharpEmitDeserializeContext context);
@@ -32,7 +32,7 @@ internal interface ICSharpSerializationCodec
     void DeserializeCollection(CSharpEmitDeserializeContext context, string targetVar, Action emitElement);
 
     /// <summary>
-    /// Frames a dictionary. The codec declares the key/value locals from <paramref name="iterVar"/> and calls the
+    /// Frames a dictionary. The emitter declares the key/value locals from <paramref name="iterVar"/> and calls the
     /// emit callbacks; a keyed format can wrap each entry so its reader advances one entry at a time.
     /// </summary>
     void SerializeDictionary(

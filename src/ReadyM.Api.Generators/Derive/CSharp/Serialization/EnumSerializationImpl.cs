@@ -8,8 +8,8 @@ internal sealed class EnumSerializationImpl : CSharpTypeSerializationImplBase
         => type.TypeKind == TypeKind.Enum;
 
     protected override void EmitSerialize(ITypeSymbol symbol, CSharpEmitSerializeContext context)
-        => context.Codec.WriteEnum(context);
+        => context.Emitter.WriteEnum(context);
 
     protected override void EmitDeserialize(ITypeSymbol symbol, CSharpEmitDeserializeContext context)
-        => context.Codec.ReadEnum(context);
+        => context.Emitter.ReadEnum(context);
 }

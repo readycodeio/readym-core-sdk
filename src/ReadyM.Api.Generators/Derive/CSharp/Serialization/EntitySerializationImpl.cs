@@ -8,8 +8,8 @@ internal sealed class EntitySerializationImpl : CSharpTypeSerializationImplBase
         => type.Name == "Entity" && type.ContainingNamespace?.ToDisplayString() == "Friflo.Engine.ECS";
 
     protected override void EmitSerialize(ITypeSymbol symbol, CSharpEmitSerializeContext context)
-        => context.Codec.WriteEntityRef(context);
+        => context.Emitter.WriteEntityRef(context);
 
     protected override void EmitDeserialize(ITypeSymbol symbol, CSharpEmitDeserializeContext context)
-        => context.Codec.ReadEntityRef(context);
+        => context.Emitter.ReadEntityRef(context);
 }

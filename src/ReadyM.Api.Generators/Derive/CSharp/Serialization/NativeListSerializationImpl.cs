@@ -16,7 +16,7 @@ internal class NativeListSerializationImpl : CSharpTypeSerializationImplBase
 
         var sourceVar = context.State.CurrentVar;
         var itemVar = context.MethodState.NewVarName("item");
-        context.Codec.SerializeCollection(context, sourceVar, itemVar,
+        context.Emitter.SerializeCollection(context, sourceVar, itemVar,
             () => context.EmitSerializeVar(itemVar, itemType));
     }
 
@@ -26,7 +26,7 @@ internal class NativeListSerializationImpl : CSharpTypeSerializationImplBase
             throw new InvalidOperationException($"Type {symbol.ToDisplayString()} is not a supported native list type");
 
         var targetVar = context.State.CurrentVar;
-        context.Codec.DeserializeCollection(context, targetVar, () =>
+        context.Emitter.DeserializeCollection(context, targetVar, () =>
         {
             var itemVar = context.MethodState.NewVarName("item");
             context.AppendLine($"var {itemVar} = default({FullyQualifiedTypeName(itemType)});");

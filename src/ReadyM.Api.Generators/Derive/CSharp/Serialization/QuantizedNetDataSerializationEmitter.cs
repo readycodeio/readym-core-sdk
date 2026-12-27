@@ -3,26 +3,30 @@ using System;
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
 /// <summary>
-/// The network codec for a field marked [Interned]: strings go through InternedStringSerializationExtensions, everything else is unchanged.
+/// The network emitter for a field marked [Quantize], [QuantizeAngle] or [HalfPrecision]: floats and vectors go through
+/// the field's encoding, everything else is unchanged.
 /// </summary>
-internal sealed class InternedNetDataSerializationCodec(ICSharpSerializationCodec inner) : ICSharpSerializationCodec
+internal sealed class QuantizedNetDataSerializationEmitter(ICSharpSerializationEmitter inner, DeriveQuantization quantization)
+    : ICSharpSerializationEmitter
 {
-    private const string InternedStringSerialization = "global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions";
+    public void WritePrimitive(CSharpEmitSerializeContext context)
+        => context.AppendLine(quantization.WriteStatement(context.State.CurrentVar));
 
-    public void WriteNativeString(CSharpEmitSerializeContext context)
-        => context.AppendLine($"{InternedStringSerialization}.SerializeInterned(in {context.State.CurrentVar}, writer, in context);");
+    public void ReadPrimitive(CSharpEmitDeserializeContext context)
+        => context.AppendLine($"{context.State.CurrentVar} = {quantization.ReadExpression(context.State.CurrentType)};");
 
-    public void ReadNativeString(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{InternedStringSerialization}.DeserializeInterned(ref {context.State.CurrentVar}, reader, in context);");
+    // Vectors serialise themselves in the plain emitter, so this is where a quantized vector is written
+    public void WriteSelf(CSharpEmitSerializeContext context)
+        => context.AppendLine(quantization.WriteStatement(context.State.CurrentVar));
 
-    public void WritePrimitive(CSharpEmitSerializeContext context) => inner.WritePrimitive(context);
-    public void ReadPrimitive(CSharpEmitDeserializeContext context) => inner.ReadPrimitive(context);
+    public void ReadSelf(CSharpEmitDeserializeContext context)
+        => context.AppendLine($"{context.State.CurrentVar} = {quantization.ReadExpression(context.State.CurrentType)};");
 
     public void WriteEnum(CSharpEmitSerializeContext context) => inner.WriteEnum(context);
     public void ReadEnum(CSharpEmitDeserializeContext context) => inner.ReadEnum(context);
 
-    public void WriteSelf(CSharpEmitSerializeContext context) => inner.WriteSelf(context);
-    public void ReadSelf(CSharpEmitDeserializeContext context) => inner.ReadSelf(context);
+    public void WriteNativeString(CSharpEmitSerializeContext context) => inner.WriteNativeString(context);
+    public void ReadNativeString(CSharpEmitDeserializeContext context) => inner.ReadNativeString(context);
 
     public void WriteEntityRef(CSharpEmitSerializeContext context) => inner.WriteEntityRef(context);
     public void ReadEntityRef(CSharpEmitDeserializeContext context) => inner.ReadEntityRef(context);
