@@ -90,7 +90,8 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         { "Id", typeof(IdSerializationImpl), null },
         { "SaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "DerivedSaveOnly", null, typeof(SaveSerializableSerializationImpl) },
-        { "Entity", null, typeof(EntityReferenceSerializationImpl) },
+        { "RawEntity", typeof(EntityReferenceSerializationImpl), typeof(EntityReferenceSerializationImpl) },
+        { "Entity", null, null },
         { "Plain", null, null },
     };
 
@@ -112,9 +113,18 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         => [.. impls.Where(impl => impl.Supports(type)).Select(impl => impl.GetType())];
 
     [Theory]
+    [InlineData("RawEntity")]
+    [InlineData("NativeList<RawEntity>")]
+    [InlineData("NativeDictionary<byte, RawEntity, ByteHash>")]
+    public void A_stored_entity_is_sent_and_saved(string type)
+    {
+        Assert.Empty(NetworkErrors(type));
+        Assert.Empty(SaveErrors(type));
+    }
+
+    [Theory]
     [InlineData("SaveOnly")]
     [InlineData("DerivedSaveOnly")]
-    [InlineData("Entity")]
     [InlineData("NativeList<SaveOnly>")]
     public void A_save_only_type_is_saved_and_is_an_error_on_the_network(string type)
     {
@@ -135,6 +145,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Plain", "Mod.Plain")]
     [InlineData("NoSupport", "Mod.NoSupport")]
+    [InlineData("Entity", "Friflo.Engine.ECS.Entity")]
     [InlineData("IntPtr", "nint")]
     [InlineData("NativeList<Plain>", "Mod.Plain")]
     [InlineData("NativeDictionary<byte, Plain, ByteHash>", "Mod.Plain")]
@@ -147,11 +158,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     private static string Element(string type)
     {
         var element = type.Replace("NativeList<", "", StringComparison.Ordinal).TrimEnd('>');
-        return element switch
-        {
-            "Entity" => "Friflo.Engine.ECS.Entity",
-            _ => "Mod." + element,
-        };
+        return "Mod." + element;
     }
 
     private static void AssertUnsupported(string[] errors, string type)

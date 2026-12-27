@@ -106,6 +106,10 @@ internal static class SerializationHelper
         => (type.Name is "Vector2" or "Vector3" or "Vector4") &&
            type.ContainingNamespace.ToDisplayString() == "System.Numerics";
 
+    /// <summary>An entity as a component stores it: a Friflo Entity holds its world, a RawEntity does not.</summary>
+    internal static bool IsRawEntity(ITypeSymbol type)
+        => type.Name == "RawEntity" && type.ContainingNamespace?.ToDisplayString() == "Friflo.Engine.ECS";
+
     internal static bool IsPrimitive(ITypeSymbol type)
         => PrimitiveTypeList.Contains(type.SpecialType);
 
