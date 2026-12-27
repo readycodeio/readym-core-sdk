@@ -67,7 +67,7 @@ internal sealed class RelayMessageHandlerRegistry
         var any = header.EventCode <= RelayMessageCode.MaxBuiltInEvent ? AnyBuiltIn : AnyServerRpc;
         _serverHandlers.TryGetValue(header.EventCode, out var handlers);
 
-        return Invoke(handlers, header, reader) | Invoke(any, header, reader);
+        return Invoke((Action<ServerEventHeader, NetDataReader>?)Delegate.Combine(handlers, any), header, reader);
     }
 
     /// <summary>Invokes the handlers for a message relayed from another client.</summary>
@@ -76,7 +76,7 @@ internal sealed class RelayMessageHandlerRegistry
     {
         _clientHandlers.TryGetValue(header.EventCode, out var handlers);
 
-        return Invoke(handlers, header, reader) | Invoke(AnyClientRpc, header, reader);
+        return Invoke((Action<CustomRelayEventHeader, NetDataReader>?)Delegate.Combine(handlers, AnyClientRpc), header, reader);
     }
 
     /// <summary>Each handler reads the message from where it starts, and runs also when one before it threw.</summary>

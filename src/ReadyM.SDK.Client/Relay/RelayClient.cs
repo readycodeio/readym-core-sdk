@@ -617,7 +617,7 @@ internal class RelayClient : IRelayClient
             _ecsScheduler.Schedule(static (_, self, eventCode0, reader0) => self.Dispatch(eventCode0, reader0), this, eventCode, reader);
     }
 
-    /// <summary>Runs the registered handlers of a message on the ECS thread, and gives it back when they are done.</summary>
+    // ECS thread. Runs the registered handlers of a message, and gives it back when they are done.
     private void Dispatch(RelayMessageCode eventCode, NetPacketReader reader)
     {
         try
@@ -643,8 +643,7 @@ internal class RelayClient : IRelayClient
         }
     }
 
-    /// <summary>Handles the messages about connections, areas and cells.</summary>
-    /// <returns>False when the message is for the registered handlers.</returns>
+    // Handles the messages about connections, areas and cells; false when the message is for the registered handlers.
     private bool HandleOnNetworkThread(NetPeer peer, NetPacketReader reader, out RelayMessageCode eventCode)
     {
         // LiteNetLib still delivers what the server sent before it heard of our disconnect. The session was already
