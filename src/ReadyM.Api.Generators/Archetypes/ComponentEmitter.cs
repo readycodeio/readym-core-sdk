@@ -22,7 +22,9 @@ internal static class ComponentEmitter
     /// its own queryable, and what makes asking whether an entity is one mean something.
     /// </summary>
     public static void EmitMarker(StringBuilder sb, string name)
-        => sb.AppendLine($"internal struct {name} : {ArchetypeNames.Component};");
+        => sb.AppendLine($"""
+internal struct {name} : {ArchetypeNames.Component};
+""");
 
     /// <summary>The values alone, for a component whose other half is emitted by the replicated emitter.</summary>
     /// <remarks>
@@ -48,12 +50,16 @@ internal partial struct {{name}}{{contracts}}
 """);
 
         foreach (var accessor in accessors)
-            sb.AppendLine($"    public {accessor.Type} {accessor.Field};");
+            sb.AppendLine($"""
+    public {accessor.Type} {accessor.Field};
+""");
 
         EmitInit(sb, accessors);
         EmitIndexedValue(sb, index);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
     }
 
     /// <summary>The extra contracts a component carries beyond being a component.</summary>
@@ -89,9 +95,13 @@ internal partial struct {{name}}{{contracts}}
 """);
 
         foreach (var accessor in collections)
-            sb.AppendLine($"        {accessor.Field}.TryCreate(allocatorKind);");
+            sb.AppendLine($"""
+        {accessor.Field}.TryCreate(allocatorKind);
+""");
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 
     public static void Emit(StringBuilder sb, string name, IReadOnlyList<AccessorModel> accessors)
@@ -107,12 +117,16 @@ internal struct {{name}}{{contracts}}
 """);
 
         foreach (var accessor in accessors)
-            sb.AppendLine($"    public {accessor.Type} {accessor.Field};");
+            sb.AppendLine($"""
+    public {accessor.Type} {accessor.Field};
+""");
 
         EmitInit(sb, accessors);
         EmitIndexedValue(sb, index);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
     }
 
     /// <summary>Friflo asks the component itself for the value it is indexed by.</summary>

@@ -26,7 +26,9 @@ internal static class {{model.Name}}Extends
         {
             var qualified = archetype.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-            sb.AppendLine($"        {ArchetypeNames.ArchetypeRegistrationHelper}.Extend<{qualified}, {model.QualifiedName}>(services);");
+            sb.AppendLine($"""
+        {ArchetypeNames.ArchetypeRegistrationHelper}.Extend<{qualified}, {model.QualifiedName}>(services);
+""");
         }
 
         sb.AppendLine("""

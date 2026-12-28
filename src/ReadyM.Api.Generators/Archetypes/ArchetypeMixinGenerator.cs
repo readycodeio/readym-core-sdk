@@ -112,7 +112,9 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         DeleteHandlerEmitter.Emit(sb, model, compilation);
         IndexEmitter.Emit(sb, model);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         if (views)
         {

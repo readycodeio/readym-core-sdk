@@ -117,7 +117,9 @@ internal static class {{combination.ClassName}}
 """);
         }
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         return sb.ToString();
     }

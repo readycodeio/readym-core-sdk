@@ -215,24 +215,26 @@ namespace {{namespaceName}};
             return;
         }
 
-        sb.Append("""
-    public bool IsValid
-        =>
-""");
-
         for (var i = 0; i < fields.Count; i++)
         {
             var field = fields[i];
             var suffix = i == fields.Count - 1 ? ";" : " &&";
 
             var expr = $"{GetIsValidExpression(field)}{suffix}";
-            
+
             if (i == 0)
-                sb.AppendLine($" {expr}");
-            else
-                sb.AppendLine($$"""
-            {{expr}}
+            {
+                sb.AppendLine($"""
+    public bool IsValid
+        => {expr}
 """);
+            }
+            else
+            {
+                sb.AppendLine($"""
+            {expr}
+""");
+            }
         }
 
         sb.AppendLine();

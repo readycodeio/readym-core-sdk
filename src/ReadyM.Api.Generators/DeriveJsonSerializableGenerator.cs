@@ -100,7 +100,9 @@ partial struct {{info.Name}}
         
         foreach (var error in info.Errors)
         {
-            sb.AppendLine($"    #error {error}");
+            sb.AppendLine($"""
+    #error {error}
+""");
         }
 
         var useReadWrite = new bool[info.Members.Count];
@@ -158,7 +160,9 @@ partial struct {{info.Name}}
         {
             var field = info.Members[i];
 
-            sb.AppendLine($"        {field.Type} {field.Name.ToLowerFirst()} = default;");
+            sb.AppendLine($"""
+        {field.Type} {field.Name.ToLowerFirst()} = default;
+""");
         }
         
         sb.AppendLine("""

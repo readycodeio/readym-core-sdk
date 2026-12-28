@@ -60,6 +60,10 @@ internal static class DeleteHandlerEmitter
 
         var handler = model.DeleteHandlers[0];
 
+        var run = $"""
+            new {model.QualifiedName}(handle).{handler.Name}({CreateHandlerEmitter.Arguments(handler)});
+""";
+
         EntityHandlerRegistrationEmitter.Emit(
             sb,
             compilation,
@@ -68,6 +72,6 @@ internal static class DeleteHandlerEmitter
             $"{model.QualifiedAccessors}.Components",
             declaredByShape: true,
             CreateHandlerEmitter.Dependencies(handler),
-            $"            new {model.QualifiedName}(handle).{handler.Name}({CreateHandlerEmitter.Arguments(handler)});");
+            run);
     }
 }
