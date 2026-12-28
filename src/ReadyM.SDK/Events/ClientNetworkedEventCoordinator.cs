@@ -15,8 +15,8 @@ using ReadyM.SDK.Attributes;
 namespace ReadyM.SDK.Events;
 
 /// <summary>
-/// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread
-/// whichever thread the relay delivered it on.
+/// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread.
+/// The relay delivers it on the network thread.
 /// </summary>
 internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEventContract<T> contract,

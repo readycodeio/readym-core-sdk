@@ -19,16 +19,6 @@ internal abstract class PendingActionSchedulerBase
             throw new InvalidOperationException($"This call should be made from the thread that created the scheduler. Expected: {thread}, Actual: {Thread.CurrentThread}");
     }
 
-    public NetDataReader MakeSafe(NetDataReader reader)
-    {
-        if (thread == null || thread == Thread.CurrentThread)
-            return reader;
-
-        var bytesToCopy = reader.GetRemainingBytes();
-        var readerCopy = new NetDataReader(bytesToCopy, 0, bytesToCopy.Length);
-        return readerCopy;
-    }
-
     public NetDataWriter MakeSafe(NetDataWriter writer)
     {
         if (thread == null || thread == Thread.CurrentThread)
