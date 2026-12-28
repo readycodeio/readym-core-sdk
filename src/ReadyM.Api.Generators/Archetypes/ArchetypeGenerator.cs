@@ -77,9 +77,8 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         var views = ChunkNames.TargetCarriesViews(compilation);
 
         var sb = new StringBuilder();
-        var writer = new SourceWriter(sb, depth: 0);
 
-        HandleEmitter.File(writer, model);
+        HandleEmitter.File(sb, model);
 
         (string HintName, string Source)? replicated = null;
 
@@ -94,38 +93,36 @@ internal class ArchetypeGenerator : IIncrementalGenerator
                         described,
                         PropagationContracts.Of(model.Propagation)));
 
-            ComponentEmitter.EmitFields(writer, model.Component, model.Accessors);
-            writer.Line();
+            ComponentEmitter.EmitFields(sb, model.Component, model.Accessors);
+            sb.AppendLine();
         }
         else if (model.EmitsComponent)
         {
-            ComponentEmitter.Emit(writer, model.Component, model.Accessors);
-            writer.Line();
+            ComponentEmitter.Emit(sb, model.Component, model.Accessors);
+            sb.AppendLine();
         }
 
         if (model.NeedsMarker)
         {
-            ComponentEmitter.EmitMarker(writer, model.Marker);
-            writer.Line();
+            ComponentEmitter.EmitMarker(sb, model.Marker);
+            sb.AppendLine();
         }
 
-        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
-        writer.Line();
-        CollectionAccessEmitter.Emit(writer, model);
-        writer.Line();
+        AccessorEmitter.Emit(sb, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
+        sb.AppendLine();
+        CollectionAccessEmitter.Emit(sb, model);
+        sb.AppendLine();
 
         sb.AppendLine($$"""
 {{model.Header}} : {{ArchetypeNames.Archetype}}{{IndexEmitter.Contract(model)}}
 {
 """);
 
-        var members = new SourceWriter(sb, depth: 1);
-
-        HandleEmitter.Handle(members, model);
+        HandleEmitter.Handle(sb, model);
         EmitIdentity(sb);
-        HandleEmitter.Accessors(members, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
-        EmitIncluded(members, model, client);
-        EmitForwards(members, model);
+        HandleEmitter.Accessors(sb, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
+        EmitIncluded(sb, model, client);
+        EmitForwards(sb, model);
         EmitConversions(sb, model);
         EmitScope(sb, model);
         ValuesEmitter.Emit(sb, model);
@@ -137,9 +134,9 @@ internal class ArchetypeGenerator : IIncrementalGenerator
 
         if (views)
         {
-            writer.Line();
-            ChunkViewEmitter.Emit(writer, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
-            writer.Line();
+            sb.AppendLine();
+            ChunkViewEmitter.Emit(sb, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
+            sb.AppendLine();
         }
 
         ExtendsEmitter.Emit(sb, model);
@@ -172,24 +169,24 @@ internal class ArchetypeGenerator : IIncrementalGenerator
     }
 
     /// <summary>Collections of everything included, flattened onto the archetype.</summary>
-    private static void EmitForwards(SourceWriter writer, DeclarationModel model)
+    private static void EmitForwards(StringBuilder sb, DeclarationModel model)
     {
         foreach (var forward in model.Forwards)
-            AccessorEmitter.Forwarded(writer, forward, model.QualifiedAccessors);
+            AccessorEmitter.Forwarded(sb, forward, model.QualifiedAccessors);
 
         foreach (var (include, forward) in model.FlattenedForwards())
-            AccessorEmitter.Forwarded(writer, forward, include.Accessors, include.Named(forward), include.IsHidden,
+            AccessorEmitter.Forwarded(sb, forward, include.Accessors, include.Named(forward), include.IsHidden,
                 forward.IsComputed ? ArchetypeNames.DocSource(include.Type, forward.Name) : null);
     }
 
     /// <summary>Accessors of everything included, flattened onto the archetype.</summary>
-    private static void EmitIncluded(SourceWriter writer, DeclarationModel model, bool client)
+    private static void EmitIncluded(StringBuilder sb, DeclarationModel model, bool client)
     {
         foreach (var (include, accessor) in model.FlattenedAccessors())
         {
-            writer.Line();
+            sb.AppendLine();
             HandleEmitter.Accessor(
-                writer, accessor, include.Accessors, partial: false, include.IsReplicated, client,
+                sb, accessor, include.Accessors, partial: false, include.IsReplicated, client,
                 include.Named(accessor.Name), include.IsHidden, ArchetypeNames.DocSource(include.Type, accessor.Name));
         }
     }

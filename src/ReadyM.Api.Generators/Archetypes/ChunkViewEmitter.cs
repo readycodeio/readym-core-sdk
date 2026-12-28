@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -19,40 +20,45 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </remarks>
 internal static class ChunkViewEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation, bool host, bool chunkWrites = true)
+    public static void Emit(StringBuilder sb, DeclarationModel model, Compilation compilation, bool host, bool chunkWrites = true)
     {
         var view = ArchetypeNames.ViewOf(model.Symbol);
         var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
         var slots = Slots(model);
         var fields = Held(slots).Select(slot => slot.Field).ToList();
 
-        writer.Line("/// <summary>The shape as a walk by view hands it over, read off the chunk. Valid only inside the loop that produced it.</summary>");
+        sb.AppendLine($$"""
+/// <summary>The shape as a walk by view hands it over, read off the chunk. Valid only inside the loop that produced it.</summary>
+{{model.Access}} readonly ref struct {{view}} : {{ChunkNames.ChunkView}}<{{qualified}}>
+{
+""");
 
-        using (writer.Braces($"{model.Access} readonly ref struct {view} : {ChunkNames.ChunkView}<{qualified}>"))
-        {
-            foreach (var field in fields)
-                writer.Line($"private readonly {ChunkNames.ComponentChunk} {field};");
+        foreach (var field in fields)
+            sb.AppendLine($"    private readonly {ChunkNames.ComponentChunk} {field};");
 
-            // A reference rather than a span: this is copied per entity, and the length is not
-            // needed because the loop never walks past the chunk it bound.
-            writer.Line($"private readonly ref readonly {ArchetypeNames.RawEntity} _entities;");
-            writer.Line($"private readonly {ArchetypeNames.EntityHandle} _prototype;");
-            writer.Line("private readonly int _index;");
-            writer.Line();
+        // A reference rather than a span: this is copied per entity, and the length is not
+        // needed because the loop never walks past the chunk it bound.
+        sb.AppendLine($"""
+    private readonly ref readonly {ArchetypeNames.RawEntity} _entities;
+    private readonly {ArchetypeNames.EntityHandle} _prototype;
+    private readonly int _index;
 
-            EmitConstructor(writer, view, fields);
-            EmitBinding(writer, model, qualified, slots);
-            if (host)
-                EmitOf(writer, model, qualified, slots);
+""");
 
-            EmitAccessors(writer, model, slots, chunkWrites);
-        }
+        EmitConstructor(sb, view, fields);
+        EmitBinding(sb, model, qualified, slots);
+        if (host)
+            EmitOf(sb, model, qualified, slots);
+
+        EmitAccessors(sb, model, slots, chunkWrites);
+
+        sb.AppendLine("}");
 
         if (host)
-            EmitAsView(writer, model, qualified, slots, compilation);
+            EmitAsView(sb, model, qualified, slots, compilation);
     }
 
-    private static void EmitConstructor(SourceWriter writer, string view, IReadOnlyList<string> fields)
+    private static void EmitConstructor(StringBuilder sb, string view, IReadOnlyList<string> fields)
     {
         var parameters = fields.Select(field => $"{ChunkNames.ComponentChunk} {Parameter(field)}").ToList();
 
@@ -60,54 +66,60 @@ internal static class ChunkViewEmitter
         parameters.Add($"{ArchetypeNames.EntityHandle} prototype");
         parameters.Add("int index");
 
-        using (writer.Braces($"private {view}({string.Join(", ", parameters)})"))
-        {
-            foreach (var field in fields)
-                writer.Line($"{field} = {Parameter(field)};");
+        sb.AppendLine($$"""
+    private {{view}}({{string.Join(", ", parameters)}})
+    {
+""");
 
-            writer.Line("_entities = ref entities;");
-            writer.Line("_prototype = prototype;");
-            writer.Line("_index = index;");
-        }
+        foreach (var field in fields)
+            sb.AppendLine($"        {field} = {Parameter(field)};");
+
+        sb.AppendLine("""
+        _entities = ref entities;
+        _prototype = prototype;
+        _index = index;
+    }
+""");
     }
 
-    private static void EmitBinding(SourceWriter writer, DeclarationModel model, string qualified, IReadOnlyList<Slot> slots)
+    private static void EmitBinding(StringBuilder sb, DeclarationModel model, string qualified, IReadOnlyList<Slot> slots)
     {
         var arguments = Held(slots)
             .Select(slot => $"new {ChunkNames.ComponentChunk}(slots[{slot.Index}])")
             .Concat(["in global::System.Runtime.InteropServices.MemoryMarshal.GetReference(entities)", "prototype", "0"]);
 
-        writer.Line();
-        writer.Line($"public static int SlotCount => {slots.Count};");
-        writer.Line();
-        writer.Line($"public static {ArchetypeNames.ComponentSet} Components => {model.QualifiedAccessors}.Components;");
-        writer.Line();
-        writer.Line($"public static {qualified} Bind(");
-        writer.Line($"    global::System.ReadOnlySpan<{ChunkNames.ChunkSlot}> slots,");
-        writer.Line($"    global::System.ReadOnlySpan<{ArchetypeNames.RawEntity}> entities,");
-        writer.Line($"    {ArchetypeNames.EntityHandle} prototype)");
-        writer.Line($"    => new({string.Join(", ", arguments)});");
-        writer.Line();
-
         var moved = Held(slots).Select(slot => slot.Field).Concat(["in _entities", "_prototype", "index"]);
 
-        writer.Line("[global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]");
-        writer.Line($"public {qualified} At(int index) => new({string.Join(", ", moved)});");
-        writer.Line();
-        writer.Line("/// <summary>");
-        writer.Line("/// The way out to anything a chunk view cannot do, such as a structural change after the loop.");
-        writer.Line("/// </summary>");
-        writer.Line($"public {ArchetypeNames.EntityHandle} Handle");
-        writer.Line($"    => _prototype.For(global::System.Runtime.CompilerServices.Unsafe.Add(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in _entities), _index));");
-        writer.Line();
-        writer.Line("/// <summary>");
-        writer.Line("/// This entity as the shape, which is what a view cannot be: one outlives the loop, the other does not.");
-        writer.Line("/// </summary>");
-        writer.Line("/// <remarks>");
-        writer.Line("/// For collecting entities to act on afterwards. The shape reads through a handle rather than the");
-        writer.Line("/// chunk, so it costs a lookup per value; inside the loop the view is the cheaper way to read.");
-        writer.Line("/// </remarks>");
-        writer.Line($"public {model.QualifiedName} Keep() => new(Handle);");
+        sb.AppendLine($"""
+
+    public static int SlotCount => {slots.Count};
+
+    public static {ArchetypeNames.ComponentSet} Components => {model.QualifiedAccessors}.Components;
+
+    public static {qualified} Bind(
+        global::System.ReadOnlySpan<{ChunkNames.ChunkSlot}> slots,
+        global::System.ReadOnlySpan<{ArchetypeNames.RawEntity}> entities,
+        {ArchetypeNames.EntityHandle} prototype)
+        => new({string.Join(", ", arguments)});
+
+    [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public {qualified} At(int index) => new({string.Join(", ", moved)});
+
+    /// <summary>
+    /// The way out to anything a chunk view cannot do, such as a structural change after the loop.
+    /// </summary>
+    public {ArchetypeNames.EntityHandle} Handle
+        => _prototype.For(global::System.Runtime.CompilerServices.Unsafe.Add(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in _entities), _index));
+
+    /// <summary>
+    /// This entity as the shape, which is what a view cannot be: one outlives the loop, the other does not.
+    /// </summary>
+    /// <remarks>
+    /// For collecting entities to act on afterwards. The shape reads through a handle rather than the
+    /// chunk, so it costs a lookup per value; inside the loop the view is the cheaper way to read.
+    /// </remarks>
+    public {model.QualifiedName} Keep() => new(Handle);
+""");
     }
 
     /// <summary>
@@ -121,7 +133,7 @@ internal static class ChunkViewEmitter
     /// over several components, or of a shape that only includes others, has none.
     /// </remarks>
     private static void EmitOf(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         string qualified,
         IReadOnlyList<Slot> slots)
@@ -131,18 +143,20 @@ internal static class ChunkViewEmitter
 
         var component = ComponentOf(model, slot);
 
-        writer.Line();
-        writer.Line("/// <summary>");
-        writer.Line("/// Over the component where it lies, for a caller that already holds it. Valid only as long as it is.");
-        writer.Line("/// </summary>");
-        writer.Line("/// <remarks>");
-        writer.Line("/// <paramref name=\"world\"/> is any handle of the world the entity lives in: the view uses only the entity API it carries.");
-        writer.Line("/// The component and the entity must be the same entity's, and the view must not live across a structural change to it.");
-        writer.Line("/// </remarks>");
-        writer.Line("/// <exclude />");
-        writer.Line(ArchetypeNames.Hidden);
-        writer.Line($"internal static {qualified} Of(ref {component} component, in {ArchetypeNames.RawEntity} entity, {ArchetypeNames.EntityHandle} world)");
-        writer.Line($"    => new({ChunkNames.ComponentChunk}.Of(ref component), in entity, world, 0);");
+        sb.AppendLine($"""
+
+    /// <summary>
+    /// Over the component where it lies, for a caller that already holds it. Valid only as long as it is.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="world"/> is any handle of the world the entity lives in: the view uses only the entity API it carries.
+    /// The component and the entity must be the same entity's, and the view must not live across a structural change to it.
+    /// </remarks>
+    /// <exclude />
+    {ArchetypeNames.Hidden}
+    internal static {qualified} Of(ref {component} component, in {ArchetypeNames.RawEntity} entity, {ArchetypeNames.EntityHandle} world)
+        => new({ChunkNames.ComponentChunk}.Of(ref component), in entity, world, 0);
+""");
     }
 
     /// <summary>The one slot a view holds when it holds exactly one and it is the shape's own, or null.</summary>
@@ -160,7 +174,7 @@ internal static class ChunkViewEmitter
     /// extensions of one name on one component would not be callable.
     /// </summary>
     private static void EmitAsView(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         string qualified,
         IReadOnlyList<Slot> slots,
@@ -176,17 +190,18 @@ internal static class ChunkViewEmitter
             ? $"As{ArchetypeNames.ViewOf(model.Symbol)}"
             : "AsView";
 
-        writer.Line();
-        writer.Line("/// <exclude />");
-        writer.Line(ArchetypeNames.Hidden);
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"internal static class {ArchetypeNames.ViewOf(model.Symbol)}Of"))
-        {
-            writer.Line("/// <exclude />");
-            writer.Line(ArchetypeNames.Hidden);
-            writer.Line($"public static {qualified} {method}(this ref {component} component, in {ArchetypeNames.Entity} entity, {ArchetypeNames.EntityHandle} world)");
-            writer.Line($"    => {qualified}.Of(ref component, in entity.RawEntity, world);");
-        }
+/// <exclude />
+{{ArchetypeNames.Hidden}}
+internal static class {{ArchetypeNames.ViewOf(model.Symbol)}}Of
+{
+    /// <exclude />
+    {{ArchetypeNames.Hidden}}
+    public static {{qualified}} {{method}}(this ref {{component}} component, in {{ArchetypeNames.Entity}} entity, {{ArchetypeNames.EntityHandle}} world)
+        => {{qualified}}.Of(ref component, in entity.RawEntity, world);
+}
+""");
     }
 
     /// <summary>The component a held slot reads.</summary>
@@ -235,13 +250,13 @@ internal static class ChunkViewEmitter
                 yield return type;
     }
 
-    private static void EmitAccessors(SourceWriter writer, DeclarationModel model, IReadOnlyList<Slot> slots, bool writes)
+    private static void EmitAccessors(StringBuilder sb, DeclarationModel model, IReadOnlyList<Slot> slots, bool writes)
     {
         var own = slots.FirstOrDefault(slot => slot is { Include: null, IsMarker: false });
 
         if (own is not null)
             foreach (var accessor in model.Accessors)
-                Property(writer, accessor, model.QualifiedAccessors, own.Field, model.IndexedBy is not null, writes,
+                Property(sb, accessor, model.QualifiedAccessors, own.Field, model.IndexedBy is not null, writes,
                     inheritsFrom: ArchetypeNames.DocSource(model.Symbol, accessor.Name));
 
         foreach (var (include, accessor) in model.FlattenedAccessors())
@@ -250,17 +265,17 @@ internal static class ChunkViewEmitter
                 !candidate.IsMarker && candidate.Include?.TypeName == include.TypeName);
 
             if (slot is not null)
-                Property(writer, accessor, include.Accessors, slot.Field,
+                Property(sb, accessor, include.Accessors, slot.Field,
                     DeclarationModel.For(include.Type).IndexedBy is not null, writes, include.Named(accessor.Name), include.IsHidden,
                     ArchetypeNames.DocSource(include.Type, accessor.Name));
         }
 
         if (own is not null)
             foreach (var forward in model.Forwards)
-                AccessorEmitter.ForwardedFromChunk(writer, forward, model.QualifiedAccessors, own.Field);
+                AccessorEmitter.ForwardedFromChunk(sb, forward, model.QualifiedAccessors, own.Field);
 
         foreach (var computed in model.Computed)
-            AccessorEmitter.ForwardedFromChunk(writer, computed, model.QualifiedAccessors, field: "",
+            AccessorEmitter.ForwardedFromChunk(sb, computed, model.QualifiedAccessors, field: "",
                 docSource: ArchetypeNames.DocSource(model.Symbol, computed.Name));
 
         foreach (var (include, forward) in model.FlattenedForwards())
@@ -270,13 +285,13 @@ internal static class ChunkViewEmitter
 
             if (slot is not null)
                 AccessorEmitter.ForwardedFromChunk(
-                    writer, forward, include.Accessors, slot.Field, include.Named(forward), include.IsHidden,
+                    sb, forward, include.Accessors, slot.Field, include.Named(forward), include.IsHidden,
                     forward.IsComputed ? ArchetypeNames.DocSource(include.Type, forward.Name) : null);
         }
     }
 
     private static void Property(
-        SourceWriter writer,
+        StringBuilder sb,
         AccessorModel accessor,
         string accessors,
         string field,
@@ -292,25 +307,27 @@ internal static class ChunkViewEmitter
 
         var called = name ?? accessor.Name;
 
-        writer.Line();
+        sb.AppendLine();
 
         if (inheritsFrom is not null)
-            writer.Line($"/// <inheritdoc cref=\"{inheritsFrom}\"/>");
+            sb.AppendLine($"    /// <inheritdoc cref=\"{inheritsFrom}\"/>");
 
         if (hidden)
-            writer.Line(ArchetypeNames.Hidden);
+            sb.AppendLine($"    {ArchetypeNames.Hidden}");
 
         if (!accessor.HasSetter || indexed || !writes)
         {
-            writer.Line($"public {accessor.Type} {called} => {accessors}.Get{accessor.Name}({field}, _index);");
+            sb.AppendLine($"    public {accessor.Type} {called} => {accessors}.Get{accessor.Name}({field}, _index);");
             return;
         }
 
-        using (writer.Braces($"public {accessor.Type} {called}"))
-        {
-            writer.Line($"get => {accessors}.Get{accessor.Name}({field}, _index);");
-            writer.Line($"set => {accessors}.Set{accessor.Name}({field}, _index, Handle, value);");
-        }
+        sb.AppendLine($$"""
+    public {{accessor.Type}} {{called}}
+    {
+        get => {{accessors}}.Get{{accessor.Name}}({{field}}, _index);
+        set => {{accessors}}.Set{{accessor.Name}}({{field}}, _index, Handle, value);
+    }
+""");
     }
 
     /// <summary>The component set's order, which is what the query asks the owning side for.</summary>

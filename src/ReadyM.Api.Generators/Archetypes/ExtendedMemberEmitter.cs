@@ -1,4 +1,5 @@
-﻿using Microsoft.CodeAnalysis;
+﻿using System.Text;
+using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -8,7 +9,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </summary>
 internal static class ExtendedMemberEmitter
 {
-    public static void Emit(SourceWriter writer, DeclarationModel model, bool views, bool client = false)
+    public static void Emit(StringBuilder sb, DeclarationModel model, bool views, bool client = false)
     {
         if (model.Extends.Count == 0 || (model.Accessors.Count == 0 && model.Forwards.Count == 0 && model.Computed.Count == 0))
             return;
@@ -17,65 +18,74 @@ internal static class ExtendedMemberEmitter
         {
             var target = archetype.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-            writer.Line();
-            writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+            sb.AppendLine($$"""
 
-            using (writer.Braces($"{model.Access} static class {model.Name}On{archetype.Name}"))
-            {
-                Shape(writer, model, target, prefix, client);
+[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+{{model.Access}} static class {{model.Name}}On{{archetype.Name}}
+{
+""");
 
-                if (views)
-                    View(writer, model, archetype, prefix, client);
-            }
+            Shape(sb, model, target, prefix, client);
+
+            if (views)
+                View(sb, model, archetype, prefix, client);
+
+            sb.AppendLine("}");
         }
     }
 
     /// <summary>On the shape itself, which reaches the value the same way its own members do.</summary>
-    private static void Shape(SourceWriter writer, DeclarationModel model, string target, string prefix, bool client)
+    private static void Shape(StringBuilder sb, DeclarationModel model, string target, string prefix, bool client)
     {
-        using (writer.Braces($"extension(in {target} shape)"))
-        {
-            var handle = $"{ArchetypeNames.EntityHandle}.Of(shape)";
+        sb.AppendLine($$"""
+    extension(in {{target}} shape)
+    {
+""");
 
-            foreach (var accessor in model.Accessors)
-                Members(writer, model, accessor, prefix, handle, client);
+        var handle = $"{ArchetypeNames.EntityHandle}.Of(shape)";
 
-            foreach (var forward in model.Forwards)
-                Forwarded(writer, model, forward, prefix, handle);
+        foreach (var accessor in model.Accessors)
+            Members(sb, model, accessor, prefix, handle, client);
 
-            foreach (var computed in model.Computed)
-                Computed(writer, model, computed, prefix, handle);
-        }
+        foreach (var forward in model.Forwards)
+            Forwarded(sb, model, forward, prefix, handle);
+
+        foreach (var computed in model.Computed)
+            Computed(sb, model, computed, prefix, handle);
+
+        sb.AppendLine("    }");
     }
 
     /// <summary>
     /// The same on the archetype's chunk view. The value is not in that chunk, so it is reached
     /// through the entity, which is why the remarks say what to write instead in a hot loop.
     /// </summary>
-    private static void View(SourceWriter writer, DeclarationModel model, INamedTypeSymbol archetype, string prefix, bool client)
+    private static void View(StringBuilder sb, DeclarationModel model, INamedTypeSymbol archetype, string prefix, bool client)
     {
         var view = ArchetypeNames.QualifiedViewOf(archetype);
 
-        writer.Line();
+        var remarks = $"""
+        /// Reached through the entity rather than the chunk, because {model.Name} is not part of
+        /// {archetype.Name}'s own chunk. Naming it in the query walks both by chunk instead:
+        /// <c>Query&lt;{archetype.Name}, {model.Name}&gt;()</c>.
+""";
 
-        var remarks = new[]
-        {
-            $"/// Reached through the entity rather than the chunk, because {model.Name} is not part of",
-            $"/// {archetype.Name}'s own chunk. Naming it in the query walks both by chunk instead:",
-            $"/// <c>Query&lt;{archetype.Name}, {model.Name}&gt;()</c>."
-        };
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"extension(in {view} view)"))
-        {
-            foreach (var accessor in model.Accessors)
-                Members(writer, model, accessor, prefix, "view.Handle", client, remarks);
+    extension(in {{view}} view)
+    {
+""");
 
-            foreach (var forward in model.Forwards)
-                Forwarded(writer, model, forward, prefix, "view.Handle", remarks);
+        foreach (var accessor in model.Accessors)
+            Members(sb, model, accessor, prefix, "view.Handle", client, remarks);
 
-            foreach (var computed in model.Computed)
-                Computed(writer, model, computed, prefix, "view.Handle", remarks);
-        }
+        foreach (var forward in model.Forwards)
+            Forwarded(sb, model, forward, prefix, "view.Handle", remarks);
+
+        foreach (var computed in model.Computed)
+            Computed(sb, model, computed, prefix, "view.Handle", remarks);
+
+        sb.AppendLine("    }");
     }
 
     /// <summary>
@@ -92,13 +102,13 @@ internal static class ExtendedMemberEmitter
     /// property here, added alongside SetX so nothing written against the current surface breaks.
     /// </summary>
     private static void Members(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         AccessorModel accessor,
         string prefix,
         string handle,
         bool client = false,
-        string[]? remarks = null)
+        string? remarks = null)
     {
         if (!accessor.IsExposed)
             return;
@@ -107,36 +117,35 @@ internal static class ExtendedMemberEmitter
         var get = $"{model.QualifiedAccessors}.Get{accessor.Name}({handle})";
         var set = $"{model.QualifiedAccessors}.Set{accessor.Name}({handle}, value)";
 
-        writer.Line();
+        sb.AppendLine();
 
         // A client writes a replicated value through its token instead.
         if (!accessor.HasSetter || (client && AccessorEmitter.Marked(accessor, model.IsReplicated)))
         {
-            Remarks(writer, remarks);
-            writer.Line($"public {accessor.Type} {name}");
-            writer.Line($"    => {get};");
+            Remarks(sb, remarks);
+            sb.AppendLine($"""
+        public {accessor.Type} {name}
+            => {get};
+""");
 
             return;
         }
 
-        Remarks(writer, remarks,
-        [
-            $"/// Inside a query call <c>Set{name}</c> instead."
-        ]);
-
-        using (writer.Braces($"public {accessor.Type} {name}"))
+        Remarks(sb, remarks, $"        /// Inside a query call <c>Set{name}</c> instead.");
+        sb.AppendLine($$"""
+        public {{accessor.Type}} {{name}}
         {
-            writer.Line($"get => {get};");
-            writer.Line($"set => {set};");
+            get => {{get}};
+            set => {{set}};
         }
 
-        writer.Line();
+""");
 
-        Remarks(writer, remarks, [
-            "/// Use inside queries instead of the property setter."
-        ]);
-        writer.Line($"public void Set{name}({accessor.Type} value)");
-        writer.Line($"    => {set};");
+        Remarks(sb, remarks, "        /// Use inside queries instead of the property setter.");
+        sb.AppendLine($"""
+        public void Set{name}({accessor.Type} value)
+            => {set};
+""");
     }
 
     /// <summary>
@@ -146,29 +155,31 @@ internal static class ExtendedMemberEmitter
     /// inside a query body too.
     /// </summary>
     private static void Forwarded(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         ForwardModel forward,
         string prefix,
         string handle,
-        string[]? remarks = null)
+        string? remarks = null)
     {
         var call = $"{model.QualifiedAccessors}.{forward.Name}";
         var name = forward.Named(prefix);
 
-        writer.Line();
+        sb.AppendLine();
 
-        Remarks(writer, remarks);
+        Remarks(sb, remarks);
 
         if (forward.IsProperty)
         {
-            writer.Line($"public {forward.ReturnType} {name} => {call}({handle});");
+            sb.AppendLine($"        public {forward.ReturnType} {name} => {call}({handle});");
             return;
         }
 
-        AccessorEmitter.Marker(writer, forward);
-        writer.Line($"public {forward.Declaration(name)}");
-        writer.Line($"    => {call}({handle}{forward.Separator}{forward.Arguments});");
+        AccessorEmitter.Marker(sb, forward, indent: "        ");
+        sb.AppendLine($"""
+        public {forward.Declaration(name)}
+            => {call}({handle}{forward.Separator}{forward.Arguments});
+""");
     }
 
     /// <summary>
@@ -176,49 +187,52 @@ internal static class ExtendedMemberEmitter
     /// <see cref="Members"/> gives.
     /// </summary>
     private static void Computed(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         ForwardModel computed,
         string prefix,
         string handle,
-        string[]? remarks = null)
+        string? remarks = null)
     {
         var name = computed.Named(prefix);
         var call = $"{model.QualifiedAccessors}.{AccessorEmitter.ComputedClassName}";
 
-        writer.Line();
-        Remarks(writer, remarks);
+        sb.AppendLine();
+        Remarks(sb, remarks);
 
         if (ArchetypeNames.DocSource(model.Symbol, computed.Name) is { } source)
-            writer.Line($"/// <inheritdoc cref=\"{source}\"/>");
+            sb.AppendLine($"        /// <inheritdoc cref=\"{source}\"/>");
 
-        writer.Line($"public {computed.ReturnType} {name} => {call}.{computed.Name}({handle});");
+        sb.AppendLine($"        public {computed.ReturnType} {name} => {call}.{computed.Name}({handle});");
 
         if (!computed.HasSetter)
             return;
 
-        writer.Line();
-        writer.Line($"public void Set{name}({computed.ReturnType} value)");
-        writer.Line($"    => {call}.Set{computed.Name}({handle}, value);");
+        sb.AppendLine($"""
+
+        public void Set{name}({computed.ReturnType} value)
+            => {call}.Set{computed.Name}({handle}, value);
+""");
     }
 
     /// <summary>One remarks block per member, however many notes went into it.</summary>
-    private static void Remarks(SourceWriter writer, params string[]?[] parts)
+    /// <param name="parts">The notes, indented as in the output.</param>
+    private static void Remarks(StringBuilder sb, params string?[] parts)
     {
         var any = false;
 
         foreach (var part in parts)
-            any |= part is { Length: > 0 };
+            any |= part is not null;
 
         if (!any)
             return;
 
-        writer.Line("/// <remarks>");
+        sb.AppendLine("        /// <remarks>");
 
         foreach (var part in parts)
-        foreach (var line in part ?? [])
-            writer.Line(line);
+            if (part is not null)
+                sb.AppendLine(part);
 
-        writer.Line("/// </remarks>");
+        sb.AppendLine("        /// </remarks>");
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -19,45 +20,53 @@ internal static class AccessorEmitter
     public const string ComputedClassName = "Computed";
 
     public static void Emit(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         string componentSet,
         bool views,
         bool chunkWrites = true)
     {
-        writer.Line("/// <exclude />");
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+        sb.AppendLine($$"""
+/// <exclude />
+[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+{{model.Access}} static class {{ClassNameOf(model.Name)}}
+{
+    public static {{ArchetypeNames.ComponentSet}} Components { get; } = {{componentSet}};
+""");
 
-        using (writer.Braces($"{model.Access} static class {ClassNameOf(model.Name)}"))
-        {
-            writer.Line($"public static {ArchetypeNames.ComponentSet} Components {{ get; }} = {componentSet};");
+        EmitComputed(sb, model);
 
-            EmitComputed(writer, model);
+        if (model.HasOwnComponent)
+            EmitComponentAccess(sb, model, views, chunkWrites);
 
-            if (!model.HasOwnComponent)
-                return;
+        sb.AppendLine("}");
+    }
 
-            var component = model.QualifiedComponent;
+    /// <summary>What reaches the shape's own component: through a handle, and where there are views, off a chunk.</summary>
+    private static void EmitComponentAccess(StringBuilder sb, DeclarationModel model, bool views, bool chunkWrites)
+    {
+        var component = model.QualifiedComponent;
 
-            writer.Line();
-            writer.Line($"public static bool Has(in {ArchetypeNames.EntityHandle} handle) => handle.HasComponent<{component}>();");
+        sb.AppendLine($"""
 
-            foreach (var accessor in model.Accessors)
-                Members(writer, accessor, component, model.IndexedBy, model.IsReplicated, model.Name);
+    public static bool Has(in {ArchetypeNames.EntityHandle} handle) => handle.HasComponent<{component}>();
+""");
 
-            foreach (var forward in model.Forwards)
-                Forward(writer, forward, component);
+        foreach (var accessor in model.Accessors)
+            Members(sb, accessor, component, model.IndexedBy, model.IsReplicated, model.Name);
 
-            if (!views)
-                return;
+        foreach (var forward in model.Forwards)
+            Forward(sb, forward, component);
 
-            foreach (var accessor in model.Accessors)
-                ChunkMembers(writer, accessor, component, model.IndexedBy is not null, model.IsReplicated, chunkWrites);
+        if (!views)
+            return;
 
-            foreach (var forward in model.Forwards)
-                if (chunkWrites || forward.Changes is null)
-                    ChunkForward(writer, forward, component);
-        }
+        foreach (var accessor in model.Accessors)
+            ChunkMembers(sb, accessor, component, model.IndexedBy is not null, model.IsReplicated, chunkWrites);
+
+        foreach (var forward in model.Forwards)
+            if (chunkWrites || forward.Changes is null)
+                ChunkForward(sb, forward, component);
     }
 
     /// <summary>
@@ -65,32 +74,38 @@ internal static class AccessorEmitter
     /// shape compiled into another assembly is read back from here, so its computed properties keep reaching the
     /// shapes that include it.
     /// </summary>
-    private static void EmitComputed(SourceWriter writer, DeclarationModel model)
+    private static void EmitComputed(StringBuilder sb, DeclarationModel model)
     {
         if (model.Computed.Count == 0)
             return;
 
-        writer.Line();
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"public static class {ComputedClassName}"))
+    public static class {{ComputedClassName}}
+    {
+""");
+
+        foreach (var computed in model.Computed)
         {
-            foreach (var computed in model.Computed)
-            {
-                writer.Line($"public static {computed.ReturnType} {computed.Name}({ArchetypeNames.EntityHandle} handle)");
-                writer.Line($"    => new {model.QualifiedName}(handle).{computed.Name};");
+            sb.AppendLine($"""
+        public static {computed.ReturnType} {computed.Name}({ArchetypeNames.EntityHandle} handle)
+            => new {model.QualifiedName}(handle).{computed.Name};
+""");
 
-                if (!computed.HasSetter)
-                    continue;
+            if (!computed.HasSetter)
+                continue;
 
-                writer.Line();
+            sb.AppendLine($$"""
 
-                using (writer.Braces($"public static void Set{computed.Name}({ArchetypeNames.EntityHandle} handle, {computed.ReturnType} value)"))
-                {
-                    writer.Line($"var shape = new {model.QualifiedName}(handle);");
-                    writer.Line($"shape.{computed.Name} = value;");
-                }
-            }
+        public static void Set{{computed.Name}}({{ArchetypeNames.EntityHandle}} handle, {{computed.ReturnType}} value)
+        {
+            var shape = new {{model.QualifiedName}}(handle);
+            shape.{{computed.Name}} = value;
         }
+""");
+        }
+
+        sb.AppendLine("    }");
     }
 
     /// <summary>
@@ -98,7 +113,7 @@ internal static class AccessorEmitter
     /// name the component, which is why the reinterpret happens here rather than in the view.
     /// </summary>
     private static void ChunkMembers(
-        SourceWriter writer,
+        StringBuilder sb,
         AccessorModel accessor,
         string component,
         bool indexed,
@@ -107,14 +122,12 @@ internal static class AccessorEmitter
     {
         var access = $"chunk.As<{component}>(index).{accessor.Field}";
         var read = accessor.Read(access);
-        var write = replicated
-            ? Write($"chunk.As<{component}>(index)", accessor)
-            : $"{access} = value";
 
-        writer.Line();
+        sb.AppendLine($"""
 
-        writer.Line($"public static {accessor.Type} Get{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index)");
-        writer.Line($"    => {read};");
+    public static {accessor.Type} Get{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index)
+        => {read};
+""");
 
         // A chunk write moves no index, so an indexed value is read-only here and written by handle.
         if (!accessor.HasSetter || indexed || !chunkWrites)
@@ -122,66 +135,87 @@ internal static class AccessorEmitter
 
         // A replicated value is written through the row's handle into the chunk, the same write a handle's setter
         // makes: on the server that stamps the field with the server's time, which only a write knowing the entity can
-        writer.Line();
-        writer.Line($"public static void Set{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index, in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");
-        writer.Line(Marked(accessor, replicated)
-            ? $"    => handle.Write(ref chunk.As<{component}>(index), {Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror);"
-            : $"    => {write};");
+        var write = Marked(accessor, replicated)
+            ? $"handle.Write(ref chunk.As<{component}>(index), {Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror)"
+            : replicated
+                ? Write($"chunk.As<{component}>(index)", accessor)
+                : $"{access} = value";
+
+        sb.AppendLine($"""
+
+    public static void Set{accessor.Name}(in {ChunkNames.ComponentChunk} chunk, int index, in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)
+        => {write};
+""");
     }
 
     /// <summary>A member of the component itself, reached through a handle.</summary>
-    private static void Forward(SourceWriter writer, ForwardModel forward, string component)
+    private static void Forward(StringBuilder sb, ForwardModel forward, string component)
     {
         var target = "handle.GetComponent<" + component + ">()." + forward.Name;
 
-        writer.Line();
-
         if (forward.IsProperty)
         {
-            writer.Line($"public static {forward.ReturnType} {forward.Name}(scoped in {ArchetypeNames.EntityHandle} handle) => {target};");
+            sb.AppendLine($"""
+
+    public static {forward.ReturnType} {forward.Name}(scoped in {ArchetypeNames.EntityHandle} handle) => {target};
+""");
             return;
         }
 
-        var signature = $"public static {forward.ReturnType} {forward.Name}("
-                        + $"{forward.ParametersAfter($"scoped in {ArchetypeNames.EntityHandle} handle")})";
+        var parameters = forward.ParametersAfter($"scoped in {ArchetypeNames.EntityHandle} handle");
 
         // Changing a collection is the game reporting it, the same as assigning a value is, so it
         // asks the same question first and does nothing when the answer is no.
         if (forward.Changes is null)
         {
-            writer.Line(signature);
-            writer.Line($"    => {target}({forward.Arguments});");
+            sb.AppendLine($"""
+
+    public static {forward.ReturnType} {forward.Name}({parameters})
+        => {target}({forward.Arguments});
+""");
             return;
         }
 
-        using (writer.Braces(signature))
-        {
-            writer.Line($"if (!handle.Mirrors({component}.Fields.{forward.Changes}))");
-            writer.Line($"    return{(forward.Returns ? " default" : string.Empty)};");
-            writer.Line();
-            writer.Line($"{(forward.Returns ? "return " : string.Empty)}{target}({forward.Arguments});");
-        }
+        var refused = forward.Returns ? "return default" : "return";
+        var returned = forward.Returns ? "return " : string.Empty;
+
+        sb.AppendLine($$"""
+
+    public static {{forward.ReturnType}} {{forward.Name}}({{parameters}})
+    {
+        if (!handle.Mirrors({{component}}.Fields.{{forward.Changes}}))
+            {{refused}};
+
+        {{returned}}{{target}}({{forward.Arguments}});
+    }
+""");
     }
 
     /// <summary>The same member, reached off a chunk.</summary>
-    private static void ChunkForward(SourceWriter writer, ForwardModel forward, string component)
+    private static void ChunkForward(StringBuilder sb, ForwardModel forward, string component)
     {
         var target = "chunk.As<" + component + ">(row)." + forward.Name;
 
-        writer.Line();
-
         if (forward.IsProperty)
         {
-            writer.Line($"public static {forward.ReturnType} {forward.Name}({ChunkNames.ComponentChunk} chunk, int row) => {target};");
+            sb.AppendLine($"""
+
+    public static {forward.ReturnType} {forward.Name}({ChunkNames.ComponentChunk} chunk, int row) => {target};
+""");
             return;
         }
 
-        writer.Line($"public static {forward.ReturnType} {forward.Name}({forward.ParametersAfter($"{ChunkNames.ComponentChunk} chunk, int row")})");
-        writer.Line($"    => {target}({forward.Arguments});");
+        var parameters = forward.ParametersAfter($"{ChunkNames.ComponentChunk} chunk, int row");
+
+        sb.AppendLine($"""
+
+    public static {forward.ReturnType} {forward.Name}({parameters})
+        => {target}({forward.Arguments});
+""");
     }
 
     private static void Members(
-        SourceWriter writer,
+        StringBuilder sb,
         AccessorModel accessor,
         string component,
         string? indexedBy,
@@ -197,8 +231,10 @@ internal static class AccessorEmitter
         var target = $"handle.GetComponent<{component}>()";
         var write = replicated ? Write(target, accessor) : $"{access} = value";
 
-        writer.Line();
-        writer.Line($"public static {accessor.Type} Get{accessor.Name}(in {ArchetypeNames.EntityHandle} handle) => {read};");
+        sb.AppendLine($"""
+
+    public static {accessor.Type} Get{accessor.Name}(in {ArchetypeNames.EntityHandle} handle) => {read};
+""");
 
         if (accessor.HasSetter)
         {
@@ -207,36 +243,47 @@ internal static class AccessorEmitter
             // a client can reach. Anything unreplicated has neither a mask nor a policy.
             var marked = Marked(accessor, replicated);
 
-            writer.Line();
-            writer.Line($"public static void Set{accessor.Name}(in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");
-
             if (indexedBy is null)
             {
-                writer.Line(marked
-                    ? $"    => handle.Write({Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror);"
-                    : $"    => {write};");
+                var set = marked
+                    ? $"handle.Write({Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror)"
+                    : write;
+
+                sb.AppendLine($"""
+
+    public static void Set{accessor.Name}(in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)
+        => {set};
+""");
             }
             else
             {
-                using (writer.Braces(string.Empty))
+                sb.AppendLine($$"""
+
+    public static void Set{{accessor.Name}}(in {{ArchetypeNames.EntityHandle}} handle, {{accessor.Type}} value)
+    {
+        var updated = handle.GetComponent<{{component}}>();
+
+""");
+
+                if (marked)
                 {
-                    writer.Line($"var updated = handle.GetComponent<{component}>();");
-                    writer.Line();
-
-                    if (marked)
-                    {
-                        writer.Line($"if (!handle.Write(ref updated, {Entry(accessor, component)}, value, "
-                                    + $"{ArchetypeNames.WriteKind}.Mirror))");
-                        writer.Line("    return;");
-                    }
-                    else
-                    {
-                        writer.Line($"{(replicated ? Write("updated", accessor) : $"updated.{accessor.Field} = value")};");
-                    }
-
-                    writer.Line();
-                    writer.Line($"handle.ReplaceIndexed<{component}, {indexedBy}>(updated);");
+                    sb.AppendLine($"""
+        if (!handle.Write(ref updated, {Entry(accessor, component)}, value, {ArchetypeNames.WriteKind}.Mirror))
+            return;
+""");
                 }
+                else
+                {
+                    var update = replicated ? Write("updated", accessor) : $"updated.{accessor.Field} = value";
+
+                    sb.AppendLine($"        {update};");
+                }
+
+                sb.AppendLine($$"""
+
+        handle.ReplaceIndexed<{{component}}, {{indexedBy}}>(updated);
+    }
+""");
             }
         }
 
@@ -247,28 +294,29 @@ internal static class AccessorEmitter
             // a helper called from inside the callback looks the same as one called from anywhere else.
             // Hidden like the rest of the class, so it is no part of what an author sees: the shape's client
             // members call it, from whatever assembly the shape was compiled into.
-            writer.Line();
-            writer.Line($"public static void Predict{accessor.Name}("
-                        + $"in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)");
-            writer.Line($"    => handle.Predict({Entry(accessor, component)}, value, \"{declaring}.{accessor.Name}\");");
+            sb.AppendLine($"""
+
+    public static void Predict{accessor.Name}(in {ArchetypeNames.EntityHandle} handle, {accessor.Type} value)
+        => handle.Predict({Entry(accessor, component)}, value, "{declaring}.{accessor.Name}");
+""");
         }
 
-        writer.Line();
+        var found = accessor.Read($"component.{accessor.Field}");
 
-        var signature = $"public static bool TryGet{accessor.Name}(in {ArchetypeNames.EntityHandle} handle, out {accessor.Type} value)";
+        sb.AppendLine($$"""
 
-        using (writer.Braces(signature))
+    public static bool TryGet{{accessor.Name}}(in {{ArchetypeNames.EntityHandle}} handle, out {{accessor.Type}} value)
+    {
+        if (handle.TryGetComponent<{{component}}>(out var component))
         {
-            using (writer.Braces($"if (handle.TryGetComponent<{component}>(out var component))"))
-            {
-                writer.Line($"value = {accessor.Read($"component.{accessor.Field}")};");
-                writer.Line("return true;");
-            }
-
-            writer.Line();
-            writer.Line("value = default!;");
-            writer.Line("return false;");
+            value = {{found}};
+            return true;
         }
+
+        value = default!;
+        return false;
+    }
+""");
     }
 
     /// <summary>Calls that a consumer in any assembly can make.</summary>
@@ -284,7 +332,7 @@ internal static class AccessorEmitter
     /// class it is reached through keeps the name the declaring shape gave it.
     /// </param>
     public static void Forwarded(
-        SourceWriter writer,
+        StringBuilder sb,
         ForwardModel forward,
         string accessors,
         string? name = null,
@@ -293,31 +341,33 @@ internal static class AccessorEmitter
     {
         var called = name ?? forward.Name;
 
-        writer.Line();
+        sb.AppendLine();
 
         if (hidden)
-            writer.Line(ArchetypeNames.Hidden);
+            sb.AppendLine($"    {ArchetypeNames.Hidden}");
 
         if (forward.IsComputed)
         {
-            ComputedProperty(writer, forward, accessors, called, "_handle", docSource);
+            ComputedProperty(sb, forward, accessors, called, "_handle", docSource);
             return;
         }
 
         if (forward.IsProperty)
         {
-            writer.Line($"public {forward.ReturnType} {called} => {accessors}.{forward.Name}(_handle);");
+            sb.AppendLine($"    public {forward.ReturnType} {called} => {accessors}.{forward.Name}(_handle);");
             return;
         }
 
-        Marker(writer, forward);
-        writer.Line($"public {forward.Declaration(called)}");
-        writer.Line($"    => {accessors}.{forward.Name}(_handle{Separator(forward)}{forward.Arguments});");
+        Marker(sb, forward, indent: "    ");
+        sb.AppendLine($"""
+    public {forward.Declaration(called)}
+        => {accessors}.{forward.Name}(_handle{Separator(forward)}{forward.Arguments});
+""");
     }
 
     /// <summary>A computed property of an included shape, reached through that shape's accessor class.</summary>
     internal static void ComputedProperty(
-        SourceWriter writer,
+        StringBuilder sb,
         ForwardModel forward,
         string accessors,
         string called,
@@ -325,36 +375,39 @@ internal static class AccessorEmitter
         string? docSource)
     {
         if (docSource is not null)
-            writer.Line($"/// <inheritdoc cref=\"{docSource}\"/>");
+            sb.AppendLine($"    /// <inheritdoc cref=\"{docSource}\"/>");
 
         var get = $"{accessors}.{ComputedClassName}.{forward.Name}({handle})";
 
         if (!forward.HasSetter)
         {
-            writer.Line($"public {forward.ReturnType} {called} => {get};");
+            sb.AppendLine($"    public {forward.ReturnType} {called} => {get};");
             return;
         }
 
-        using (writer.Braces($"public {forward.ReturnType} {called}"))
-        {
-            writer.Line($"get => {get};");
-            writer.Line($"set => {accessors}.{ComputedClassName}.Set{forward.Name}({handle}, value);");
-        }
+        sb.AppendLine($$"""
+    public {{forward.ReturnType}} {{called}}
+    {
+        get => {{get}};
+        set => {{accessors}}.{{ComputedClassName}}.Set{{forward.Name}}({{handle}}, value);
+    }
+""");
     }
 
     /// <summary>
     /// What tells a call that changes a collection from one that reads it, which is what the
     /// analyzer reads and what nothing else can tell from a method name.
     /// </summary>
-    internal static void Marker(SourceWriter writer, ForwardModel forward)
+    /// <param name="indent">The member's own: it sits deeper in an extension block than on a shape.</param>
+    internal static void Marker(StringBuilder sb, ForwardModel forward, string indent)
     {
         if (forward.Collection is { } collection)
-            writer.Line($"[{ArchetypeNames.Changes}(\"{collection}\")]");
+            sb.AppendLine($"{indent}[{ArchetypeNames.Changes}(\"{collection}\")]");
     }
 
     /// <summary>The same, on a chunk view, which passes the chunk and the row it sits on.</summary>
     public static void ForwardedFromChunk(
-        SourceWriter writer,
+        StringBuilder sb,
         ForwardModel forward,
         string accessors,
         string field,
@@ -364,26 +417,28 @@ internal static class AccessorEmitter
     {
         var called = name ?? forward.Name;
 
-        writer.Line();
+        sb.AppendLine();
 
         if (hidden)
-            writer.Line(ArchetypeNames.Hidden);
+            sb.AppendLine($"    {ArchetypeNames.Hidden}");
 
         // Not in the chunk: computed on the shape, through the entity this row is
         if (forward.IsComputed)
         {
-            ComputedProperty(writer, forward, accessors, called, "Handle", docSource);
+            ComputedProperty(sb, forward, accessors, called, "Handle", docSource);
             return;
         }
 
         if (forward.IsProperty)
         {
-            writer.Line($"public {forward.ReturnType} {called} => {accessors}.{forward.Name}({field}, _index);");
+            sb.AppendLine($"    public {forward.ReturnType} {called} => {accessors}.{forward.Name}({field}, _index);");
             return;
         }
 
-        writer.Line($"public {forward.Declaration(called)}");
-        writer.Line($"    => {accessors}.{forward.Name}({field}, _index{Separator(forward)}{forward.Arguments});");
+        sb.AppendLine($"""
+    public {forward.Declaration(called)}
+        => {accessors}.{forward.Name}({field}, _index{Separator(forward)}{forward.Arguments});
+""");
     }
 
     /// <summary>

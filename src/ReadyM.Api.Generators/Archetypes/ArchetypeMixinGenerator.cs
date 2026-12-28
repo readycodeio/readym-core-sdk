@@ -68,9 +68,8 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         var views = ChunkNames.TargetCarriesViews(compilation);
 
         var sb = new StringBuilder();
-        var writer = new SourceWriter(sb, depth: 0);
 
-        HandleEmitter.File(writer, model);
+        HandleEmitter.File(sb, model);
 
         (string HintName, string Source)? replicated = null;
 
@@ -85,31 +84,29 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
                         described,
                         PropagationContracts.Of(model.Propagation)));
 
-            ComponentEmitter.EmitFields(writer, model.Component, model.Accessors);
-            writer.Line();
+            ComponentEmitter.EmitFields(sb, model.Component, model.Accessors);
+            sb.AppendLine();
         }
         else if (model.EmitsComponent)
         {
-            ComponentEmitter.Emit(writer, model.Component, model.Accessors);
-            writer.Line();
+            ComponentEmitter.Emit(sb, model.Component, model.Accessors);
+            sb.AppendLine();
         }
-        AccessorEmitter.Emit(writer, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
-        writer.Line();
-        CollectionAccessEmitter.Emit(writer, model);
-        writer.Line();
+        AccessorEmitter.Emit(sb, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
+        sb.AppendLine();
+        CollectionAccessEmitter.Emit(sb, model);
+        sb.AppendLine();
 
         sb.AppendLine($$"""
 {{model.Header}} : {{ArchetypeNames.Mixin}}{{IndexEmitter.Contract(model)}}
 {
 """);
 
-        var members = new SourceWriter(sb, depth: 1);
-
-        HandleEmitter.Handle(members, model);
-        HandleEmitter.Accessors(members, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
+        HandleEmitter.Handle(sb, model);
+        HandleEmitter.Accessors(sb, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
 
         foreach (var forward in model.Forwards)
-            AccessorEmitter.Forwarded(members, forward, model.QualifiedAccessors);
+            AccessorEmitter.Forwarded(sb, forward, model.QualifiedAccessors);
 
         ValuesEmitter.Emit(sb, model);
         CreateHandlerEmitter.Emit(sb, model, compilation);
@@ -120,13 +117,13 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
 
         if (views)
         {
-            writer.Line();
-            ChunkViewEmitter.Emit(writer, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
-            writer.Line();
+            sb.AppendLine();
+            ChunkViewEmitter.Emit(sb, model, compilation, SdkRuntime.IsHost(side), chunkWrites: !client);
+            sb.AppendLine();
         }
 
         ExtendsEmitter.Emit(sb, model);
-        ExtendedMemberEmitter.Emit(writer, model, views, client);
+        ExtendedMemberEmitter.Emit(sb, model, views, client);
         ComponentRegistrationEmitter.Emit(sb, model);
         ReplicationEmitter.Emit(sb, model);
         NativeInitEmitter.Emit(sb, model);
