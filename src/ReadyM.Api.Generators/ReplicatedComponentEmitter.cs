@@ -71,10 +71,15 @@ internal static class ReplicatedComponentEmitter
         var hasDispose = HasDispose(sb, model, classState);
         var interned = members.Any(m => m.Interned && IsInternable(m.Source.Type));
 
+        var contracts = "INetworkedComponent"
+            + (policy is null ? string.Empty : ", " + policy)
+            + (hasDispose ? ", IDisposable" : string.Empty)
+            + (interned ? ", global::ReadyM.Api.Multiplayer.Interning.IInternedComponent" : string.Empty);
+
         sb.Append($$"""
 namespace {{info.Namespace}};
 
-partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Empty : ", " + policy)}}{{(hasDispose ? ", IDisposable" : string.Empty)}}{{(interned ? ", global::ReadyM.Api.Multiplayer.Interning.IInternedComponent" : string.Empty)}}
+partial struct {{info.Name}} : {{contracts}}
 {
 
 """);
@@ -130,7 +135,9 @@ partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Emp
         EmitWriteDelta(sb, model, classState);
         EmitReadDelta(sb, model, classState);
 
-        sb.AppendLine("""
+        var maskType = model.MaskInfo!.Type.Name;
+
+        sb.AppendLine($"""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -139,13 +146,10 @@ partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Emp
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public bool IsDirty => _dirtyMask != 0;
-""");
-
-        sb.AppendLine($"""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void ClearDirty(int field) => _dirtyMask = ({model.MaskInfo!.Type.Name})(_dirtyMask & ~(({model.MaskInfo!.Type.Name})1 << field));
+    public void ClearDirty(int field) => _dirtyMask = ({maskType})(_dirtyMask & ~(({maskType})1 << field));
 """);
 
         EmitAssign(sb, model, classState);
@@ -166,14 +170,19 @@ partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Emp
 """);
                 }
 
+                var modifier = generatedMember.IsStatic ? "static " : " ";
+                var memberType = FullyQualifiedTypeName(generatedMember.MemberType);
+
                 sb.AppendLine($"""
-    private {(generatedMember.IsStatic ? "static " : " ")}{FullyQualifiedTypeName(generatedMember.MemberType)} {generatedMember.MemberName};
+    private {modifier}{memberType} {generatedMember.MemberName};
 """);
             }
         }
 
         sb.AppendLine("""
 }
+
+#nullable disable
 """);
 
         // NOTE: Emitting beginning of the file here so that all usings added during generation are added.
@@ -187,11 +196,6 @@ partial struct {{info.Name}} : INetworkedComponent{{(policy is null ? string.Emp
         EmitUsings(usingSb, moduleState);
 
         sb.Insert(0, usingSb.ToString());
-
-        sb.AppendLine("""
-
-#nullable disable
-""");
 
         return sb.ToString();
     }
@@ -246,9 +250,6 @@ using {ns};
         sb.AppendLine("""
     }
     
-""");
-
-        sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public System.Type GetChangeComponent()
@@ -361,6 +362,7 @@ using {ns};
     {
         var allFields = model.Members.Aggregate(0UL, (mask, member) => mask | (1UL << member.MaskIndex));
         var allFieldsLiteral = "0x" + allFields.ToString("X", CultureInfo.InvariantCulture) + "UL";
+        var maskType = model.MaskInfo!.Type.Name;
 
         sb.AppendLine($"""
     /// <exclude />
@@ -370,7 +372,7 @@ using {ns};
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void ClearApiFlag(int field) => _apiMask = ({model.MaskInfo!.Type.Name})(_apiMask & ~(({model.MaskInfo!.Type.Name})1 << field));
+    public void ClearApiFlag(int field) => _apiMask = ({maskType})(_apiMask & ~(({maskType})1 << field));
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public readonly bool ChangedFromApi => _apiMask != 0;
@@ -381,7 +383,7 @@ using {ns};
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void MarkAllChangedFromApi() => _apiMask = unchecked(({model.MaskInfo!.Type.Name}){allFieldsLiteral});
+    public void MarkAllChangedFromApi() => _apiMask = unchecked(({maskType}){allFieldsLiteral});
 
 """);
     }
@@ -435,9 +437,6 @@ using {ns};
         sb.AppendLine("""
     }
 
-""");
-
-        sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public void ReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
@@ -495,14 +494,14 @@ using {ns};
         DeriveTargetModel model,
         CSharpClassState classState)
     {
-        sb.AppendLine("""
+        var readMask = GetDeserializationMethod(model.MaskInfo.Type);
+
+        sb.AppendLine($$"""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public void ReadDelta(NetDataReader reader, in NetworkSerializationContext context)
     {
-""");
-        sb.AppendLine($"""
-        var mask = reader.{GetDeserializationMethod(model.MaskInfo.Type)}();
+        var mask = reader.{{readMask}}();
 """);
 
         var methodContext = new CSharpMethodState(classState);
@@ -516,20 +515,14 @@ using {ns};
             impl.EmitReadDeltaBody(member.Source.Type, context, false);
         }
 
-        sb.AppendLine("""
+        sb.AppendLine($$"""
     }
 
-""");
-
-
-        sb.AppendLine("""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
     public void ReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
     {
-""");
-        sb.AppendLine($"""
-        var mask = reader.{GetDeserializationMethod(model.MaskInfo.Type)}();
+        var mask = reader.{{readMask}}();
 """);
 
         methodContext = new CSharpMethodState(classState);
@@ -600,11 +593,9 @@ using {ns};
         DeriveTargetModel model,
         CSharpClassState classState)
     {
-        sb.Append(@$"
-    internal void Assign(in {model.Source.QualifiedName} value)
-");
+        sb.AppendLine($$"""
 
-        sb.AppendLine("""
+    internal void Assign(in {{model.Source.QualifiedName}} value)
     {
 """);
 

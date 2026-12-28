@@ -122,6 +122,8 @@ partial struct {{info.Name}} : {{contract}}
 
         sb.AppendLine("""
 }
+
+#nullable disable
 """);
 
         var usingSb = new StringBuilder();
@@ -137,11 +139,6 @@ partial struct {{info.Name}} : {{contract}}
         }
 
         sb.Insert(0, usingSb.ToString());
-
-        sb.AppendLine("""
-
-#nullable disable
-""");
 
         return sb.ToString();
     }
