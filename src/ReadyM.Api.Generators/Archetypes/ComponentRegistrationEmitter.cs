@@ -31,7 +31,9 @@ internal static class {{NameOf(model.Symbol)}}
 """);
 
         foreach (var component in Components(model))
-            sb.AppendLine($"        {ArchetypeNames.ComponentRegistrationHelper}.Register<{component}>(services);");
+            sb.AppendLine($"""
+        {ArchetypeNames.ComponentRegistrationHelper}.Register<{component}>(services);
+""");
 
         sb.AppendLine("""
     }

@@ -230,23 +230,33 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
             if (RpcEntityParams.IsShape(member.Type, out _, out var optional))
             {
                 var write = optional ? "WriteOptional" : "Write";
-                sb.AppendLine($"        {RpcEntityParams.EntitySerialization}.{write}(writer, {member.Name}, \"{member.Name}\");");
+                sb.AppendLine($"""
+        {RpcEntityParams.EntitySerialization}.{write}(writer, {member.Name}, "{member.Name}");
+""");
             }
             else if (SerializationHelper.IsVectorLike(member.Type))
             {
-                sb.AppendLine($"        {VectorSerialization}.WriteNetwork({member.Name}, writer, in context);");
+                sb.AppendLine($"""
+        {VectorSerialization}.WriteNetwork({member.Name}, writer, in context);
+""");
             }
             else if (member.Type is INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
             {
-                sb.AppendLine($"        writer.Put(({underlying.ToDisplayString()}){member.Name});");
+                sb.AppendLine($"""
+        writer.Put(({underlying.ToDisplayString()}){member.Name});
+""");
             }
             else if (SerializationHelper.IsINetworkSerializable(member.Type))
             {
-                sb.AppendLine($"        {member.Name}.WriteNetwork(writer, in context);");
+                sb.AppendLine($"""
+        {member.Name}.WriteNetwork(writer, in context);
+""");
             }
             else
             {
-                sb.AppendLine($"        writer.Put({member.Name});");
+                sb.AppendLine($"""
+        writer.Put({member.Name});
+""");
             }
         }
 
@@ -299,7 +309,9 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
         EmitTryRead(sb, declared, type);
         EmitReasonSerialization(sb, declared);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
     }
 
     /// <summary>The id of the place the event marks <c>[Area]</c> or <c>[Cell]</c>; false when it marks none.</summary>
@@ -409,7 +421,9 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
             }
             else
             {
-                sb.AppendLine($"        var {Local(member)} = {ReadExpression(member.Type)};");
+                sb.AppendLine($"""
+        var {Local(member)} = {ReadExpression(member.Type)};
+""");
             }
         }
 
@@ -420,7 +434,9 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
 """);
 
         for (var i = 0; i < declared.Members.Count; i++)
-            sb.AppendLine($"            {declared.Members[i].Name} = {Local(declared.Members[i])},");
+            sb.AppendLine($"""
+            {declared.Members[i].Name} = {Local(declared.Members[i])},
+""");
 
         sb.AppendLine("""
         };
@@ -440,21 +456,41 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
     /// </summary>
     private static void EmitReasonSerialization(StringBuilder sb, DeclaredEvent declared)
     {
-        sb.AppendLine($"    public void WriteReason(NetDataWriter writer, in {SerializationHelper.NetworkContext} context, object? reason)");
+        sb.AppendLine($"""
+    public void WriteReason(NetDataWriter writer, in {SerializationHelper.NetworkContext} context, object? reason)
+""");
 
         if (declared.RejectType is { } reject)
         {
             var named = reject.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var write = reject.TypeKind == TypeKind.Enum ? "writer.Put((int)given);"
-                : SerializationHelper.IsINetworkSerializable(reject) ? "given.WriteNetwork(writer, in context);"
-                : "writer.Put(given);";
 
             sb.AppendLine($$"""
     {
         if (reason is {{named}} given)
         {
             writer.Put((byte)1);
-            {{write}}
+""");
+
+            if (reject.TypeKind == TypeKind.Enum)
+            {
+                sb.AppendLine("""
+            writer.Put((int)given);
+""");
+            }
+            else if (SerializationHelper.IsINetworkSerializable(reject))
+            {
+                sb.AppendLine("""
+            given.WriteNetwork(writer, in context);
+""");
+            }
+            else
+            {
+                sb.AppendLine("""
+            writer.Put(given);
+""");
+            }
+
+            sb.AppendLine($$"""
         }
         else
         {
@@ -484,7 +520,9 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
                     ? $"({named})reader.GetInt()"
                     : $"reader.Get<{named}>()";
 
-                sb.AppendLine($"        => reader.GetByte() == 1 ? {read} : (object?)null;");
+                sb.AppendLine($"""
+        => reader.GetByte() == 1 ? {read} : (object?)null;
+""");
             }
         }
         else
@@ -524,7 +562,9 @@ public static class NetworkedEventDeclarations
             var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var contract = $"global::{declared.Symbol.ContainingNamespace.ToDisplayString()}.{declared.Symbol.Name}Contract";
 
-            sb.AppendLine($"        registry.Declare<{type}>(new {contract}());");
+            sb.AppendLine($"""
+        registry.Declare<{type}>(new {contract}());
+""");
         }
 
         sb.AppendLine("""
@@ -588,7 +628,9 @@ public static class {{ManifestClassName}}
 """);
         }
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         context.AddSource($"{ManifestClassName}.g.cs", sb.ToString());
     }

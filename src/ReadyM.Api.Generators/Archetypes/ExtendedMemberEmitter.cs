@@ -30,7 +30,9 @@ internal static class ExtendedMemberEmitter
             if (views)
                 View(sb, model, archetype, prefix, client);
 
-            sb.AppendLine("}");
+            sb.AppendLine("""
+}
+""");
         }
     }
 
@@ -53,7 +55,9 @@ internal static class ExtendedMemberEmitter
         foreach (var computed in model.Computed)
             Computed(sb, model, computed, prefix, handle);
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 
     /// <summary>
@@ -85,7 +89,9 @@ internal static class ExtendedMemberEmitter
         foreach (var computed in model.Computed)
             Computed(sb, model, computed, prefix, "view.Handle", remarks);
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 
     /// <summary>
@@ -131,7 +137,9 @@ internal static class ExtendedMemberEmitter
             return;
         }
 
-        Remarks(sb, remarks, $"        /// Inside a query call <c>Set{name}</c> instead.");
+        Remarks(sb, remarks, $"""
+        /// Inside a query call <c>Set{name}</c> instead.
+""");
         sb.AppendLine($$"""
         public {{accessor.Type}} {{name}}
         {
@@ -141,7 +149,9 @@ internal static class ExtendedMemberEmitter
 
 """);
 
-        Remarks(sb, remarks, "        /// Use inside queries instead of the property setter.");
+        Remarks(sb, remarks, """
+        /// Use inside queries instead of the property setter.
+""");
         sb.AppendLine($"""
         public void Set{name}({accessor.Type} value)
             => {set};
@@ -171,7 +181,9 @@ internal static class ExtendedMemberEmitter
 
         if (forward.IsProperty)
         {
-            sb.AppendLine($"        public {forward.ReturnType} {name} => {call}({handle});");
+            sb.AppendLine($"""
+        public {forward.ReturnType} {name} => {call}({handle});
+""");
             return;
         }
 
@@ -201,9 +213,13 @@ internal static class ExtendedMemberEmitter
         Remarks(sb, remarks);
 
         if (ArchetypeNames.DocSource(model.Symbol, computed.Name) is { } source)
-            sb.AppendLine($"        /// <inheritdoc cref=\"{source}\"/>");
+            sb.AppendLine($"""
+        /// <inheritdoc cref="{source}"/>
+""");
 
-        sb.AppendLine($"        public {computed.ReturnType} {name} => {call}.{computed.Name}({handle});");
+        sb.AppendLine($"""
+        public {computed.ReturnType} {name} => {call}.{computed.Name}({handle});
+""");
 
         if (!computed.HasSetter)
             return;
@@ -227,12 +243,16 @@ internal static class ExtendedMemberEmitter
         if (!any)
             return;
 
-        sb.AppendLine("        /// <remarks>");
+        sb.AppendLine("""
+        /// <remarks>
+""");
 
         foreach (var part in parts)
             if (part is not null)
                 sb.AppendLine(part);
 
-        sb.AppendLine("        /// </remarks>");
+        sb.AppendLine("""
+        /// </remarks>
+""");
     }
 }

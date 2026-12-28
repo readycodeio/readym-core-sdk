@@ -135,7 +135,9 @@ partial struct {{info.Name}} : {{contract}}
 
         foreach (var ns in moduleState.Usings.Distinct().OrderBy(static x => x, StringComparer.Ordinal))
         {
-            usingSb.AppendLine($"using {ns};");
+            usingSb.AppendLine($"""
+using {ns};
+""");
         }
 
         sb.Insert(0, usingSb.ToString());
@@ -165,7 +167,10 @@ partial struct {{info.Name}} : {{contract}}
                 CSharpFieldSupportRegistry.SaveCodec,
                 $"{model.Source.Name}.{member.Source.Name}");
             context.State.ResetIndent("        ");
-            context.AppendLine($"writer.Name(\"{SaveKey(member.Source.Name)}\");");
+
+            sb.AppendLine($"""
+        writer.Name("{SaveKey(member.Source.Name)}");
+""");
             context.EmitSerializeVar(member.Source.Name, member.Source.Type);
         }
 
@@ -199,7 +204,9 @@ partial struct {{info.Name}} : {{contract}}
                 $"{model.Source.Name}.{member.Source.Name}");
             context.State.ResetIndent("        ");
 
-            context.AppendLine($"if (reader.TryName(\"{SaveKey(member.Source.Name)}\"))");
+            sb.AppendLine($"""
+        if (reader.TryName("{SaveKey(member.Source.Name)}"))
+""");
             using (context.WithCodeBlock())
             {
                 context.EmitDeserializeVar(member.Source.Name, member.Source.Type);
