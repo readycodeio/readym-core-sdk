@@ -1,4 +1,5 @@
 ﻿using System.Collections.Immutable;
+using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -66,7 +67,8 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         // carry a view does not.
         var views = ChunkNames.TargetCarriesViews(compilation);
 
-        var writer = new SourceWriter();
+        var sb = new StringBuilder();
+        var writer = new SourceWriter(sb, depth: 0);
 
         HandleEmitter.File(writer, model);
 
@@ -96,19 +98,25 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         CollectionAccessEmitter.Emit(writer, model);
         writer.Line();
 
-        using (writer.Braces($"{model.Header} : {ArchetypeNames.Mixin}{IndexEmitter.Contract(model)}"))
-        {
-            HandleEmitter.Handle(writer, model);
-            HandleEmitter.Accessors(writer, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
+        sb.AppendLine($$"""
+{{model.Header}} : {{ArchetypeNames.Mixin}}{{IndexEmitter.Contract(model)}}
+{
+""");
 
-            foreach (var forward in model.Forwards)
-                AccessorEmitter.Forwarded(writer, forward, model.QualifiedAccessors);
+        var members = new SourceWriter(sb, depth: 1);
 
-            ValuesEmitter.Emit(writer, model);
-            CreateHandlerEmitter.Emit(writer, model, compilation);
-            DeleteHandlerEmitter.Emit(writer, model, compilation);
-            IndexEmitter.Emit(writer, model);
-        }
+        HandleEmitter.Handle(members, model);
+        HandleEmitter.Accessors(members, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
+
+        foreach (var forward in model.Forwards)
+            AccessorEmitter.Forwarded(members, forward, model.QualifiedAccessors);
+
+        ValuesEmitter.Emit(sb, model);
+        CreateHandlerEmitter.Emit(sb, model, compilation);
+        DeleteHandlerEmitter.Emit(sb, model, compilation);
+        IndexEmitter.Emit(sb, model);
+
+        sb.AppendLine("}");
 
         if (views)
         {
@@ -117,12 +125,12 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
             writer.Line();
         }
 
-        ExtendsEmitter.Emit(writer, model);
+        ExtendsEmitter.Emit(sb, model);
         ExtendedMemberEmitter.Emit(writer, model, views, client);
-        ComponentRegistrationEmitter.Emit(writer, model);
-        ReplicationEmitter.Emit(writer, model);
-        NativeInitEmitter.Emit(writer, model);
+        ComponentRegistrationEmitter.Emit(sb, model);
+        ReplicationEmitter.Emit(sb, model);
+        NativeInitEmitter.Emit(sb, model);
 
-        return (ArchetypeNames.HintOf(symbol, "Mixin"), writer.ToString(), problems, replicated);
+        return (ArchetypeNames.HintOf(symbol, "Mixin"), sb.ToString(), problems, replicated);
     }
 }

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -11,7 +12,7 @@ internal static class ValuesEmitter
 {
     public const string ClassName = "Field";
 
-    public static void Emit(SourceWriter writer, DeclarationModel model)
+    public static void Emit(StringBuilder sb, DeclarationModel model)
     {
         // Only a replicated component carries the field table these are built from.
         if (!model.IsReplicated || !model.HasOwnComponent)
@@ -28,43 +29,49 @@ internal static class ValuesEmitter
 
         var component = model.QualifiedComponent;
 
-        writer.Line();
-        writer.Line($"/// <summary>Tokens naming each of {model.Name}'s values, for mappings and overrides.</summary>");
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"public static class {ClassName}"))
+    /// <summary>Tokens naming each of {{model.Name}}'s values, for mappings and overrides.</summary>
+    public static class {{ClassName}}
+    {
+
+        /// <summary>Every value at once, for a correspondence that cannot be split.</summary>
+        public static {{ArchetypeNames.ShapeToken}}<{{model.QualifiedName}}> All { get; }
+            = {{ArchetypeNames.ShapeToken}}.Of<{{model.QualifiedName}}, {{component}}>();
+""");
+
+        foreach (var accessor in exposed)
         {
-            writer.Line();
-            writer.Line("/// <summary>Every value at once, for a correspondence that cannot be split.</summary>");
-            writer.Line($"public static {ArchetypeNames.ShapeToken}<{model.QualifiedName}> All {{ get; }}");
-            writer.Line($"    = {ArchetypeNames.ShapeToken}.Of<{model.QualifiedName}, {component}>();");
+            // The value the component is indexed by writes back through the index. A second [Index] is an error
+            // (ShapeAttributeRules), and only the first is the index.
+            var of = ReferenceEquals(accessor, model.IndexAccessor) ? "OfIndexed" : "Of";
 
-            foreach (var accessor in exposed)
-            {
-                writer.Line();
-                writer.Line($"/// <summary>Names {model.Name}.{accessor.Name}.</summary>");
-                // The value the component is indexed by writes back through the index. A second [Index] is an error
-                // (ShapeAttributeRules), and only the first is the index.
-                var of = ReferenceEquals(accessor, model.IndexAccessor) ? "OfIndexed" : "Of";
+            sb.AppendLine($$"""
 
-                writer.Line($"public static {ArchetypeNames.Value}<{model.QualifiedName}, {accessor.Type}> {accessor.Name} {{ get; }}");
-                writer.Line($"    = {ArchetypeNames.Value}.{of}<{model.QualifiedName}, {component}, {accessor.Type}>(");
-                writer.Line($"        {component}.Fields.{accessor.FieldEntry});");
-            }
-
-            foreach (var (collection, held, _) in collections)
-            {
-                if (held is null)
-                    continue;
-
-                var access = CollectionAccessEmitter.QualifiedNameOf(model, collection);
-
-                writer.Line();
-                writer.Line($"/// <summary>Names {model.Name}'s {collection} collection.</summary>");
-                writer.Line($"public static {ArchetypeNames.Collection}<{model.QualifiedName}, {access}> {collection} {{ get; }}");
-                writer.Line($"    = {ArchetypeNames.Collection}.Of<{model.QualifiedName}, {component}, {held}, {access}>(");
-                writer.Line($"        {component}.Fields.{collection},");
-                writer.Line($"        static (in {ArchetypeNames.EntityHandle} handle) => new {access}(in handle));");
-            }
+        /// <summary>Names {{model.Name}}.{{accessor.Name}}.</summary>
+        public static {{ArchetypeNames.Value}}<{{model.QualifiedName}}, {{accessor.Type}}> {{accessor.Name}} { get; }
+            = {{ArchetypeNames.Value}}.{{of}}<{{model.QualifiedName}}, {{component}}, {{accessor.Type}}>(
+                {{component}}.Fields.{{accessor.FieldEntry}});
+""");
         }
+
+        foreach (var (collection, held, _) in collections)
+        {
+            if (held is null)
+                continue;
+
+            var access = CollectionAccessEmitter.QualifiedNameOf(model, collection);
+
+            sb.AppendLine($$"""
+
+        /// <summary>Names {{model.Name}}'s {{collection}} collection.</summary>
+        public static {{ArchetypeNames.Collection}}<{{model.QualifiedName}}, {{access}}> {{collection}} { get; }
+            = {{ArchetypeNames.Collection}}.Of<{{model.QualifiedName}}, {{component}}, {{held}}, {{access}}>(
+                {{component}}.Fields.{{collection}},
+                static (in {{ArchetypeNames.EntityHandle}} handle) => new {{access}}(in handle));
+""");
+        }
+
+        sb.AppendLine("    }");
     }
 }

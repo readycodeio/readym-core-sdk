@@ -335,14 +335,21 @@ partial class {{symbol.Name}}{{Implements(read)}}
     {
         var shape = watch.Shape.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
+        var run = $"""
+            if (!_service.Enabled)
+                return;
+
+            _service.{watch.Method.Name}(new {shape}(handle));
+""";
+
         EntityHandlerRegistrationEmitter.Emit(
-            new SourceWriter(sb, depth: 1),
+            sb,
             compilation,
             watch.ClassName,
             watch.Leaving ? ArchetypeNames.DeleteHandlerRegistration : ArchetypeNames.CreateHandlerRegistration,
             $"{shape}.WatchedComponents",
             declaredByShape: false,
             [(service, "service")],
-            ["if (!_service.Enabled)", "    return;", "", $"_service.{watch.Method.Name}(new {shape}(handle));"]);
+            run);
     }
 }

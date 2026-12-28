@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -75,7 +76,8 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         // carry a view does not.
         var views = ChunkNames.TargetCarriesViews(compilation);
 
-        var writer = new SourceWriter();
+        var sb = new StringBuilder();
+        var writer = new SourceWriter(sb, depth: 0);
 
         HandleEmitter.File(writer, model);
 
@@ -112,20 +114,26 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         CollectionAccessEmitter.Emit(writer, model);
         writer.Line();
 
-        using (writer.Braces($"{model.Header} : {ArchetypeNames.Archetype}{IndexEmitter.Contract(model)}"))
-        {
-            HandleEmitter.Handle(writer, model);
-            EmitIdentity(writer);
-            HandleEmitter.Accessors(writer, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
-            EmitIncluded(writer, model, client);
-            EmitForwards(writer, model);
-            EmitConversions(writer, model);
-            EmitScope(writer, model);
-            ValuesEmitter.Emit(writer, model);
-            CreateHandlerEmitter.Emit(writer, model, compilation);
-            DeleteHandlerEmitter.Emit(writer, model, compilation);
-            IndexEmitter.Emit(writer, model);
-        }
+        sb.AppendLine($$"""
+{{model.Header}} : {{ArchetypeNames.Archetype}}{{IndexEmitter.Contract(model)}}
+{
+""");
+
+        var members = new SourceWriter(sb, depth: 1);
+
+        HandleEmitter.Handle(members, model);
+        EmitIdentity(sb);
+        HandleEmitter.Accessors(members, model.Accessors, model.QualifiedAccessors, partial: true, model.IsReplicated);
+        EmitIncluded(members, model, client);
+        EmitForwards(members, model);
+        EmitConversions(sb, model);
+        EmitScope(sb, model);
+        ValuesEmitter.Emit(sb, model);
+        CreateHandlerEmitter.Emit(sb, model, compilation);
+        DeleteHandlerEmitter.Emit(sb, model, compilation);
+        IndexEmitter.Emit(sb, model);
+
+        sb.AppendLine("}");
 
         if (views)
         {
@@ -134,29 +142,33 @@ internal class ArchetypeGenerator : IIncrementalGenerator
             writer.Line();
         }
 
-        ExtendsEmitter.Emit(writer, model);
-        DeclarationEmitter.Emit(writer, model);
-        ComponentRegistrationEmitter.Emit(writer, model);
-        ReplicationEmitter.Emit(writer, model);
-        NativeInitEmitter.Emit(writer, model);
+        ExtendsEmitter.Emit(sb, model);
+        DeclarationEmitter.Emit(sb, model);
+        ComponentRegistrationEmitter.Emit(sb, model);
+        ReplicationEmitter.Emit(sb, model);
+        NativeInitEmitter.Emit(sb, model);
 
-        return (ArchetypeNames.HintOf(symbol, "Archetype"), writer.ToString(), problems, replicated);
+        return (ArchetypeNames.HintOf(symbol, "Archetype"), sb.ToString(), problems, replicated);
     }
 
-    private static void EmitIdentity(SourceWriter writer)
+    private static void EmitIdentity(StringBuilder sb)
     {
-        writer.Line();
-        writer.Line("public bool IsValid => _handle.IsAlive();");
+        sb.AppendLine("""
+
+    public bool IsValid => _handle.IsAlive();
+""");
     }
 
-    private static void EmitScope(SourceWriter writer, DeclarationModel model)
+    private static void EmitScope(StringBuilder sb, DeclarationModel model)
     {
         if (!model.IsScope)
             return;
 
-        writer.Line();
-        writer.Line($"public static implicit operator {ArchetypeNames.Scope}({model.QualifiedName} value)");
-        writer.Line($"    => {ArchetypeNames.Scope}.Of(value);");
+        sb.AppendLine($"""
+
+    public static implicit operator {ArchetypeNames.Scope}({model.QualifiedName} value)
+        => {ArchetypeNames.Scope}.Of(value);
+""");
     }
 
     /// <summary>Collections of everything included, flattened onto the archetype.</summary>
@@ -185,24 +197,25 @@ internal class ArchetypeGenerator : IIncrementalGenerator
     /// <summary>
     /// Including an archetype gives a conversion up, always allowed, and a checked one back down.
     /// </summary>
-    private static void EmitConversions(SourceWriter writer, DeclarationModel model)
+    private static void EmitConversions(StringBuilder sb, DeclarationModel model)
     {
         foreach (var include in model.Includes.Where(i => i.Kind == IncludeKind.Archetype))
         {
-            writer.Line();
-            writer.Line($"public static implicit operator {include.TypeName}({model.QualifiedName} value)");
-            writer.Line("    => new(value._handle);");
-            writer.Line();
+            sb.AppendLine($$"""
 
-            using (writer.Braces($"public static explicit operator {model.QualifiedName}({include.TypeName} value)"))
-            {
-                writer.Line($"var handle = {ArchetypeNames.EntityHandle}.Of(value);");
-                writer.Line();
-                writer.Line($"if (!handle.Is<{model.QualifiedName}>())");
-                writer.Line($"    throw new global::System.InvalidCastException($\"{{handle}} is not a {model.Name}.\");");
-                writer.Line();
-                writer.Line($"return new {model.QualifiedName}(handle);");
-            }
+    public static implicit operator {{include.TypeName}}({{model.QualifiedName}} value)
+        => new(value._handle);
+
+    public static explicit operator {{model.QualifiedName}}({{include.TypeName}} value)
+    {
+        var handle = {{ArchetypeNames.EntityHandle}}.Of(value);
+
+        if (!handle.Is<{{model.QualifiedName}}>())
+            throw new global::System.InvalidCastException($"{handle} is not a {{model.Name}}.");
+
+        return new {{model.QualifiedName}}(handle);
+    }
+""");
         }
     }
 }

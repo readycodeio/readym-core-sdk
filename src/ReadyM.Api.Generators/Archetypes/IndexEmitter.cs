@@ -1,4 +1,6 @@
-﻿namespace ReadyM.Api.Generators.Archetypes;
+﻿using System.Text;
+
+namespace ReadyM.Api.Generators.Archetypes;
 
 /// <summary>Declares a shape as indexed, and names the component that holds the index behind it.</summary>
 internal static class IndexEmitter
@@ -8,15 +10,15 @@ internal static class IndexEmitter
         => model.IndexedBy is null ? string.Empty : $", {ArchetypeNames.Indexed}<{model.IndexedBy}>";
 
     /// <summary>Inside the shape: hands a finder the component behind its index, so a lookup needs no registry.</summary>
-    public static void Emit(SourceWriter writer, DeclarationModel model)
+    public static void Emit(StringBuilder sb, DeclarationModel model)
     {
         if (model.IndexedBy is null)
             return;
 
-        writer.Line();
-        writer.Line(
-            $"bool {ArchetypeNames.Indexed}<{model.IndexedBy}>.TryFind<TFinder>(ref TFinder finder, {model.IndexedBy} key, "
-            + $"out {ArchetypeNames.RawEntity} entity)");
-        writer.Line($"    => finder.TryFind<{model.QualifiedComponent}>(key, out entity);");
+        sb.AppendLine($"""
+
+    bool {ArchetypeNames.Indexed}<{model.IndexedBy}>.TryFind<TFinder>(ref TFinder finder, {model.IndexedBy} key, out {ArchetypeNames.RawEntity} entity)
+        => finder.TryFind<{model.QualifiedComponent}>(key, out entity);
+""");
     }
 }

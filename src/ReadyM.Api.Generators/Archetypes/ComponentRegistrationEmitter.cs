@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -15,20 +16,27 @@ internal static class ComponentRegistrationEmitter
 
     public static bool Applies(DeclarationModel model) => Components(model).Any();
 
-    public static void Emit(SourceWriter writer, DeclarationModel model)
+    public static void Emit(StringBuilder sb, DeclarationModel model)
     {
         if (!Applies(model))
             return;
 
-        writer.Line();
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"internal static class {NameOf(model.Symbol)}"))
-        using (writer.Braces($"public static void Register({ArchetypeNames.DependencyContainer} services)"))
-        {
-            foreach (var component in Components(model))
-                writer.Line($"{ArchetypeNames.ComponentRegistrationHelper}.Register<{component}>(services);");
-        }
+[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+internal static class {{NameOf(model.Symbol)}}
+{
+    public static void Register({{ArchetypeNames.DependencyContainer}} services)
+    {
+""");
+
+        foreach (var component in Components(model))
+            sb.AppendLine($"        {ArchetypeNames.ComponentRegistrationHelper}.Register<{component}>(services);");
+
+        sb.AppendLine("""
+    }
+}
+""");
     }
 
     private static IEnumerable<string> Components(DeclarationModel model)
