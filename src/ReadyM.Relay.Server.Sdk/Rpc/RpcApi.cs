@@ -126,13 +126,8 @@ public class RpcApi : IDisposable
                 // RPC handler writes are authoritative: auto-mark so overrides reach the owner.
                 using var _ = ComponentWriteContext.EnterServerAuthoring(_netTime.GetCurrentTime(), _changeTracking);
 
-                // NOTE: ATTENTION!!! RPC server-side handlers have been moved to the ECS thread.
-                // The current implementation does the scheduling in a architecturally questionable place inside
-                // `ModHostInitializer` assignment to `ptrToAddServerRpcMessageHandler`. There's probably a better
-                // place to put this.
-                // Being on the wrong thread means that any [ThreadStatic] state such as `ComponentWriteContext.Current`
-                // would have to be carried into the ECS thread inside the scheduling capability
-
+                // The relay server calls this on the ECS thread. [ThreadStatic] state such as `ComponentWriteContext.Current`
+                // is that thread's, so the handler must run here and not on another thread.
                 // An exception must not leave this delegate, it cannot cross the interop boundary
                 try
                 {
