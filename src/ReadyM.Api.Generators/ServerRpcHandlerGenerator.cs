@@ -174,9 +174,13 @@ partial class {{className}}{{baseList}}
                 EmitDispatchCase(dispatchCases, className, eventName, codeRef, requestParams);
 
                 if (initCalls.Length > 0) initCalls.AppendLine();
-                initCalls.Append($"        Rpc.AddServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);");
+                initCalls.Append($"""
+        Rpc.AddServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);
+""");
                 if (deinitCalls.Length > 0) deinitCalls.AppendLine();
-                deinitCalls.Append($"        Rpc.RemoveServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);");
+                deinitCalls.Append($"""
+        Rpc.RemoveServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);
+""");
             }
         }
 
@@ -204,7 +208,9 @@ partial class {{className}}{{baseList}}
 
         RpcRegistrationEmitter.Emit(sb, classSymbol, BaseFqn);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         context.AddSource(
             $"{fullClassName.Replace('.', '_')}_RpcHandlers.g.cs",
@@ -274,12 +280,42 @@ partial class {{className}}{{baseList}}
 """);
     }
 
-    private static string SerializeStatement(PayloadParam p) =>
-        p.IsEntity ? $"        {RpcEntityParams.EntitySerialization}.{(p.IsOptional ? "WriteOptional" : "Write")}(writer, {p.Name}, \"{p.Name}\");"
-        : p.IsSerializablePrimitive ? $"        writer.Put({p.Name});"
-        : p.IsNetworkSerializable ? $"        {p.Name}.WriteNetwork(writer, in SerializationContext);"
-        : p.IsNetSerializable ? $"        {p.Name}.Serialize(writer);"
-        : $"        Serializer.SerializeObject(writer, {p.Name});";
+    private static string SerializeStatement(PayloadParam p)
+    {
+        if (p.IsEntity)
+        {
+            var write = p.IsOptional ? "WriteOptional" : "Write";
+
+            return $"""
+        {RpcEntityParams.EntitySerialization}.{write}(writer, {p.Name}, "{p.Name}");
+""";
+        }
+
+        if (p.IsSerializablePrimitive)
+        {
+            return $"""
+        writer.Put({p.Name});
+""";
+        }
+
+        if (p.IsNetworkSerializable)
+        {
+            return $"""
+        {p.Name}.WriteNetwork(writer, in SerializationContext);
+""";
+        }
+
+        if (p.IsNetSerializable)
+        {
+            return $"""
+        {p.Name}.Serialize(writer);
+""";
+        }
+
+        return $"""
+        Serializer.SerializeObject(writer, {p.Name});
+""";
+    }
 
     /// <summary>
     /// Reads one parameter. The server handles a message on the thread the world is updated on, so an entity is looked
@@ -301,7 +337,9 @@ partial class {{className}}{{baseList}}
         if (p.IsSerializablePrimitive)
         {
             var getter = SerializationHelper.GetDeserializationMethod(p.Type.SpecialType);
-            return $"                var {p.Name} = reader.{getter}();";
+            return $"""
+                var {p.Name} = reader.{getter}();
+""";
         }
 
         if (p.IsNetworkSerializable)
@@ -320,7 +358,9 @@ partial class {{className}}{{baseList}}
 """;
         }
 
-        return $"                var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);";
+        return $"""
+                var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);
+""";
     }
 
     private static string FormatParamList(List<PayloadParam> payloadParams) =>

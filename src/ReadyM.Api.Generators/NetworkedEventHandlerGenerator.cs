@@ -121,13 +121,22 @@ namespace {mod}.Generated;
         var owners = handlers.Select(h => h.Owner).Distinct(SymbolEqualityComparer.Default).ToList();
         var after = handlers.Where(h => h.After is not null).Select(h => $"\"{h.After}\"").Distinct().ToList();
 
-        var parameters = string.Join(",\n", owners.Select(o =>
-            $"    {o!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(o)}"));
-
         sb.AppendLine($$"""
 /// <summary>This mod's handlers for {{declared.Name}}, grouped by stage.</summary>
 {{AccessibilityOf(owners)}} sealed class {{declared.Name}}Handlers(
-{{parameters}}
+""");
+
+        for (var i = 0; i < owners.Count; i++)
+        {
+            var owner = owners[i]!;
+            var separator = i < owners.Count - 1 ? "," : "";
+
+            sb.AppendLine($"""
+    {owner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(owner)}{separator}
+""");
+        }
+
+        sb.AppendLine($$"""
 ) : {{EventsNamespace}}.INetworkedEventHandlers<{{type}}>
 {
     public string Mod => "{{mod}}";
@@ -152,7 +161,9 @@ namespace {mod}.Generated;
             if (staged.Count == 0)
                 continue;
 
-            sb.AppendLine($"            case {StageEnum}.{stage}:");
+            sb.AppendLine($"""
+            case {StageEnum}.{stage}:
+""");
 
             for (var i = 0; i < staged.Count; i++)
                 EmitCall(sb, staged[i], stage, i, last: i == staged.Count - 1);
@@ -173,7 +184,7 @@ namespace {mod}.Generated;
 
     private static void EmitCall(StringBuilder sb, Handler handler, Stage stage, int index, bool last)
     {
-        var call = $"{FieldName(handler.Owner)}.{handler.Method.Name}({Arguments(handler, index)});";
+        var call = $"{FieldName(handler.Owner)}.{handler.Method.Name}({Arguments(handler, index)})";
 
         if (handler.Stage == Stage.Rejected && handler.ReasonType is { } reason)
         {
@@ -181,7 +192,7 @@ namespace {mod}.Generated;
             var named = reason.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             sb.AppendLine($"""
                 if (context.CancellationReason is {named} reason{index})
-                    {call}
+                    {call};
 """);
 
             return;
@@ -191,13 +202,15 @@ namespace {mod}.Generated;
         {
             sb.AppendLine($"""
                 if (!context.IsRaisingClient)
-                    {call}
+                    {call};
 """);
 
             return;
         }
 
-        sb.AppendLine($"                {call}");
+        sb.AppendLine($"""
+                {call};
+""");
 
         // A refusal stops the rest of this stage too, so the guard goes between the handlers rather than
         // once at the end of it. The last one needs none: the coordinator asks before the next stage.

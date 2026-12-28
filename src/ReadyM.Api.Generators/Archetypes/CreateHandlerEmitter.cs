@@ -63,6 +63,10 @@ internal static class CreateHandlerEmitter
 
         var handler = model.CreateHandlers[0];
 
+        var run = $"""
+            new {model.QualifiedName}(handle).{handler.Name}({Arguments(handler)});
+""";
+
         EntityHandlerRegistrationEmitter.Emit(
             sb,
             compilation,
@@ -71,7 +75,7 @@ internal static class CreateHandlerEmitter
             $"{model.QualifiedAccessors}.Components",
             declaredByShape: true,
             Dependencies(handler),
-            $"            new {model.QualifiedName}(handle).{handler.Name}({Arguments(handler)});");
+            run);
     }
 
     /// <summary>

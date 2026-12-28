@@ -140,7 +140,9 @@ internal static class TypeDuplicator
         // Unqualified references to the source type's siblings resolve through its own namespace.
         if (!source.ContainingNamespace.IsGlobalNamespace)
         {
-            var sourceNamespaceUsing = "using " + source.ContainingNamespace.ToDisplayString() + ";";
+            var sourceNamespaceUsing = $"""
+using {source.ContainingNamespace.ToDisplayString()};
+""";
             if (seenUsings.Add(sourceNamespaceUsing))
                 usings.Add(sourceNamespaceUsing);
         }
@@ -308,7 +310,13 @@ internal static class TypeDuplicator
 """);
 
         foreach (var error in errors)
-            sb.AppendLine("#error " + error.Replace("\r", " ").Replace("\n", " "));
+        {
+            var message = error.Replace("\r", " ").Replace("\n", " ");
+
+            sb.AppendLine($"""
+#error {message}
+""");
+        }
 
         sb.AppendLine("""
 #nullable enable
@@ -365,16 +373,22 @@ namespace {targetNamespace};
         foreach (var attributeList in typeAttributes)
             sb.AppendLine(Reindent(attributeList.ToString(), indent));
 
-        sb.AppendLine(indent + TargetHeader(
+        var header = TargetHeader(
             request,
             existing,
             primaryConstructor,
-            BuildBaseList(request, existing, sourceQualified, targetQualified)));
+            BuildBaseList(request, existing, sourceQualified, targetQualified));
+
+        sb.AppendLine($"""
+{indent}{header}
+""");
 
         foreach (var clause in constraints)
             sb.AppendLine(Reindent(clause.ToString(), indent + "    "));
 
-        sb.AppendLine(indent + "{");
+        sb.AppendLine($$"""
+{{indent}}{
+""");
 
         var memberIndent = indent + "    ";
         var first = true;
@@ -391,12 +405,16 @@ namespace {targetNamespace};
         if (!string.IsNullOrEmpty(request.InsertBlock))
             sb.AppendLine(request.InsertBlock);
 
-        sb.AppendLine(indent + "}");
+        sb.AppendLine($$"""
+{{indent}}}
+""");
 
         for (var i = enclosing.Count - 1; i >= 0; i--)
         {
             indent = indent.Substring(0, i * 4);
-            sb.AppendLine(indent + "}");
+            sb.AppendLine($$"""
+{{indent}}}
+""");
         }
 
         return sb.ToString();

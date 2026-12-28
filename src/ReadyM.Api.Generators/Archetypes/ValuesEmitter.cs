@@ -72,6 +72,8 @@ internal static class ValuesEmitter
 """);
         }
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 }

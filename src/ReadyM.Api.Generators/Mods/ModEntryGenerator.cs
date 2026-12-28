@@ -76,7 +76,9 @@ partial class {{symbol.Name}} : {{ArchetypeNames.ModEntry}}
         sb.AppendLine();
         Forward(sb, ModEntryShape.InitName, ArchetypeNames.DependencyResolver, read.Init is not null);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         return (ArchetypeNames.HintOf(symbol, "ModEntry"), sb.ToString());
     }

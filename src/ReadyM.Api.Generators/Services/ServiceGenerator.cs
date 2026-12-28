@@ -112,15 +112,26 @@ partial class {{symbol.Name}}{{Implements(read)}}
         {
 """);
 
-        var order = Order(read.Order);
-
         if (read.Update is not null)
-            sb.AppendLine($"            {ArchetypeNames.ServiceRegistrationHelper}.RegisterUpdating<{name}>(services{(order.Length > 0 ? ", " + order : "")});");
+        {
+            var order = Order(read.Order);
+            var arguments = order.Length > 0 ? $"services, {order}" : "services";
+
+            sb.AppendLine($"""
+            {ArchetypeNames.ServiceRegistrationHelper}.RegisterUpdating<{name}>({arguments});
+""");
+        }
         else
-            sb.AppendLine($"            {ArchetypeNames.ServiceRegistrationHelper}.Register<{name}>(services);");
+        {
+            sb.AppendLine($"""
+            {ArchetypeNames.ServiceRegistrationHelper}.Register<{name}>(services);
+""");
+        }
 
         foreach (var seeder in read.Seeders)
-            sb.AppendLine($"            {ArchetypeNames.ServiceRegistrationHelper}.RegisterAs<{name}, {seeder}>(services);");
+            sb.AppendLine($"""
+            {ArchetypeNames.ServiceRegistrationHelper}.RegisterAs<{name}, {seeder}>(services);
+""");
 
         sb.AppendLine("""
         }

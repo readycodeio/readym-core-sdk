@@ -70,7 +70,9 @@ internal static class CollectionAccessEmitter
 """);
 
         if (model.IsHidden)
-            sb.AppendLine(ArchetypeNames.Hidden);
+            sb.AppendLine($"""
+{ArchetypeNames.Hidden}
+""");
 
         sb.AppendLine($$"""
 #if NET
@@ -88,7 +90,9 @@ internal static class CollectionAccessEmitter
         foreach (var forward in members)
             Member(sb, forward, collection, model.QualifiedAccessors);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
     }
 
     /// <summary>The member as a collection reads it, with the value name taken back out.</summary>
