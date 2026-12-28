@@ -60,7 +60,7 @@ public sealed class RelayClientHandlerTests : IDisposable
     [Fact]
     public void A_handler_for_the_last_code_is_added_and_invoked()
     {
-        _client.AddServerRpcMessageHandler(Last - 1, Last, Hear("handler"));
+        _client.AddServerRpcMessageHandler(Last - 1, Last, Hear("handler"), takesOwnership: false);
 
         Send(Last, 7);
 
@@ -72,7 +72,7 @@ public sealed class RelayClientHandlerTests : IDisposable
     public void A_removed_handler_is_not_invoked_and_the_code_is_unhandled_again()
     {
         var handler = Hear("removed");
-        _client.AddServerRpcMessageHandler(First, handler);
+        _client.AddServerRpcMessageHandler(First, handler, takesOwnership: false);
         _client.RemoveServerRpcMessageHandler(First, handler);
 
         Send(First, 7);
@@ -86,18 +86,18 @@ public sealed class RelayClientHandlerTests : IDisposable
     public void A_handler_for_the_wrong_kind_of_code_is_refused()
     {
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => _client.AddBuiltInMessageHandler(RelayMessageCode.EcsDelta, RelayMessageCode.MinAnyCustomEvent, Hear("built-in")));
+            () => _client.AddBuiltInMessageHandler(RelayMessageCode.EcsDelta, RelayMessageCode.MinAnyCustomEvent, Hear("built-in"), takesOwnership: false));
         Assert.Throws<ArgumentOutOfRangeException>(
-            () => _client.AddServerRpcMessageHandler(RelayMessageCode.EcsDelta, Hear("server RPC")));
+            () => _client.AddServerRpcMessageHandler(RelayMessageCode.EcsDelta, Hear("server RPC"), takesOwnership: false));
     }
 
     /// <summary>A listener for every server message hears mod codes, and a built-in listener does not.</summary>
     [Fact]
     public void An_any_listener_hears_its_own_kind_of_message_beside_the_handlers_of_its_code()
     {
-        _client.AddServerRpcMessageHandler(First, Hear("handler"));
-        _client.OnAnyBuiltInMessage += Hear("any built-in");
-        _client.OnAnyServerRpcMessage += Hear("any server RPC");
+        _client.AddServerRpcMessageHandler(First, Hear("handler"), takesOwnership: false);
+        _client.AddAnyBuiltInMessageHandler(Hear("any built-in"), takesOwnership: false);
+        _client.AddAnyServerRpcMessageHandler(Hear("any server RPC"), takesOwnership: false);
 
         Send(RelayMessageCode.EcsDelta, 1);
         Send(First, 2);

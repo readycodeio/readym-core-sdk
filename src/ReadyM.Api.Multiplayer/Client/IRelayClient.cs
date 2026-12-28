@@ -174,23 +174,26 @@ internal interface IRelayClient : IRpcClient, IDisposable
     int PacketLossPercent { get; }
 
     /// <summary>
-    /// Fired for each message successfully received by us. The following messages will be received:
+    /// Called for each message successfully received by us, beside the handlers of its code. The following messages will be received:
     /// 1) Directly addressed to us.
     /// 2) Address to all players in the area of interest where we are.
     /// 3) Global messages send to everyone on the server regardless of area of interest. TODO: Rate limiting?
-    /// Always called from the same NETWORK thread.
+    /// Always called from the same NETWORK thread. What <c>takesOwnership</c> means is described on <see cref="IRpcClient"/>.
     /// </summary>
-    event Action<ServerEventHeader, NetDataReader>? OnAnyBuiltInMessage;
+    void AddAnyBuiltInMessageHandler(Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership);
+    void RemoveAnyBuiltInMessageHandler(Action<ServerEventHeader, NetDataReader> handler);
 
-    event Action<ServerEventHeader, NetDataReader>? OnAnyServerRpcMessage;
-    event Action<CustomRelayEventHeader, NetDataReader>? OnAnyClientRpcMessage;
+    void AddAnyServerRpcMessageHandler(Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership);
+    void RemoveAnyServerRpcMessageHandler(Action<ServerEventHeader, NetDataReader> handler);
+    void AddAnyClientRpcMessageHandler(Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership);
+    void RemoveAnyClientRpcMessageHandler(Action<CustomRelayEventHeader, NetDataReader> handler);
 
-    void AddBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler);
-    void AddBuiltInMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler);
+    void AddBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership);
+    void AddBuiltInMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership);
     void RemoveBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler);
     void RemoveBuiltInMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler);
     
-    void AddServerRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler);
+    void AddServerRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership);
     void RemoveServerRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler);
 
     /// <summary>

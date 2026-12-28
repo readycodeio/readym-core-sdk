@@ -202,6 +202,7 @@ partial class {{className}}{{baseList}}
         {
         {{fromServer}}
             default:
+                reader.Release();
                 break;
         }
     }
@@ -217,6 +218,7 @@ partial class {{className}}{{baseList}}
         {
         {{fromClients}}
             default:
+                reader.Release();
                 break;
         }
     }
@@ -257,7 +259,7 @@ partial class {{className}}{{baseList}}
     {
         if (initCalls.Length > 0) initCalls.AppendLine();
         initCalls.Append($"""
-        RelayClient.Add{space}RpcMessageHandler({codeRef} + {offsetRef}, {handler});
+        RelayClient.Add{space}RpcMessageHandler({codeRef} + {offsetRef}, {handler}, takesOwnership: true);
 """);
 
         if (deinitCalls.Length > 0) deinitCalls.AppendLine();
@@ -374,43 +376,26 @@ partial class {{className}}{{baseList}}
         var names = payloadParams.Select(p => p.Name);
         var dispatchArgs = string.Join(", ", withSender ? new[] { SenderParameterName }.Concat(names) : names);
 
-        if (!payloadParams.Any(p => p.IsEntity))
-        {
-            foreach (var p in payloadParams)
-                dispatchBranches.AppendLine(DeserializeStatement(p, "reader", "                "));
-
-            dispatchBranches.AppendLine($"""
-                RunOnGameThread(() => On{eventName}({dispatchArgs}));
-""");
-        }
-        else
-        {
-            // Entities are looked up on the game thread, where the world they are in is not changing under the lookup.
-            // The reader is the loop's, so the game thread is handed a copy of what is left of the message to read.
-            var handler = $"{className}.On{eventName}";
-
-            dispatchBranches.AppendLine("""
-                var __payload = reader.GetRemainingBytes();
+        // Read on the game thread too, where the world an entity is looked up in is not changing under the lookup. The
+        // game thread is handed the reader itself, and releases it.
+        dispatchBranches.AppendLine("""
                 RunOnGameThread(() =>
                 {
-                    var __reader = new NetDataReader(__payload);
+                    try
+                    {
 """);
 
-            foreach (var p in payloadParams)
-            {
-                dispatchBranches.AppendLine(p.IsEntity
-                    ? ReadEntityStatement(p, handler)
-                    : DeserializeStatement(p, "__reader", "                    "));
-            }
+        foreach (var p in payloadParams)
+            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, $"{className}.On{eventName}") : DeserializeStatement(p));
 
-            dispatchBranches.AppendLine($$"""
-
-                    On{{eventName}}({{dispatchArgs}});
+        dispatchBranches.AppendLine($$"""
+                        On{{eventName}}({{dispatchArgs}});
+                    }
+                    finally
+                    {
+                        reader.Release();
+                    }
                 });
-""");
-        }
-
-        dispatchBranches.AppendLine("""
                 break;
             }
 """);
@@ -423,7 +408,7 @@ partial class {{className}}{{baseList}}
         var read = p.IsOptional ? "TryReadOptional" : "TryRead";
 
         return $"""
-                    if (!{RpcEntityParams.EntitySerialization}.{read}(this, __reader, out {typeFqn} {p.Name}, "{handler}", "{p.Name}")) return;
+                        if (!{RpcEntityParams.EntitySerialization}.{read}(this, reader, out {typeFqn} {p.Name}, "{handler}", "{p.Name}")) return;
 """;
     }
 
@@ -464,35 +449,35 @@ partial class {{className}}{{baseList}}
 """;
     }
 
-    private static string DeserializeStatement(PayloadParam p, string reader, string indent)
+    private static string DeserializeStatement(PayloadParam p)
     {
         var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (p.IsSerializablePrimitive)
         {
             var getter = SerializationHelper.GetDeserializationMethod(p.Type.SpecialType);
             return $"""
-{indent}var {p.Name} = {reader}.{getter}();
+                        var {p.Name} = reader.{getter}();
 """;
         }
 
         if (p.IsNetworkSerializable)
         {
             return $"""
-{indent}var {p.Name} = new {typeFqn}();
-{indent}{p.Name}.ReadNetwork({reader}, in SerializationContext);
+                        var {p.Name} = new {typeFqn}();
+                        {p.Name}.ReadNetwork(reader, in SerializationContext);
 """;
         }
 
         if (p.IsNetSerializable)
         {
             return $"""
-{indent}var {p.Name} = new {typeFqn}();
-{indent}{p.Name}.Deserialize({reader});
+                        var {p.Name} = new {typeFqn}();
+                        {p.Name}.Deserialize(reader);
 """;
         }
 
         return $"""
-{indent}var {p.Name} = Serializer.DeserializeObject<{typeFqn}>({reader});
+                        var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);
 """;
     }
 

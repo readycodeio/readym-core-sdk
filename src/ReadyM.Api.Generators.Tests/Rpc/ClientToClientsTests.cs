@@ -122,7 +122,11 @@ public class ClientToClientsTests(ITestOutputHelper output)
         var generated = ClientCode();
 
         Assert.Contains("var sender = header.Sender;", generated);
-        Assert.Contains("RunOnGameThread(() => OnChatMessage(sender, text));", generated);
+        var sender = generated.IndexOf("var sender = header.Sender;", StringComparison.Ordinal);
+        var gameThread = generated.IndexOf("RunOnGameThread(() =>", sender, StringComparison.Ordinal);
+        var read = generated.IndexOf("var text = reader.GetString();", sender, StringComparison.Ordinal);
+        var handler = generated.IndexOf("OnChatMessage(sender, text);", sender, StringComparison.Ordinal);
+        Assert.True(gameThread >= 0 && read > gameThread && handler > read, "the text is read on the game thread, before the handler");
     }
 
     /// <summary>A separate dispatcher, because the two spaces arrive through different relay callbacks.</summary>

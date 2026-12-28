@@ -6,6 +6,7 @@ using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Managers;
+using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Serialization;
@@ -38,7 +39,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     public void OnScopeStart()
     {
         _onMessageReceived = OnMessageReceived;
-        relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived);
+        relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived, takesOwnership: true);
     }
 
     public void Dispose()
@@ -49,9 +50,20 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
         _onMessageReceived = null;
     }
 
-    // Read there too, since reading an event's entity members looks them up in the world
+    // Read on the ECS thread too, since reading an event's entity members looks them up in the world. The reader goes
+    // there with the event, and is released there.
     private void OnMessageReceived(ServerEventHeader header, NetDataReader reader)
-        => ecsScheduler.Schedule(static (_, self, reader0) => self.Receive(reader0), this, ecsScheduler.MakeSafe(reader));
+        => ecsScheduler.Schedule(static (_, self, reader0) =>
+        {
+            try
+            {
+                self.Receive(reader0);
+            }
+            finally
+            {
+                reader0.Release();
+            }
+        }, this, reader);
 
     private void Receive(NetDataReader reader)
     {
