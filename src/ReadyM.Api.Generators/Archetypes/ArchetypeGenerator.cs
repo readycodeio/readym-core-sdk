@@ -111,9 +111,8 @@ internal class ArchetypeGenerator : IIncrementalGenerator
         AccessorEmitter.Emit(sb, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
         sb.AppendLine();
         CollectionAccessEmitter.Emit(sb, model);
-        sb.AppendLine();
-
         sb.AppendLine($$"""
+
 {{model.Header}} : {{ArchetypeNames.Archetype}}{{IndexEmitter.Contract(model)}}
 {
 """);

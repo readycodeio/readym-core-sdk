@@ -95,9 +95,8 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
         AccessorEmitter.Emit(sb, model, HandleEmitter.ComponentSet(model), views, chunkWrites: !client);
         sb.AppendLine();
         CollectionAccessEmitter.Emit(sb, model);
-        sb.AppendLine();
-
         sb.AppendLine($$"""
+
 {{model.Header}} : {{ArchetypeNames.Mixin}}{{IndexEmitter.Contract(model)}}
 {
 """);
