@@ -37,6 +37,7 @@ public class RpcApi : IDisposable
 
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
+    private readonly ILogger _logger;
     private readonly Dictionary<Delegate, ServerRpcHandlerDelegate> _pinnedDelegates = new();
     private readonly PinnedDelegateStore _pinnedDelegateStore;
     // A code once per time it was added, as the relay holds it
@@ -50,6 +51,7 @@ public class RpcApi : IDisposable
         _pinnedDelegateStore = new PinnedDelegateStore(logger);
         _netTime = netTime;
         _changeTracking = changeTracking;
+        _logger = logger;
     }
 
     internal void Bind(NativeBinding binding)
@@ -130,7 +132,16 @@ public class RpcApi : IDisposable
                 // place to put this.
                 // Being on the wrong thread means that any [ThreadStatic] state such as `ComponentWriteContext.Current`
                 // would have to be carried into the ECS thread inside the scheduling capability
-                handler(header, dimension, reader);
+
+                // An exception must not leave this delegate, it cannot cross the interop boundary
+                try
+                {
+                    handler(header, dimension, reader);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error in an RPC handler of code {Code} from {Sender}", header.EventCode, header.Sender);
+                }
             };
             _pinnedDelegates.Add(key, realHandler);
             _pinnedDelegateStore.PinDelegate(realHandler);

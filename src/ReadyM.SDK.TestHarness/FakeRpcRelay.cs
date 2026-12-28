@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.Interop;
@@ -39,9 +40,11 @@ internal sealed unsafe class FakeRpcRelay
     /// <summary>What each code was named, as the relay's metrics would show it.</summary>
     public Dictionary<RelayMessageCode, string> MessageNames { get; } = [];
 
-    public RpcApi CreateRpcApi()
+    public RpcApi CreateRpcApi() => CreateRpcApi(new FailOnErrorLogger());
+
+    public RpcApi CreateRpcApi(ILogger logger)
     {
-        var api = new RpcApi(new FixedNetworkTime(), new NoChangeTracking(), new FailOnErrorLogger());
+        var api = new RpcApi(new FixedNetworkTime(), new NoChangeTracking(), logger);
         api.Bind(new RpcApi.NativeBinding
         {
             AddServerRpcMessageHandler = Marshal.GetFunctionPointerForDelegate(_addHandler),
