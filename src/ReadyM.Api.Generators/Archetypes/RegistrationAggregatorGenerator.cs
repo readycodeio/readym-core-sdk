@@ -262,7 +262,9 @@ internal static class {{className}}
 """);
 
         foreach (var name in names)
-            sb.AppendLine($"        {name}.Register({arguments});");
+            sb.AppendLine($"""
+        {name}.Register({arguments});
+""");
 
         sb.AppendLine("""
     }

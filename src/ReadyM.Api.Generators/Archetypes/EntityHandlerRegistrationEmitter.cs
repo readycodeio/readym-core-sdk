@@ -34,7 +34,9 @@ internal static class EntityHandlerRegistrationEmitter
 """);
 
         foreach (var (type, name) in dependencies)
-            sb.AppendLine($"        private readonly {type} _{name};");
+            sb.AppendLine($"""
+        private readonly {type} _{name};
+""");
 
         if (dependencies.Count > 0)
             sb.AppendLine();
@@ -49,7 +51,9 @@ internal static class EntityHandlerRegistrationEmitter
 """);
 
         foreach (var (_, name) in dependencies)
-            sb.AppendLine($"            _{name} = {Escaped(name)};");
+            sb.AppendLine($"""
+            _{name} = {Escaped(name)};
+""");
 
         sb.AppendLine($$"""
         }

@@ -34,7 +34,9 @@ internal static class ChunkViewEmitter
 """);
 
         foreach (var field in fields)
-            sb.AppendLine($"    private readonly {ChunkNames.ComponentChunk} {field};");
+            sb.AppendLine($"""
+    private readonly {ChunkNames.ComponentChunk} {field};
+""");
 
         // A reference rather than a span: this is copied per entity, and the length is not
         // needed because the loop never walks past the chunk it bound.
@@ -52,7 +54,9 @@ internal static class ChunkViewEmitter
 
         EmitAccessors(sb, model, slots, chunkWrites);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         if (host)
             EmitAsView(sb, model, qualified, slots, compilation);
@@ -72,7 +76,9 @@ internal static class ChunkViewEmitter
 """);
 
         foreach (var field in fields)
-            sb.AppendLine($"        {field} = {Parameter(field)};");
+            sb.AppendLine($"""
+        {field} = {Parameter(field)};
+""");
 
         sb.AppendLine("""
         _entities = ref entities;
@@ -310,14 +316,20 @@ internal static class {{ArchetypeNames.ViewOf(model.Symbol)}}Of
         sb.AppendLine();
 
         if (inheritsFrom is not null)
-            sb.AppendLine($"    /// <inheritdoc cref=\"{inheritsFrom}\"/>");
+            sb.AppendLine($"""
+    /// <inheritdoc cref="{inheritsFrom}"/>
+""");
 
         if (hidden)
-            sb.AppendLine($"    {ArchetypeNames.Hidden}");
+            sb.AppendLine($"""
+    {ArchetypeNames.Hidden}
+""");
 
         if (!accessor.HasSetter || indexed || !writes)
         {
-            sb.AppendLine($"    public {accessor.Type} {called} => {accessors}.Get{accessor.Name}({field}, _index);");
+            sb.AppendLine($"""
+    public {accessor.Type} {called} => {accessors}.Get{accessor.Name}({field}, _index);
+""");
             return;
         }
 

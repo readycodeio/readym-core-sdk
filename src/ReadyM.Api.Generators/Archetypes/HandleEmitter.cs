@@ -123,10 +123,14 @@ namespace {model.Namespace};
         var called = name ?? accessor.Name;
 
         if ((partial ? accessor.InheritsDocFrom : inheritsFrom) is { } source)
-            sb.AppendLine($"    /// <inheritdoc cref=\"{source}\"/>");
+            sb.AppendLine($"""
+    /// <inheritdoc cref="{source}"/>
+""");
 
         if (hidden)
-            sb.AppendLine($"    {ArchetypeNames.Hidden}");
+            sb.AppendLine($"""
+    {ArchetypeNames.Hidden}
+""");
 
         var declaration = partial
             ? $"{Keyword(accessor)} partial {accessor.Type} {called}"
@@ -140,7 +144,9 @@ namespace {model.Namespace};
 
         if (!writable)
         {
-            sb.AppendLine($"    {declaration} => {accessors}.Get{accessor.Name}(_handle);");
+            sb.AppendLine($"""
+    {declaration} => {accessors}.Get{accessor.Name}(_handle);
+""");
 
             return;
         }

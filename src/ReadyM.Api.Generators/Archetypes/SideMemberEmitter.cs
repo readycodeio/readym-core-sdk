@@ -154,7 +154,9 @@ internal static class SideMemberEmitter
             at += block.Count;
         }
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
 
         return sb.ToString();
     }
@@ -181,7 +183,9 @@ internal static class SideMemberEmitter
             Member(sb, members[at], handle);
         }
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 
     /// <summary>
@@ -193,10 +197,14 @@ internal static class SideMemberEmitter
         switch (member.Kind)
         {
             case SideMemberKind.Guess:
-                sb.AppendLine("        /// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>");
+                sb.AppendLine("""
+        /// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>
+""");
 
                 if (member.Hidden)
-                    sb.AppendLine($"        {ArchetypeNames.Hidden}");
+                    sb.AppendLine($"""
+        {ArchetypeNames.Hidden}
+""");
 
                 sb.AppendLine($"""
         public void {member.Name}({member.Type} value)

@@ -39,7 +39,9 @@ internal static class AccessorEmitter
         if (model.HasOwnComponent)
             EmitComponentAccess(sb, model, views, chunkWrites);
 
-        sb.AppendLine("}");
+        sb.AppendLine("""
+}
+""");
     }
 
     /// <summary>What reaches the shape's own component: through a handle, and where there are views, off a chunk.</summary>
@@ -105,7 +107,9 @@ internal static class AccessorEmitter
 """);
         }
 
-        sb.AppendLine("    }");
+        sb.AppendLine("""
+    }
+""");
     }
 
     /// <summary>
@@ -276,7 +280,9 @@ internal static class AccessorEmitter
                 {
                     var update = replicated ? Write("updated", accessor) : $"updated.{accessor.Field} = value";
 
-                    sb.AppendLine($"        {update};");
+                    sb.AppendLine($"""
+        {update};
+""");
                 }
 
                 sb.AppendLine($$"""
@@ -344,7 +350,9 @@ internal static class AccessorEmitter
         sb.AppendLine();
 
         if (hidden)
-            sb.AppendLine($"    {ArchetypeNames.Hidden}");
+            sb.AppendLine($"""
+    {ArchetypeNames.Hidden}
+""");
 
         if (forward.IsComputed)
         {
@@ -354,7 +362,9 @@ internal static class AccessorEmitter
 
         if (forward.IsProperty)
         {
-            sb.AppendLine($"    public {forward.ReturnType} {called} => {accessors}.{forward.Name}(_handle);");
+            sb.AppendLine($"""
+    public {forward.ReturnType} {called} => {accessors}.{forward.Name}(_handle);
+""");
             return;
         }
 
@@ -375,13 +385,17 @@ internal static class AccessorEmitter
         string? docSource)
     {
         if (docSource is not null)
-            sb.AppendLine($"    /// <inheritdoc cref=\"{docSource}\"/>");
+            sb.AppendLine($"""
+    /// <inheritdoc cref="{docSource}"/>
+""");
 
         var get = $"{accessors}.{ComputedClassName}.{forward.Name}({handle})";
 
         if (!forward.HasSetter)
         {
-            sb.AppendLine($"    public {forward.ReturnType} {called} => {get};");
+            sb.AppendLine($"""
+    public {forward.ReturnType} {called} => {get};
+""");
             return;
         }
 
@@ -402,7 +416,9 @@ internal static class AccessorEmitter
     internal static void Marker(StringBuilder sb, ForwardModel forward, string indent)
     {
         if (forward.Collection is { } collection)
-            sb.AppendLine($"{indent}[{ArchetypeNames.Changes}(\"{collection}\")]");
+            sb.AppendLine($"""
+{indent}[{ArchetypeNames.Changes}("{collection}")]
+""");
     }
 
     /// <summary>The same, on a chunk view, which passes the chunk and the row it sits on.</summary>
@@ -420,7 +436,9 @@ internal static class AccessorEmitter
         sb.AppendLine();
 
         if (hidden)
-            sb.AppendLine($"    {ArchetypeNames.Hidden}");
+            sb.AppendLine($"""
+    {ArchetypeNames.Hidden}
+""");
 
         // Not in the chunk: computed on the shape, through the entity this row is
         if (forward.IsComputed)
@@ -431,7 +449,9 @@ internal static class AccessorEmitter
 
         if (forward.IsProperty)
         {
-            sb.AppendLine($"    public {forward.ReturnType} {called} => {accessors}.{forward.Name}({field}, _index);");
+            sb.AppendLine($"""
+    public {forward.ReturnType} {called} => {accessors}.{forward.Name}({field}, _index);
+""");
             return;
         }
 
