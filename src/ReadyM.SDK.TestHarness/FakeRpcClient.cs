@@ -22,17 +22,17 @@ internal sealed class FakeRpcClient : IRpcClient
 
     public void SendMessage(RelayMessage message) => Sent++;
 
-    public void AddServerRpcMessageHandler(RelayMessageCode code, Action<ServerEventHeader, NetDataReader> handler)
+    public void AddServerRpcMessageHandler(RelayMessageCode code, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
         => _serverHandlers[code] = handler;
 
     public void RemoveServerRpcMessageHandler(RelayMessageCode code, Action<ServerEventHeader, NetDataReader> handler)
         => _serverHandlers.Remove(code);
 
-    public void AddClientRpcMessageHandler(RelayMessageCode code, Action<CustomRelayEventHeader, NetDataReader> handler)
+    public void AddClientRpcMessageHandler(RelayMessageCode code, Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership)
         => throw new NotSupportedException();
 
     public void AddClientRpcMessageHandler(
-        RelayMessageCode min, RelayMessageCode max, Action<CustomRelayEventHeader, NetDataReader> handler)
+        RelayMessageCode min, RelayMessageCode max, Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership)
         => throw new NotSupportedException();
 
     public void RemoveClientRpcMessageHandler(RelayMessageCode code, Action<CustomRelayEventHeader, NetDataReader> handler)

@@ -153,8 +153,8 @@ public class EntityParameterTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A client hands the game thread a copy of the message, and reads and looks the entities up there, where the
-    /// entities they name are created and deleted.
+    /// A client hands the game thread the message, and reads and looks the entities up there, where the entities they
+    /// name are created and deleted.
     /// </summary>
     [Fact]
     public void A_client_reads_and_looks_up_entities_on_the_game_thread()
@@ -163,23 +163,22 @@ public class EntityParameterTests(ITestOutputHelper output)
         var hit = client[client.IndexOf("case global::Other.Common.ServerRpcManifest.HitCode:", StringComparison.Ordinal)..];
         hit = hit[..hit.IndexOf("break;\n            }", StringComparison.Ordinal)];
 
-        var copy = hit.IndexOf("var __payload = reader.GetRemainingBytes();", StringComparison.Ordinal);
         var gameThread = hit.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
         var read = hit.IndexOf(
-            $"if (!{EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
+            $"if (!{EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
             StringComparison.Ordinal);
         var handler = hit.IndexOf("OnHit(sender, attacker, target, damage);", StringComparison.Ordinal);
 
-        Assert.True(copy >= 0 && copy < gameThread, "the message is copied before the game thread");
-        Assert.True(read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
+        Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
+        AssertReleasedInFinally(hit, handler);
         Assert.Contains(
-            $"if (!{EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
+            $"if (!{EntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
             hit);
-        Assert.Contains("var damage = __reader.GetInt();", hit);
+        Assert.Contains("var damage = reader.GetInt();", hit);
     }
 
     [Fact]
-    public void A_message_without_entities_is_dispatched_as_before()
+    public void A_message_without_entities_is_read_on_the_game_thread_too()
     {
         var client = Generated(RunClient(contracts: """
             using ReadyM.Api.Multiplayer;
@@ -203,8 +202,38 @@ public class EntityParameterTests(ITestOutputHelper output)
             public partial class Events { }
             """));
 
-        Assert.Contains("RunOnGameThread(() => OnTell(value));", client);
+        var tell = client[client.IndexOf("TellCode:", StringComparison.Ordinal)..];
+        tell = tell[..tell.IndexOf("break;", StringComparison.Ordinal)];
+        var gameThread = tell.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
+        var read = tell.IndexOf("var value = reader.GetInt();", StringComparison.Ordinal);
+        var handler = tell.IndexOf("OnTell(value);", StringComparison.Ordinal);
+
+        Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the value is read on the game thread, before the handler");
+        AssertReleasedInFinally(tell, handler);
         Assert.DoesNotContain("RpcEntitySerializationHelper", client);
+    }
+
+    /// <summary>A code the class does not know still gives it the message, which it then has to release.</summary>
+    [Fact]
+    public void A_message_of_an_unknown_code_is_released()
+    {
+        var client = Generated(RunClient());
+
+        foreach (var dispatcher in (string[])["void OnServerEvent(", "void OnClientEvent("])
+        {
+            var unknown = client[client.IndexOf(dispatcher, StringComparison.Ordinal)..];
+            unknown = unknown[unknown.IndexOf("default:", StringComparison.Ordinal)..];
+            unknown = unknown[..unknown.IndexOf("break;", StringComparison.Ordinal)];
+            Assert.Contains("reader.Release();", unknown);
+        }
+    }
+
+    private static void AssertReleasedInFinally(string dispatch, int handler)
+    {
+        var last = dispatch.IndexOf("finally", StringComparison.Ordinal);
+        var release = dispatch.IndexOf("reader.Release();", StringComparison.Ordinal);
+
+        Assert.True(last > handler && release > last, "the message is released in a finally after the handler");
     }
 
     // -- what cannot be sent -------------------------------------------------------------------------

@@ -107,22 +107,39 @@ internal class RelayClient : IRelayClient
 
     public event Action<int>? OnPingUpdated;
 
-    public event Action<ServerEventHeader, NetDataReader>? OnAnyBuiltInMessage;
-    public event Action<ServerEventHeader, NetDataReader>? OnAnyServerRpcMessage;
-    public event Action<CustomRelayEventHeader, NetDataReader>? OnAnyClientRpcMessage;
-
-    // Added to on the game thread and invoked on the network thread, so a code's handler is replaced whole rather than
+    // Added to on the game thread and invoked on the network thread, so a code's handlers are replaced whole rather than
     // changed in place
-    private readonly ConcurrentDictionary<RelayMessageCode, Action<ServerEventHeader, NetDataReader>> _serverHandlers = new();
-    private readonly ConcurrentDictionary<RelayMessageCode, Action<CustomRelayEventHeader, NetDataReader>> _clientHandlers = new();
+    private readonly ConcurrentDictionary<RelayMessageCode, MessageHandlers<Action<ServerEventHeader, NetDataReader>>> _serverHandlers = new();
+    private readonly ConcurrentDictionary<RelayMessageCode, MessageHandlers<Action<CustomRelayEventHeader, NetDataReader>>> _clientHandlers = new();
+    private MessageHandlers<Action<ServerEventHeader, NetDataReader>> _anyBuiltInHandlers;
+    private MessageHandlers<Action<ServerEventHeader, NetDataReader>> _anyServerRpcHandlers;
+    private MessageHandlers<Action<CustomRelayEventHeader, NetDataReader>> _anyClientRpcHandlers;
 
-    public void AddBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
-        => AddBuiltInMessageHandler(eventCode, eventCode, handler);
+    public void AddAnyBuiltInMessageHandler(Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
+        => _anyBuiltInHandlers = _anyBuiltInHandlers.Add(handler, takesOwnership);
 
-    public void AddBuiltInMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler)
+    public void RemoveAnyBuiltInMessageHandler(Action<ServerEventHeader, NetDataReader> handler)
+        => _anyBuiltInHandlers = _anyBuiltInHandlers.Remove(handler);
+
+    public void AddAnyServerRpcMessageHandler(Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
+        => _anyServerRpcHandlers = _anyServerRpcHandlers.Add(handler, takesOwnership);
+
+    public void RemoveAnyServerRpcMessageHandler(Action<ServerEventHeader, NetDataReader> handler)
+        => _anyServerRpcHandlers = _anyServerRpcHandlers.Remove(handler);
+
+    public void AddAnyClientRpcMessageHandler(Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership)
+        => _anyClientRpcHandlers = _anyClientRpcHandlers.Add(handler, takesOwnership);
+
+    public void RemoveAnyClientRpcMessageHandler(Action<CustomRelayEventHeader, NetDataReader> handler)
+        => _anyClientRpcHandlers = _anyClientRpcHandlers.Remove(handler);
+
+    public void AddBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
+        => AddBuiltInMessageHandler(eventCode, eventCode, handler, takesOwnership);
+
+    public void AddBuiltInMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
     {
         RequireBuiltIn(minEventCode, maxEventCode);
-        AddHandler(_serverHandlers, minEventCode, maxEventCode, handler);
+        AddHandler(_serverHandlers, minEventCode, maxEventCode, handler, takesOwnership);
     }
 
     public void RemoveBuiltInMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
@@ -134,13 +151,13 @@ internal class RelayClient : IRelayClient
         RemoveHandler(_serverHandlers, minEventCode, maxEventCode, handler);
     }
 
-    public void AddServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
-        => AddServerRpcMessageHandler(eventCode, eventCode, handler);
+    public void AddServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
+        => AddServerRpcMessageHandler(eventCode, eventCode, handler, takesOwnership);
 
-    public void AddServerRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler)
+    public void AddServerRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
     {
         RequireCustom(minEventCode, maxEventCode);
-        AddHandler(_serverHandlers, minEventCode, maxEventCode, handler);
+        AddHandler(_serverHandlers, minEventCode, maxEventCode, handler, takesOwnership);
     }
 
     public void RemoveServerRpcMessageHandler(RelayMessageCode eventCode, Action<ServerEventHeader, NetDataReader> handler)
@@ -152,13 +169,13 @@ internal class RelayClient : IRelayClient
         RemoveHandler(_serverHandlers, minEventCode, maxEventCode, handler);
     }
 
-    public void AddClientRpcMessageHandler(RelayMessageCode eventCode, Action<CustomRelayEventHeader, NetDataReader> handler)
-        => AddClientRpcMessageHandler(eventCode, eventCode, handler);
+    public void AddClientRpcMessageHandler(RelayMessageCode eventCode, Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership)
+        => AddClientRpcMessageHandler(eventCode, eventCode, handler, takesOwnership);
 
-    public void AddClientRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<CustomRelayEventHeader, NetDataReader> handler)
+    public void AddClientRpcMessageHandler(RelayMessageCode minEventCode, RelayMessageCode maxEventCode, Action<CustomRelayEventHeader, NetDataReader> handler, bool takesOwnership)
     {
         RequireCustom(minEventCode, maxEventCode);
-        AddHandler(_clientHandlers, minEventCode, maxEventCode, handler);
+        AddHandler(_clientHandlers, minEventCode, maxEventCode, handler, takesOwnership);
     }
 
     public void RemoveClientRpcMessageHandler(RelayMessageCode eventCode, Action<CustomRelayEventHeader, NetDataReader> handler)
@@ -171,16 +188,20 @@ internal class RelayClient : IRelayClient
     }
 
     private static void AddHandler<THandler>(
-        ConcurrentDictionary<RelayMessageCode, THandler> handlers, RelayMessageCode min, RelayMessageCode max, THandler handler)
+        ConcurrentDictionary<RelayMessageCode, MessageHandlers<THandler>> handlers, RelayMessageCode min, RelayMessageCode max,
+        THandler handler, bool takesOwnership)
         where THandler : Delegate
     {
+        var alone = default(MessageHandlers<THandler>).Add(handler, takesOwnership);
         // Counted as int: the last code is ushort.MaxValue, and a ushort counter would wrap past it forever
         for (var code = (int)min; code <= (int)max; code++)
-            handlers.AddOrUpdate((RelayMessageCode)code, handler, (_, existing) => (THandler)Delegate.Combine(existing, handler));
+            handlers[(RelayMessageCode)code] = handlers.TryGetValue((RelayMessageCode)code, out var existing)
+                ? existing.Add(handler, takesOwnership)
+                : alone;
     }
 
     private static void RemoveHandler<THandler>(
-        ConcurrentDictionary<RelayMessageCode, THandler> handlers, RelayMessageCode min, RelayMessageCode max, THandler handler)
+        ConcurrentDictionary<RelayMessageCode, MessageHandlers<THandler>> handlers, RelayMessageCode min, RelayMessageCode max, THandler handler)
         where THandler : Delegate
     {
         for (var value = (int)min; value <= (int)max; value++)
@@ -190,10 +211,11 @@ internal class RelayClient : IRelayClient
             if (!handlers.TryGetValue(code, out var existing))
                 continue;
 
-            if (Delegate.Remove(existing, handler) is THandler remaining)
-                handlers[code] = remaining;
-            else
+            var remaining = existing.Remove(handler);
+            if (remaining.IsEmpty)
                 handlers.TryRemove(code, out _);
+            else
+                handlers[code] = remaining;
         }
     }
 
@@ -212,37 +234,32 @@ internal class RelayClient : IRelayClient
                 nameof(min), $"Mod codes start at {nameof(RelayMessageCode.MinAnyCustomEvent)}; got {min} to {max}.");
     }
 
-    // False when nothing handles the message
+    // False when nothing handles the message, and the reader is still the caller's
     private bool InvokeServerHandlers(RelayMessageCode code, NetDataReader reader)
     {
         var header = new ServerEventHeader(code, Api.Idents.PlayerId.Server);
-        var any = code <= RelayMessageCode.MaxBuiltInEvent ? OnAnyBuiltInMessage : OnAnyServerRpcMessage;
+        var any = code <= RelayMessageCode.MaxBuiltInEvent ? _anyBuiltInHandlers : _anyServerRpcHandlers;
         _serverHandlers.TryGetValue(code, out var handlers);
 
-        return InvokeHandlers(handlers, header, reader) | InvokeHandlers(any, header, reader);
+        return InvokeHandlers(handlers, any, code, header, reader);
     }
 
     private bool InvokeClientHandlers(CustomRelayEventHeader header, NetDataReader reader)
     {
         _clientHandlers.TryGetValue(header.EventCode, out var handlers);
 
-        return InvokeHandlers(handlers, header, reader) | InvokeHandlers(OnAnyClientRpcMessage, header, reader);
+        return InvokeHandlers(handlers, _anyClientRpcHandlers, header.EventCode, header, reader);
     }
 
-    // Winds the message back after each handler, so that the next one reads it from where it starts
-    private static bool InvokeHandlers<THeader>(Action<THeader, NetDataReader>? handlers, THeader header, NetDataReader reader)
+    private bool InvokeHandlers<THeader>(
+        MessageHandlers<Action<THeader, NetDataReader>> ofCode, MessageHandlers<Action<THeader, NetDataReader>> ofAny,
+        RelayMessageCode code, THeader header, NetDataReader reader)
     {
-        if (handlers is null)
+        if (ofCode.IsEmpty && ofAny.IsEmpty)
             return false;
 
-        var position = reader.Position;
-
-        foreach (var handler in handlers.GetInvocationList())
-        {
-            ((Action<THeader, NetDataReader>)handler).Invoke(header, reader);
-            reader.SetPosition(position);
-        }
-
+        MessageHandlers<Action<THeader, NetDataReader>>.Invoke(
+            ofCode, ofAny, reader, code, header, static (handler, header0, reader0) => handler(header0, reader0), _logger);
         return true;
     }
 
@@ -304,7 +321,8 @@ internal class RelayClient : IRelayClient
 
         _client = new NetManager(_listener)
         {
-            AutoRecycle = true,
+            // A message belongs to the handler it is given to, which releases it, maybe after the receive callback returned
+            AutoRecycle = false,
             EnableStatistics = true,
             UnsyncedEvents = true,
         };
@@ -673,10 +691,26 @@ internal class RelayClient : IRelayClient
 
     private void OnListenerNetworkReceiveEvent(NetPeer peer, NetPacketReader reader, byte channel, DeliveryMethod deliverymethod)
     {
+        var stillOurs = true;
+
+        try
+        {
+            stillOurs = !Receive(peer, reader);
+        }
+        finally
+        {
+            if (stillOurs)
+                reader.Release();
+        }
+    }
+
+    // True when a handler was given the message, and owns it from then on
+    private bool Receive(NetPeer peer, NetPacketReader reader)
+    {
         // LiteNetLib still delivers what the server sent before it heard of our disconnect. The session was already
         // cleared, on the thread that disconnected, so applying it would leak into the next session.
         if (peer.ConnectionState is ConnectionState.ShutdownRequested or ConnectionState.Disconnected)
-            return;
+            return false;
 
         var eventCode = reader.GetMessageCode();
         AppendToRecvStats(eventCode, reader.UserDataSize);
@@ -910,26 +944,31 @@ internal class RelayClient : IRelayClient
             {
                 if (eventCode <= RelayMessageCode.MaxBuiltInEvent)
                 {
-                    if (!InvokeServerHandlers(eventCode, reader))
-                        _logger.LogError("Unhandled built-in code: {Code}", eventCode);
+                    if (InvokeServerHandlers(eventCode, reader))
+                        return true;
 
-                    return;
+                    _logger.LogError("Unhandled built-in code: {Code}", eventCode);
+                    return false;
                 }
 
                 if (_offsets.IsRelayedBetweenClients(eventCode))
                 {
-                    if (!InvokeClientHandlers(reader.GetCustomRelayEventHeader(eventCode), reader))
-                        _logger.LogError("Unhandled client RPC code: {Code}", eventCode);
+                    if (InvokeClientHandlers(reader.GetCustomRelayEventHeader(eventCode), reader))
+                        return true;
 
-                    return;
+                    _logger.LogError("Unhandled client RPC code: {Code}", eventCode);
+                    return false;
                 }
 
-                if (!InvokeServerHandlers(eventCode, reader))
-                    _logger.LogError("Unhandled server RPC code: {Code}", eventCode);
+                if (InvokeServerHandlers(eventCode, reader))
+                    return true;
 
-                return;
+                _logger.LogError("Unhandled server RPC code: {Code}", eventCode);
+                return false;
             }
         }
+
+        return false;
     }
 
     private readonly object _statLock = new();
@@ -1032,6 +1071,10 @@ internal class RelayClient : IRelayClient
             _netThreadContext.LastDisconnectedReason = (DisconnectedReason)b;
             _logger.LogWarning("Disconnected from server with reason: {Reason}", _netThreadContext.LastDisconnectedReason);
         }
+
+        // Without data from the server the reader is empty, and LiteNetLib takes it back itself
+        if (!info.AdditionalData.IsNull)
+            info.AdditionalData.Release();
 
         OnDisconnected?.Invoke(_netThreadContext);
     }
