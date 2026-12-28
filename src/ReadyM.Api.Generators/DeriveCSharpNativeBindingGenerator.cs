@@ -235,9 +235,7 @@ namespace {{namespaceName}};
 """);
         }
 
-        sb.AppendLine("""
-
-""");
+        sb.AppendLine();
     }
 
     private static void EmitEnsureValid(

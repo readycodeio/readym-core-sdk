@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -52,7 +53,7 @@ internal static class DeleteHandlerEmitter
             : [];
     }
 
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
+    public static void Emit(StringBuilder sb, DeclarationModel model, Compilation compilation)
     {
         if (Check(model).Length > 0 || model.DeleteHandlers.Count == 0)
             return;
@@ -60,13 +61,13 @@ internal static class DeleteHandlerEmitter
         var handler = model.DeleteHandlers[0];
 
         EntityHandlerRegistrationEmitter.Emit(
-            writer,
+            sb,
             compilation,
             $"{handler.Name}DeleteRegistration",
             ArchetypeNames.DeleteHandlerRegistration,
             $"{model.QualifiedAccessors}.Components",
             declaredByShape: true,
             CreateHandlerEmitter.Dependencies(handler),
-            [$"new {model.QualifiedName}(handle).{handler.Name}({CreateHandlerEmitter.Arguments(handler)});"]);
+            $"            new {model.QualifiedName}(handle).{handler.Name}({CreateHandlerEmitter.Arguments(handler)});");
     }
 }

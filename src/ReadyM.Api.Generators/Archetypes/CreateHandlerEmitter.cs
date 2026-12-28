@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -53,9 +54,9 @@ internal static class CreateHandlerEmitter
             : [];
     }
 
-    public static void Emit(SourceWriter writer, DeclarationModel model, Compilation compilation)
+    public static void Emit(StringBuilder sb, DeclarationModel model, Compilation compilation)
     {
-        EmitWatchPoint(writer, model);
+        EmitWatchPoint(sb, model);
 
         if (Check(model).Length > 0 || model.CreateHandlers.Count == 0)
             return;
@@ -63,14 +64,14 @@ internal static class CreateHandlerEmitter
         var handler = model.CreateHandlers[0];
 
         EntityHandlerRegistrationEmitter.Emit(
-            writer,
+            sb,
             compilation,
             $"{handler.Name}Registration",
             ArchetypeNames.CreateHandlerRegistration,
             $"{model.QualifiedAccessors}.Components",
             declaredByShape: true,
             Dependencies(handler),
-            [$"new {model.QualifiedName}(handle).{handler.Name}({Arguments(handler)});"]);
+            $"            new {model.QualifiedName}(handle).{handler.Name}({Arguments(handler)});");
     }
 
     /// <summary>
@@ -78,12 +79,14 @@ internal static class CreateHandlerEmitter
     /// assembly that declared it, and a service watching one may sit anywhere, so the shape hands them over from the
     /// inside.
     /// </summary>
-    private static void EmitWatchPoint(SourceWriter writer, DeclarationModel model)
+    private static void EmitWatchPoint(StringBuilder sb, DeclarationModel model)
     {
-        writer.Line();
-        writer.Line("/// <exclude />");
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        writer.Line($"public static {ArchetypeNames.ComponentSet} WatchedComponents => {model.QualifiedAccessors}.Components;");
+        sb.AppendLine($"""
+
+    /// <exclude />
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    public static {ArchetypeNames.ComponentSet} WatchedComponents => {model.QualifiedAccessors}.Components;
+""");
     }
 
     /// <summary>What a shape's handler takes, which its registration's constructor takes in its place.</summary>

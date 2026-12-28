@@ -75,7 +75,11 @@ internal sealed class DeriveCppNativeComponentGenerator : IIncrementalGenerator
                 source = System.Text.RegularExpressions.Regex.Replace(source, @"/\*", "(*");
                 source = System.Text.RegularExpressions.Regex.Replace(source, @"\*/", "*)");
 
-                spc.AddSource(result.Left.Name + ".g.h", $"/*\n{source}\n*/");
+                spc.AddSource(result.Left.Name + ".g.h", $"""
+/*
+{source}
+*/
+""");
 
                 if (!result.Right.GenCppEnabled)
                     return;
@@ -276,22 +280,26 @@ internal sealed class DeriveCppNativeComponentGenerator : IIncrementalGenerator
 
         if (!string.IsNullOrEmpty(ns))
         {
-            sb.AppendLine($@"
-namespace {ns}
-{{
-");
+            sb.AppendLine($$"""
+
+namespace {{ns}}
+{
+
+""");
         }
 
         var hasAssign = HasAssignComponent(sb, model, moduleState);
         var hasCreate = HasCreate(sb, model, moduleState);
         var hasDispose = HasDispose(sb, model, moduleState);
 
-        sb.AppendLine($@"
-    struct {model.Source.Name};
+        sb.AppendLine($$"""
 
-    struct {model.Source.Name}GeneratedBase
-    {{
-");
+    struct {{model.Source.Name}};
+
+    struct {{model.Source.Name}}GeneratedBase
+    {
+
+""");
 
         if (info.HasErrors)
         {
@@ -360,14 +368,18 @@ namespace {ns}
             EmitNativeEntityDeleteImpl(sb, model);
         }
 
-        sb.AppendLine($@"
-    }}; // struct {model.Source.Name}GeneratedBase
-");
+        sb.AppendLine($$"""
+
+    }; // struct {{model.Source.Name}}GeneratedBase
+
+""");
         if (!string.IsNullOrEmpty(ns))
         {
-            sb.AppendLine($@"
-}} // namespace {ns}
-");
+            sb.AppendLine($$"""
+
+} // namespace {{ns}}
+
+""");
         }
 
         // NOTE: Emitting beginning of the file here so that all usings added during generation are added.
@@ -475,10 +487,9 @@ namespace {ns}
         DeriveTargetModel model,
         CppModuleState moduleState)
     {
-        sb.Append($@"
-        void Assign(const {model.Source.Name}GeneratedBase& value)
-");
-        sb.AppendLine("""
+        sb.AppendLine($$"""
+
+        void Assign(const {{model.Source.Name}}GeneratedBase& value)
         {
 """);
 
@@ -602,7 +613,11 @@ namespace {ns}
         if (model.MaskInfo == null)
             return;
 
-        sb.AppendLine("""
+        var maskType = CppTypeName(model.MaskInfo.Type);
+        var allFields = model.Members.Aggregate(0UL, (mask, member) => mask | (1UL << member.MaskIndex));
+        var allFieldsLiteral = "0x" + allFields.ToString("X", CultureInfo.InvariantCulture) + "ULL";
+
+        sb.AppendLine($$"""
     public:
         void ClearDirty()
         {
@@ -614,12 +629,6 @@ namespace {ns}
             return _dirtyMask != 0;
         }
 
-""");
-
-        var maskType = CppTypeName(model.MaskInfo.Type);
-        var allFields = model.Members.Aggregate(0UL, (mask, member) => mask | (1UL << member.MaskIndex));
-        var allFieldsLiteral = "0x" + allFields.ToString("X", CultureInfo.InvariantCulture) + "ULL";
-        sb.AppendLine($$"""
     public:
         void ClearApiFlag()
         {

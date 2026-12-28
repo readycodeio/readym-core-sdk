@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -20,8 +21,8 @@ internal static class ComponentEmitter
     /// this archetype or as one including it. That is what makes an archetype with no components of
     /// its own queryable, and what makes asking whether an entity is one mean something.
     /// </summary>
-    public static void EmitMarker(SourceWriter writer, string name)
-        => writer.Line($"internal struct {name} : {ArchetypeNames.Component};");
+    public static void EmitMarker(StringBuilder sb, string name)
+        => sb.AppendLine($"internal struct {name} : {ArchetypeNames.Component};");
 
     /// <summary>The values alone, for a component whose other half is emitted by the replicated emitter.</summary>
     /// <remarks>
@@ -29,7 +30,7 @@ internal static class ComponentEmitter
     /// around them. A generated one has nobody to declare them, so they come from here, in a partial
     /// the other half completes. The contracts sit on that other half.
     /// </remarks>
-    public static void EmitFields(SourceWriter writer, string name, IReadOnlyList<AccessorModel> accessors)
+    public static void EmitFields(StringBuilder sb, string name, IReadOnlyList<AccessorModel> accessors)
     {
         var index = accessors.FirstOrDefault(accessor => accessor.IsIndex);
         // The other half states IReadyComponent and the propagation contract. Indexing and
@@ -40,15 +41,19 @@ internal static class ComponentEmitter
         // default sequential layout that leaves their order undefined, which the compiler warns about in
         // every mod (CS0282). Nothing reads this component by memory layout: it crosses the wire through
         // its generated serialization, field by field. A hand-written networked component says the same.
-        writer.Line("[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]");
-        using (writer.Braces($"internal partial struct {name}{contracts}"))
-        {
-            foreach (var accessor in accessors)
-                writer.Line($"public {accessor.Type} {accessor.Field};");
+        sb.AppendLine($$"""
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+internal partial struct {{name}}{{contracts}}
+{
+""");
 
-            EmitInit(writer, accessors);
-            EmitIndexedValue(writer, index);
-        }
+        foreach (var accessor in accessors)
+            sb.AppendLine($"    public {accessor.Type} {accessor.Field};");
+
+        EmitInit(sb, accessors);
+        EmitIndexedValue(sb, index);
+
+        sb.AppendLine("}");
     }
 
     /// <summary>The extra contracts a component carries beyond being a component.</summary>
@@ -70,44 +75,55 @@ internal static class ComponentEmitter
     /// nobody has taken yet, so reading or adding before this has run faults. The store calls it
     /// once, as the entity is created.
     /// </summary>
-    private static void EmitInit(SourceWriter writer, IReadOnlyList<AccessorModel> accessors)
+    private static void EmitInit(StringBuilder sb, IReadOnlyList<AccessorModel> accessors)
     {
         var collections = accessors.Where(accessor => accessor.IsNativeContainer).ToList();
 
         if (collections.Count == 0)
             return;
 
-        writer.Line();
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"public void Init({ArchetypeNames.AllocatorKind} allocatorKind)"))
-            foreach (var accessor in collections)
-                writer.Line($"{accessor.Field}.TryCreate(allocatorKind);");
+    public void Init({{ArchetypeNames.AllocatorKind}} allocatorKind)
+    {
+""");
+
+        foreach (var accessor in collections)
+            sb.AppendLine($"        {accessor.Field}.TryCreate(allocatorKind);");
+
+        sb.AppendLine("    }");
     }
 
-    public static void Emit(SourceWriter writer, string name, IReadOnlyList<AccessorModel> accessors)
+    public static void Emit(StringBuilder sb, string name, IReadOnlyList<AccessorModel> accessors)
     {
         var index = accessors.FirstOrDefault(accessor => accessor.IsIndex);
         var contracts = Contracts(accessors, index is null
             ? ArchetypeNames.Component
             : $"{ArchetypeNames.IndexedComponent}<{index.Type}>");
 
-        using (writer.Braces($"internal struct {name}{contracts}"))
-        {
-            foreach (var accessor in accessors)
-                writer.Line($"public {accessor.Type} {accessor.Field};");
+        sb.AppendLine($$"""
+internal struct {{name}}{{contracts}}
+{
+""");
 
-            EmitInit(writer, accessors);
-            EmitIndexedValue(writer, index);
-        }
+        foreach (var accessor in accessors)
+            sb.AppendLine($"    public {accessor.Type} {accessor.Field};");
+
+        EmitInit(sb, accessors);
+        EmitIndexedValue(sb, index);
+
+        sb.AppendLine("}");
     }
 
     /// <summary>Friflo asks the component itself for the value it is indexed by.</summary>
-    private static void EmitIndexedValue(SourceWriter writer, AccessorModel? index)
+    private static void EmitIndexedValue(StringBuilder sb, AccessorModel? index)
     {
         if (index is null)
             return;
 
-        writer.Line();
-        writer.Line($"public {index.Type} GetIndexedValue() => {index.Field};");
+        sb.AppendLine($"""
+
+    public {index.Type} GetIndexedValue() => {index.Field};
+""");
     }
 }

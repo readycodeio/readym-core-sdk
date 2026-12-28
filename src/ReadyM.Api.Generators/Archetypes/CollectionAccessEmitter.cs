@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -48,14 +49,14 @@ internal static class CollectionAccessEmitter
         return null;
     }
 
-    public static void Emit(SourceWriter writer, DeclarationModel model)
+    public static void Emit(StringBuilder sb, DeclarationModel model)
     {
         foreach (var (collection, _, members) in Of(model))
-            One(writer, model, collection, members);
+            One(sb, model, collection, members);
     }
 
     private static void One(
-        SourceWriter writer,
+        StringBuilder sb,
         DeclarationModel model,
         string collection,
         IReadOnlyList<ForwardModel> members)
@@ -63,45 +64,52 @@ internal static class CollectionAccessEmitter
         var name = NameOf(model, collection);
         var handle = ArchetypeNames.EntityHandle;
 
-        writer.Line();
-        writer.Line($"/// <summary>The {collection} collection of a {model.Name}.</summary>");
+        sb.AppendLine($"""
+
+/// <summary>The {collection} collection of a {model.Name}.</summary>
+""");
 
         if (model.IsHidden)
-            writer.Line(ArchetypeNames.Hidden);
+            sb.AppendLine(ArchetypeNames.Hidden);
 
-        writer.Line("#if NET");
-        writer.Line($"{model.Access} readonly ref struct {name}");
-        writer.Line("#else");
-        writer.Line($"{model.Access} readonly struct {name}");
-        writer.Line("#endif");
+        sb.AppendLine($$"""
+#if NET
+{{model.Access}} readonly ref struct {{name}}
+#else
+{{model.Access}} readonly struct {{name}}
+#endif
+{
+    private readonly {{handle}} _handle;
 
-        using (writer.Braces(string.Empty))
-        {
-            writer.Line($"private readonly {handle} _handle;");
-            writer.Line();
-            writer.Line("/// <exclude />");
-            writer.Line($"public {name}(in {handle} handle) => _handle = handle;");
+    /// <exclude />
+    public {{name}}(in {{handle}} handle) => _handle = handle;
+""");
 
-            foreach (var forward in members)
-                Member(writer, forward, collection, model.QualifiedAccessors);
-        }
+        foreach (var forward in members)
+            Member(sb, forward, collection, model.QualifiedAccessors);
+
+        sb.AppendLine("}");
     }
 
     /// <summary>The member as a collection reads it, with the value name taken back out.</summary>
-    private static void Member(SourceWriter writer, ForwardModel forward, string value, string accessors)
+    private static void Member(StringBuilder sb, ForwardModel forward, string value, string accessors)
     {
         var name = forward.Name.Replace(value, string.Empty);
         var call = $"{accessors}.{forward.Name}";
 
-        writer.Line();
-
         if (forward.IsProperty)
         {
-            writer.Line($"public {forward.ReturnType} {name} => {call}(_handle);");
+            sb.AppendLine($"""
+
+    public {forward.ReturnType} {name} => {call}(_handle);
+""");
             return;
         }
 
-        writer.Line($"public {forward.Declaration(name)}");
-        writer.Line($"    => {call}(_handle{forward.Separator}{forward.Arguments});");
+        sb.AppendLine($"""
+
+    public {forward.Declaration(name)}
+        => {call}(_handle{forward.Separator}{forward.Arguments});
+""");
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -130,32 +131,35 @@ internal static class SideMemberEmitter
         if (written.Count == 0)
             return null;
 
-        var writer = new SourceWriter();
+        var sb = new StringBuilder();
 
-        HandleEmitter.File(writer, model);
+        HandleEmitter.File(sb, model);
 
-        writer.Line("/// <exclude />");
-        writer.Line(ArchetypeNames.Hidden);
+        sb.AppendLine($$"""
+/// <exclude />
+{{ArchetypeNames.Hidden}}
+{{model.Access}} static class {{name}}
+{
+""");
 
-        using (writer.Braces($"{model.Access} static class {name}"))
+        for (var at = 0; at < written.Count;)
         {
-            for (var at = 0; at < written.Count;)
-            {
-                var first = written[at];
-                var block = written.Skip(at).TakeWhile(member => member.SameReceiver(first)).ToList();
+            var first = written[at];
+            var block = written.Skip(at).TakeWhile(member => member.SameReceiver(first)).ToList();
 
-                if (at > 0)
-                    writer.Line();
+            if (at > 0)
+                sb.AppendLine();
 
-                Block(writer, first, block);
-                at += block.Count;
-            }
+            Block(sb, first, block);
+            at += block.Count;
         }
 
-        return writer.ToString();
+        sb.AppendLine("}");
+
+        return sb.ToString();
     }
 
-    private static void Block(SourceWriter writer, SideMember receiver, List<SideMember> members)
+    private static void Block(StringBuilder sb, SideMember receiver, List<SideMember> members)
     {
         var (header, handle) = receiver.Receives switch
         {
@@ -164,44 +168,52 @@ internal static class SideMemberEmitter
             _ => ($"in {receiver.ReceiverType} shape", $"{ArchetypeNames.EntityHandle}.Of(shape)"),
         };
 
-        using (writer.Braces($"extension({header})"))
-        {
-            for (var at = 0; at < members.Count; at++)
-            {
-                if (at > 0)
-                    writer.Line();
+        sb.AppendLine($$"""
+    extension({{header}})
+    {
+""");
 
-                Member(writer, members[at], handle);
-            }
+        for (var at = 0; at < members.Count; at++)
+        {
+            if (at > 0)
+                sb.AppendLine();
+
+            Member(sb, members[at], handle);
         }
+
+        sb.AppendLine("    }");
     }
 
     /// <summary>
     /// A guess is a method rather than a setter, because it is not a write and nothing reading the code could otherwise
     /// tell which of the two a line meant.
     /// </summary>
-    private static void Member(SourceWriter writer, SideMember member, string handle)
+    private static void Member(StringBuilder sb, SideMember member, string handle)
     {
         switch (member.Kind)
         {
             case SideMemberKind.Guess:
-                writer.Line("/// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>");
+                sb.AppendLine("        /// <summary>Guesses at the value, inside the callback handed to <c>.Predicting()</c>.</summary>");
 
                 if (member.Hidden)
-                    writer.Line(ArchetypeNames.Hidden);
+                    sb.AppendLine($"        {ArchetypeNames.Hidden}");
 
-                writer.Line($"public void {member.Name}({member.Type} value)");
-                writer.Line($"    => {member.Accessors}.Predict{member.Value}({handle}, value);");
+                sb.AppendLine($"""
+        public void {member.Name}({member.Type} value)
+            => {member.Accessors}.Predict{member.Value}({handle}, value);
+""");
                 break;
 
             case SideMemberKind.Walk:
-                writer.Line("/// <summary>");
-                writer.Line("/// Walks the query by view, which is what a plain foreach over it does: the loop variable is the view,");
-                writer.Line("/// valid only inside the loop. <c>.Entities()</c> walks it by entity instead.");
-                writer.Line("/// </summary>");
-                writer.Line(ArchetypeNames.Hidden);
-                writer.Line($"public {ChunkNames.ChunkQuery}<{member.Type}>.Enumerator {member.Name}()");
-                writer.Line($"    => query.Chunks<{member.Type}>();");
+                sb.AppendLine($"""
+        /// <summary>
+        /// Walks the query by view, which is what a plain foreach over it does: the loop variable is the view,
+        /// valid only inside the loop. <c>.Entities()</c> walks it by entity instead.
+        /// </summary>
+        {ArchetypeNames.Hidden}
+        public {ChunkNames.ChunkQuery}<{member.Type}>.Enumerator {member.Name}()
+            => query.Chunks<{member.Type}>();
+""");
                 break;
         }
     }

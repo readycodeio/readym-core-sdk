@@ -1,4 +1,5 @@
 ﻿using System.Linq;
+using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Archetypes;
@@ -9,18 +10,19 @@ internal static class NativeInitEmitter
     public static bool Applies(DeclarationModel model)
         => model.EmitsComponent && model.Accessors.Any(accessor => accessor.IsNativeContainer);
 
-    public static void Emit(SourceWriter writer, DeclarationModel model)
+    public static void Emit(StringBuilder sb, DeclarationModel model)
     {
         if (!Applies(model))
             return;
 
-        writer.Line();
-        writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
+        sb.AppendLine($$"""
 
-        using (writer.Braces($"internal static class {model.Name}NativeInit"))
-        {
-            writer.Line($"public static void Register({ArchetypeNames.DependencyContainer} services)");
-            writer.Line($"    => {ArchetypeNames.EntityHandlerRegistrationHelper}.RegisterNativeInit<{model.QualifiedComponent}>(services);");
-        }
+[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+internal static class {{model.Name}}NativeInit
+{
+    public static void Register({{ArchetypeNames.DependencyContainer}} services)
+        => {{ArchetypeNames.EntityHandlerRegistrationHelper}}.RegisterNativeInit<{{model.QualifiedComponent}}>(services);
+}
+""");
     }
 }
