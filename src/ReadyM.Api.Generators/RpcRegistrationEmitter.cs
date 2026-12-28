@@ -15,12 +15,14 @@ internal static class RpcRegistrationEmitter
     {
         var name = classSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-        sb.AppendLine();
-        sb.AppendLine("    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
-        sb.AppendLine("    internal static class Registration");
-        sb.AppendLine("    {");
-        sb.AppendLine($"        public static void Register({ArchetypeNames.DependencyContainer} services)");
-        sb.AppendLine($"            => {handlersBase}.Register<{name}>(services);");
-        sb.AppendLine("    }");
+        sb.AppendLine($$"""
+
+    [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+    internal static class Registration
+    {
+        public static void Register({{ArchetypeNames.DependencyContainer}} services)
+            => {{handlersBase}}.Register<{{name}}>(services);
+    }
+""");
     }
 }
