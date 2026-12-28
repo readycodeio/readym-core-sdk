@@ -115,6 +115,8 @@ internal class RelayClient : IRelayClient
     private MessageHandlers<Action<ServerEventHeader, NetDataReader>> _anyServerRpcHandlers;
     private MessageHandlers<Action<CustomRelayEventHeader, NetDataReader>> _anyClientRpcHandlers;
 
+    private readonly ReceiveBufferLeakCheck _leakCheck;
+
     public void AddAnyBuiltInMessageHandler(Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
         => _anyBuiltInHandlers = _anyBuiltInHandlers.Add(handler, takesOwnership);
 
@@ -305,6 +307,7 @@ internal class RelayClient : IRelayClient
         bool noDisconnect)
     {
         _logger = logger;
+        _leakCheck = new ReceiveBufferLeakCheck(logger);
         _offsets = offsets;
         _netStats = netStats;
         _waitWhenIdle = waitWhenIdle;
@@ -695,6 +698,7 @@ internal class RelayClient : IRelayClient
 
         try
         {
+            _leakCheck.OnReceived(reader);
             stillOurs = !Receive(peer, reader);
         }
         finally

@@ -572,6 +572,35 @@ public class RelayClientReceiveTests : IDisposable
         Assert.Equal(DisconnectedReason.Timeout, reason);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_handler_that_never_releases_its_messages_is_reported_once(bool throws)
+    {
+        _client.AddServerRpcMessageHandler(_serverRpc, (_, _) =>
+        {
+            if (throws)
+                throw new InvalidOperationException("Failed before the release");
+        }, takesOwnership: true);
+
+        const int count = ReceiveBufferLeakCheck.SuspectedLeak + PoolFill;
+        for (var i = 0; i < count; i++)
+            SendNumbered(_serverRpc, i);
+        // Handled after all of them, so nothing is logged any more
+        FillPools();
+
+        Assert.Single(_clientErrors.Errors, error => error.StartsWith("Suspected leak"));
+    }
+
+    [Fact]
+    public void Many_more_messages_than_the_limit_are_not_reported_when_each_is_released()
+    {
+        for (var sent = 0; sent < 2 * ReceiveBufferLeakCheck.SuspectedLeak; sent += PoolFill)
+            FillPools();
+
+        AssertNoErrors();
+    }
+
     // -- helpers -----------------------------------------------------------------------------------------
 
     /// <summary>A handler as the game has them: moves the message to the ECS thread, and releases it when it is read.</summary>
