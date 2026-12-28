@@ -8,8 +8,20 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </summary>
 internal sealed class SourceWriter
 {
-    private readonly StringBuilder _builder = new();
+    private readonly StringBuilder _builder;
     private int _indent;
+
+    public SourceWriter()
+        : this(new StringBuilder(), depth: 0)
+    {
+    }
+
+    /// <summary>Continues text written so far, at the given depth.</summary>
+    public SourceWriter(StringBuilder builder, int depth)
+    {
+        _builder = builder;
+        _indent = depth;
+    }
 
     public SourceWriter Line()
     {
