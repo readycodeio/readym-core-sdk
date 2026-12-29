@@ -21,10 +21,17 @@ its folder. Interfaces, base classes, contexts and the fallback stay in this fol
 
 A new side is a new folder, a new list with its visitors, and a new codec.
 
+## A network read may fail `2026-12-29-type-read-may-fail`
+
+A broken message, one that is too short for example, is an answer and not an exception: `TryReadNetwork` is false and the value
+stays as it was. The network codecs collect the answers in the local `ok` of the method they write into. That method reads
+everything into locals, returns when `ok` is false, and assigns after that. An entity that is not here is no failure: it is read
+as none. An id is never looked up.
+
 ## Adding a kind of type `2026-12-27-type-new-kind`
 
 1. If its values write themselves, derive from `SerializableTypeSerializationImplBase` and write only `Supports`. The codecs
-   call `WriteNetwork`/`ReadNetwork` or `WriteSave`/`ReadSave`, so the type needs those, as members or as extensions like
+   call `WriteNetwork`/`TryReadNetwork` or `WriteSave`/`ReadSave`, so the type needs those, as members or as extensions like
    `VectorSerializationExtensions` and `VectorSaveExtensions`. No codec changes.
 2. Otherwise derive from `CSharpTypeSerializationImplBase` and call the codec method that fits. Add a codec method only when
    the formats lay the value out differently, as they do for native strings.

@@ -19,6 +19,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         using Friflo.Engine.ECS;
         using LiteNetLib.Utils;
         using ReadyM.Api.Generators;
+        using ReadyM.Api.Idents;
         using ReadyM.Api.Multiplayer.Generators;
         using ReadyM.Api.Multiplayer.Serialization;
         using ReadyM.Api.Saves;
@@ -34,16 +35,16 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         {
             public int Value;
             public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Value);
-            public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Value = reader.GetInt();
+            public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Value);
             public readonly bool Equals(NetworkOnly other) => Value == other.Value;
         }
 
-        public struct Id : INetSerializable, IEquatable<Id>
+        public struct NetSerializable : INetSerializable, IEquatable<NetSerializable>
         {
             public int Value;
             public void Serialize(NetDataWriter writer) => writer.Put(Value);
             public void Deserialize(NetDataReader reader) => Value = reader.GetInt();
-            public readonly bool Equals(Id other) => Value == other.Value;
+            public readonly bool Equals(NetSerializable other) => Value == other.Value;
         }
 
         public struct SaveOnly : ISaveSerializable, IEquatable<SaveOnly>
@@ -87,7 +88,13 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         { "NativeList<int>", typeof(NativeListSerializationImpl), typeof(NativeListSerializationImpl) },
         { "NativeDictionary<byte, int, ByteHash>", typeof(NativeDictionarySerializationImpl), typeof(NativeDictionarySerializationImpl) },
         { "NetworkOnly", typeof(NetworkSerializableSerializationImpl), null },
-        { "Id", typeof(IdSerializationImpl), null },
+        { "PlayerId", typeof(IdSerializationImpl), null },
+        { "AreaId", typeof(IdSerializationImpl), null },
+        { "CellId", typeof(IdSerializationImpl), null },
+        { "DimensionId", typeof(IdSerializationImpl), null },
+        { "FullAreaId", typeof(IdSerializationImpl), null },
+        { "FullCellId", typeof(IdSerializationImpl), null },
+        { "NetSerializable", null, null },
         { "SaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "DerivedSaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "RawEntity", typeof(EntityReferenceSerializationImpl), typeof(EntityReferenceSerializationImpl) },
@@ -134,7 +141,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("NetworkOnly")]
-    [InlineData("Id")]
+    [InlineData("PlayerId")]
     [InlineData("NativeList<NetworkOnly>")]
     public void A_network_only_type_is_sent_and_is_an_error_in_a_save(string type)
     {
@@ -144,6 +151,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("Plain", "Mod.Plain")]
+    [InlineData("NetSerializable", "Mod.NetSerializable")]
     [InlineData("NoSupport", "Mod.NoSupport")]
     [InlineData("Entity", "Friflo.Engine.ECS.Entity")]
     [InlineData("IntPtr", "nint")]
@@ -158,7 +166,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     private static string Element(string type)
     {
         var element = type.Replace("NativeList<", "", StringComparison.Ordinal).TrimEnd('>');
-        return "Mod." + element;
+        return element == "PlayerId" ? "ReadyM.Api.Idents.PlayerId" : "Mod." + element;
     }
 
     private static void AssertUnsupported(string[] errors, string type)

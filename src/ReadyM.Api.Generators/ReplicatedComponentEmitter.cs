@@ -420,43 +420,87 @@ using {ns};
         CSharpClassState classState)
     {
         sb.AppendLine("""
-    public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
+    public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
     {
+        var ok = true;
 """);
 
-        var methodContext = new CSharpMethodState(classState);
-        foreach (var member in model.Members)
-        {
-            var impl = GetEmitFieldSupportImpl(member, true);
-            var context = CreateEmitContext(sb, member, model, methodContext);
-
-            context.State.ResetIndent("        ");
-            impl.EmitDeserializeBody(member.Source.Type, context, false);
-        }
+        EmitReadBody(sb, model, classState, delta: false, resolveConflicts: false);
 
         sb.AppendLine("""
     }
 
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
+    public bool TryReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
     {
+        var ok = true;
 """);
 
-        methodContext = new CSharpMethodState(classState);
-        foreach (var member in model.Members)
-        {
-            var impl = GetEmitFieldSupportImpl(member, true);
-            var context = CreateEmitContext(sb, member, model, methodContext);
-
-            context.State.ResetIndent("        ");
-            impl.EmitDeserializeBody(member.Source.Type, context, true);
-        }
+        EmitReadBody(sb, model, classState, delta: false, resolveConflicts: true);
 
         sb.AppendLine("""
     }
 
 """);
+    }
+
+    // Every field is read before the first is assigned, so a broken message changes nothing
+    private static void EmitReadBody(
+        StringBuilder sb,
+        DeriveTargetModel model,
+        CSharpClassState classState,
+        bool delta,
+        bool resolveConflicts)
+    {
+        var methodContext = new CSharpMethodState(classState);
+        var targets = new string[model.Members.Count];
+        for (var i = 0; i < targets.Length; i++)
+        {
+            var member = model.Members[i];
+            var impl = GetEmitFieldSupportImpl(member, true);
+            var context = CreateReadContext(sb, member, model, methodContext);
+
+            targets[i] = impl.EmitDeserializeTarget(member.Source.Type, context);
+            if (delta)
+                impl.EmitReadDeltaBody(member.Source.Type, context, targets[i]);
+            else
+                impl.EmitDeserializeBody(member.Source.Type, context, targets[i]);
+        }
+
+        sb.AppendLine("""
+        if (!ok)
+            return false;
+
+""");
+
+        for (var i = 0; i < targets.Length; i++)
+        {
+            var member = model.Members[i];
+            var impl = GetEmitFieldSupportImpl(member, true);
+            var context = CreateReadContext(sb, member, model, methodContext);
+
+            if (delta)
+                impl.EmitAssignReadDeltaBody(member.Source.Type, context, targets[i], resolveConflicts);
+            else
+                impl.EmitAssignReadBody(member.Source.Type, context, targets[i], resolveConflicts);
+        }
+
+        sb.AppendLine("""
+        return true;
+""");
+    }
+
+    private static CSharpEmitFieldSupportContext CreateReadContext(
+        StringBuilder sb,
+        DeriveMemberModel member,
+        DeriveTargetModel model,
+        CSharpMethodState methodState)
+    {
+        var context = CreateEmitContext(sb, member, model, methodState);
+        context.SetCurrentMaskVarName("mask");
+        context.State.ResetIndent("        ");
+        return context;
     }
 
     private static void EmitWriteDelta(
@@ -494,47 +538,29 @@ using {ns};
         DeriveTargetModel model,
         CSharpClassState classState)
     {
-        var readMask = GetDeserializationMethod(model.MaskInfo.Type);
+        var readMask = "Try" + GetDeserializationMethod(model.MaskInfo.Type);
 
         sb.AppendLine($$"""
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadDelta(NetDataReader reader, in NetworkSerializationContext context)
+    public bool TryReadDelta(NetDataReader reader, in NetworkSerializationContext context)
     {
-        var mask = reader.{{readMask}}();
+        var ok = reader.{{readMask}}(out var mask);
 """);
 
-        var methodContext = new CSharpMethodState(classState);
-        foreach (var member in model.Members)
-        {
-            var impl = GetEmitFieldSupportImpl(member, true);
-            var context = CreateEmitContext(sb, member, model, methodContext);
-            context.SetCurrentMaskVarName("mask");
-
-            context.State.ResetIndent("        ");
-            impl.EmitReadDeltaBody(member.Source.Type, context, false);
-        }
+        EmitReadBody(sb, model, classState, delta: true, resolveConflicts: false);
 
         sb.AppendLine($$"""
     }
 
     /// <exclude />
     [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
-    public void ReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
+    public bool TryReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id)
     {
-        var mask = reader.{{readMask}}();
+        var ok = reader.{{readMask}}(out var mask);
 """);
 
-        methodContext = new CSharpMethodState(classState);
-        foreach (var member in model.Members)
-        {
-            var impl = GetEmitFieldSupportImpl(member, true);
-            var context = CreateEmitContext(sb, member, model, methodContext);
-            context.SetCurrentMaskVarName("mask");
-
-            context.State.ResetIndent("        ");
-            impl.EmitReadDeltaBody(member.Source.Type, context, true);
-        }
+        EmitReadBody(sb, model, classState, delta: true, resolveConflicts: true);
 
         sb.AppendLine("""
     }

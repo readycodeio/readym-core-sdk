@@ -50,6 +50,10 @@ internal static class SerializationHelper
             ? $"Get{methodName}"
             : throw new ArgumentException($"Unsupported special type: {specialType}");
 
+    /// <summary>The method that reads a value into an out argument, and answers false for a broken message.</summary>
+    public static string GetTryReadMethod(SpecialType specialType)
+        => specialType == SpecialType.System_String ? "TryReadString" : $"Try{GetDeserializationMethod(specialType)}";
+
     public static SpecialType GetEnumBaseType(ITypeSymbol typeSymbol)
     {
         if (typeSymbol is not INamedTypeSymbol { TypeKind: TypeKind.Enum } enumSymbol)

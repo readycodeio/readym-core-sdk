@@ -44,6 +44,34 @@ public static class VarUIntExtensions
         return value | ((uint)last << 28);
     }
 
+    /// <summary>False where <see cref="GetVarUInt"/> throws.</summary>
+    public static bool TryGetVarUInt(this NetDataReader reader, out uint value)
+    {
+        value = 0;
+        var read = 0u;
+
+        for (var shift = 0; shift < 28; shift += 7)
+        {
+            if (!reader.TryGetByte(out var b))
+                return false;
+
+            read |= (uint)(b & 0x7F) << shift;
+
+            if ((b & 0x80) == 0)
+            {
+                value = read;
+                return true;
+            }
+        }
+
+        // The continuation bit is past the top bits too
+        if (!reader.TryGetByte(out var last) || last > 0x0F)
+            return false;
+
+        value = read | ((uint)last << 28);
+        return true;
+    }
+
     private static byte NextByte(NetDataReader reader)
     {
         if (reader.AvailableBytes == 0)

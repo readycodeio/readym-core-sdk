@@ -229,13 +229,15 @@ public sealed class QuantizationTests
     {
         var writer = new NetDataWriter();
         Quantization.Write(writer, value, min, max, bits);
-        return Quantization.ReadFloat(new NetDataReader(writer.CopyData()), min, max, bits);
+        Assert.True(Quantization.TryReadFloat(new NetDataReader(writer.CopyData()), out var read, min, max, bits));
+        return read;
     }
 
     private static float AngleRoundTrip(float degrees, int bits)
     {
         var writer = new NetDataWriter();
         Quantization.WriteAngle(writer, degrees, bits);
-        return Quantization.ReadAngle(new NetDataReader(writer.CopyData()), bits);
+        Assert.True(Quantization.TryReadAngle(new NetDataReader(writer.CopyData()), out var read, bits));
+        return read;
     }
 }

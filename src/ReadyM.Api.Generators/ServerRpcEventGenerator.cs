@@ -389,7 +389,7 @@ partial class {{className}}{{baseList}}
 """);
 
         foreach (var p in payloadParams)
-            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, handler) : DeserializeStatement(p));
+            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, handler) : DeserializeStatement(p, handler));
 
         dispatchBranches.AppendLine($$"""
                         try
@@ -459,7 +459,7 @@ partial class {{className}}{{baseList}}
 """;
     }
 
-    private static string DeserializeStatement(PayloadParam p)
+    private static string DeserializeStatement(PayloadParam p, string handler)
     {
         var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (p.IsSerializablePrimitive)
@@ -472,9 +472,13 @@ partial class {{className}}{{baseList}}
 
         if (p.IsNetworkSerializable)
         {
-            return $"""
-                        var {p.Name} = new {typeFqn}();
-                        {p.Name}.ReadNetwork(reader, in SerializationContext);
+            return $$"""
+                        var {{p.Name}} = new {{typeFqn}}();
+                        if (!{{p.Name}}.TryReadNetwork(reader, in SerializationContext))
+                        {
+                            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, "Skipped {Handler}: the message is broken at {Parameter}", "{{handler}}", "{{p.Name}}");
+                            return;
+                        }
 """;
         }
 

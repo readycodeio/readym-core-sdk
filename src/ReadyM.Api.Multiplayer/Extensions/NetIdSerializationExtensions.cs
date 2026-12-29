@@ -1,6 +1,8 @@
 using LiteNetLib.Utils;
+using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Registry;
 using ReadyM.Api.Multiplayer.ECS.Values;
+using ReadyM.Api.Serialization;
 
 namespace ReadyM.Api.Multiplayer.Extensions;
 
@@ -8,10 +10,9 @@ internal static class NetIdSerializationExtensions
 {
     public static bool TryGetNetworkId(this NetDataReader reader, out NetworkId result)
     {
-        // A VarUShort creator and a VarUInt id, a byte each at the least
-        if (reader.AvailableBytes >= 2)
+        if (reader.TryGetVarUShort(out var creator) && reader.TryGetVarUInt(out var id))
         {
-            result = reader.Get<NetworkId>();
+            result = new NetworkId(new PlayerId(creator), id);
             return true;
         }
 

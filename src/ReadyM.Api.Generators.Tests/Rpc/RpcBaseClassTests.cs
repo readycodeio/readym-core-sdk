@@ -155,7 +155,7 @@ public class RpcBaseClassTests(ITestOutputHelper output)
             {
                 public int Grams;
                 public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Grams);
-                public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Grams = reader.GetInt();
+                public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Grams);
             }
 
             [RpcContracts]
@@ -169,13 +169,13 @@ public class RpcBaseClassTests(ITestOutputHelper output)
         var client = Run(new ServerRpcEventGenerator(), Baseless, Client, contracts);
         Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", client);
         Assert.Contains("whose.Serialize(__writer);", client);
-        Assert.Contains("load.ReadNetwork(reader, in SerializationContext);", client);
+        Assert.Contains("if (!load.TryReadNetwork(reader, in SerializationContext))", client);
         Assert.Contains("whose.Deserialize(reader);", client);
 
         var server = Run(new ServerRpcHandlerGenerator(), Baseless, Server, contracts);
         Assert.Contains("load.WriteNetwork(writer, in SerializationContext);", server);
         Assert.Contains("whose.Serialize(writer);", server);
-        Assert.Contains("load.ReadNetwork(reader, in SerializationContext);", server);
+        Assert.Contains("if (!load.TryReadNetwork(reader, in SerializationContext))", server);
         Assert.Contains("whose.Deserialize(reader);", server);
     }
 

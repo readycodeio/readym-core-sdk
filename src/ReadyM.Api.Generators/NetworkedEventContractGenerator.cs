@@ -409,14 +409,16 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
             {
                 sb.AppendLine($"""
         var {Local(member)} = default({memberType});
-        {VectorSerialization}.ReadNetwork(ref {Local(member)}, reader, in context);
+        if (!{VectorSerialization}.TryReadNetwork(ref {Local(member)}, reader, in context))
+            return false;
 """);
             }
             else if (SerializationHelper.IsINetworkSerializable(member.Type))
             {
                 sb.AppendLine($"""
         var {Local(member)} = default({memberType});
-        {Local(member)}.ReadNetwork(reader, in context);
+        if (!{Local(member)}.TryReadNetwork(reader, in context))
+            return false;
 """);
             }
             else
@@ -509,8 +511,7 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
             return null;
 
         var reason = default({{named}});
-        reason.ReadNetwork(reader, in context);
-        return reason;
+        return reason.TryReadNetwork(reader, in context) ? reason : null;
     }
 """);
             }

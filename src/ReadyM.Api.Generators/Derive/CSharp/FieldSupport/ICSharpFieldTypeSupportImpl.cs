@@ -13,9 +13,16 @@ internal interface ICSharpFieldTypeSupportImpl : IDeriveSupportImplBase<ITypeSym
     void EmitAccessorMethods(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
     void EmitNotifyChangesMethods(ITypeSymbol sourceType, CSharpEmitFieldSupportContext context);
     void EmitSerializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
-    void EmitDeserializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool resolveConflicts);
     void EmitWriteDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
-    void EmitReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool resolveConflicts);
+
+    /// <summary>Declares what the field is read into, and answers its name.</summary>
+    string EmitDeserializeTarget(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
+    void EmitDeserializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target);
+    void EmitReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target);
+
+    /// <summary>Puts what was read into the field, once the whole component was.</summary>
+    void EmitAssignReadBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target, bool resolveConflicts);
+    void EmitAssignReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target, bool resolveConflicts);
 
     void EmitFieldEnum(ITypeSymbol symbol, CSharpEmitFieldSupportContext context);
 

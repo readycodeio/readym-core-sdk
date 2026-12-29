@@ -68,10 +68,10 @@ public class QuantizedShapeTests(ITestOutputHelper output)
 
         Assert.DoesNotContain(Run(ReplicatedMixin).OutputDiagnostics, d => d.Id == "CS0592");
         Assert.Contains("Quantization.Write(writer, position, -1048576.0f, 1048576.0f, 24);", generated);
-        Assert.Contains("Quantization.ReadVector2(reader, -1.0f, 1.0f, 16)", generated);
+        Assert.Contains("Quantization.TryReadVector2(reader, out temp1, -1.0f, 1.0f, 16)", generated);
         Assert.Contains("Quantization.WriteAngle(writer, yaw, 16);", generated);
         Assert.Contains("Quantization.WriteHalf(writer, speed);", generated);
-        Assert.Contains("Quantization.ReadHalfVector3(reader)", generated);
+        Assert.Contains("Quantization.TryReadHalfVector3(reader, out temp4)", generated);
         Assert.Contains("Quantization.Unchanged(position, value, -1048576.0f, 1048576.0f, 24)", generated);
         Assert.Contains("Quantization.UnchangedAngle(yaw, value, 16)", generated);
     }

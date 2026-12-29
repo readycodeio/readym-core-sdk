@@ -104,16 +104,10 @@ partial struct {{info.Name}}
         writer.Put({field.Name});
 """);
             }
-            else if (SerializationHelper.IsINetworkSerializable(field.Type))
-            {
-                sb.AppendLine($"""
-        {field.Name}.WriteNetwork(writer, in context);
-""");
-            }
             else
             {
                 sb.AppendLine($"""
-        {field.Name}.Serialize(writer);
+        {field.Name}.WriteNetwork(writer, in context);
 """);
             }
         }
@@ -121,41 +115,56 @@ partial struct {{info.Name}}
         sb.AppendLine("""
     }
     
-    public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
+    public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
     {
+        var ok = true;
 """);
 
         for (var i = 0; i < info.Members.Count; i++)
         {
             var field = info.Members[i];
+            var type = field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
             if (isEnum[i])
             {
-                var getMethod = SerializationHelper.GetDeserializationMethod(enumBaseType[i]);
+                var readMethod = SerializationHelper.GetTryReadMethod(enumBaseType[i]);
                 sb.AppendLine($"""
-        {field.Name} = ({field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})reader.{getMethod}();
+        ok &= reader.{readMethod}(out var raw{i});
+        var temp{i} = ({type})raw{i};
 """);
             }
             else if (usePutGet[i])
             {
-                var getMethod = SerializationHelper.GetDeserializationMethod(field.Type.SpecialType);
+                var readMethod = SerializationHelper.GetTryReadMethod(field.Type.SpecialType);
                 sb.AppendLine($"""
-        {field.Name} = reader.{getMethod}();
-""");
-            }
-            else if (SerializationHelper.IsINetworkSerializable(field.Type))
-            {
-                sb.AppendLine($"""
-        {field.Name}.ReadNetwork(reader, in context);
+        ok &= reader.{readMethod}(out var temp{i});
 """);
             }
             else
             {
                 sb.AppendLine($"""
-        {field.Name}.Deserialize(reader);
+        {type} temp{i} = default;
+        ok &= temp{i}.TryReadNetwork(reader, in context);
 """);
             }
         }
+
+        sb.AppendLine("""
+        if (!ok)
+            return false;
+
+""");
+
+        for (var i = 0; i < info.Members.Count; i++)
+        {
+            sb.AppendLine($"""
+        this.{info.Members[i].Name} = temp{i};
+""");
+        }
+
+        sb.AppendLine("""
+        return true;
+""");
 
         sb.AppendLine("""
     }

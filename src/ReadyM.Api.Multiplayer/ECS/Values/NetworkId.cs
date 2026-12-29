@@ -3,11 +3,13 @@ using System.Runtime.InteropServices;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Serialization;
+using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Values;
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
-internal struct NetworkId(PlayerId creator, uint id) : IEquatable<NetworkId>, INetSerializable
+internal struct NetworkId(PlayerId creator, uint id) : IEquatable<NetworkId>, INetSerializable, INetworkSerializable
 {
     // 1-5 bytes on the wire, 4 bytes in memory
     private VarUInt _id = id;
@@ -49,5 +51,17 @@ internal struct NetworkId(PlayerId creator, uint id) : IEquatable<NetworkId>, IN
     {
         Creator = reader.Get<PlayerId>();
         _id = reader.Get<VarUInt>();
+    }
+
+    public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
+        => Serialize(writer);
+
+    public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
+    {
+        if (!reader.TryGetNetworkId(out var id))
+            return false;
+
+        this = id;
+        return true;
     }
 }

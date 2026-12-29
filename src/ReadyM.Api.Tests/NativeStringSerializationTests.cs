@@ -153,7 +153,9 @@ public class NativeStringSerializationTests
     public void A_stream_that_ends_early_is_refused(byte[] encoded)
     {
         Assert.ThrowsAny<Exception>(() => Read256(encoded));
+        AssertNotRead256(encoded);
         Assert.ThrowsAny<Exception>(() => Read64(encoded));
+        AssertNotRead64(encoded);
     }
 
     // ---
@@ -178,6 +180,10 @@ public class NativeStringSerializationTests
         var received = default(NativeString256);
         received.Deserialize(reader);
 
+        var tried = default(NativeString256);
+        Assert.True(tried.TryDeserialize(new NetDataReader(Write(sent))));
+        Assert.True(tried == received && tried.IsWide == received.IsWide);
+
         Assert.True(received == sent, $"\"{sent}\" (wide: {sent.IsWide}) came back as \"{received}\" (wide: {received.IsWide})");
         Assert.True(reader.EndOfData);
     }
@@ -188,18 +194,24 @@ public class NativeStringSerializationTests
         var received = default(NativeString64);
         received.Deserialize(reader);
 
+        var tried = default(NativeString64);
+        Assert.True(tried.TryDeserialize(new NetDataReader(Write(sent))));
+        Assert.True(tried == received && tried.IsWide == received.IsWide);
+
         Assert.True(received == sent, $"\"{sent}\" (wide: {sent.IsWide}) came back as \"{received}\" (wide: {received.IsWide})");
         Assert.True(reader.EndOfData);
     }
 
     private static void AssertRefused256(byte[] encoded, string reason)
     {
+        AssertNotRead256(encoded);
         var error = Assert.Throws<InvalidOperationException>(() => Read256(encoded));
         Assert.Contains(reason, error.Message);
     }
 
     private static void AssertRefused64(byte[] encoded, string reason)
     {
+        AssertNotRead64(encoded);
         var error = Assert.Throws<InvalidOperationException>(() => Read64(encoded));
         Assert.Contains(reason, error.Message);
     }
@@ -207,11 +219,27 @@ public class NativeStringSerializationTests
     private static NetDataReader Reader(params byte[] bytes)
         => new(bytes);
 
+    private static void AssertNotRead256(byte[] encoded)
+    {
+        var before = new NativeString256("before", true);
+        var value = before;
+        Assert.False(value.TryDeserialize(Reader(encoded)));
+        Assert.True(value == before);
+    }
+
     private static NativeString256 Read256(byte[] encoded)
     {
         var value = default(NativeString256);
         value.Deserialize(Reader(encoded));
         return value;
+    }
+
+    private static void AssertNotRead64(byte[] encoded)
+    {
+        var before = new NativeString64("before", true);
+        var value = before;
+        Assert.False(value.TryDeserialize(Reader(encoded)));
+        Assert.True(value == before);
     }
 
     private static NativeString64 Read64(byte[] encoded)

@@ -12,19 +12,6 @@ internal class NativeListFieldTypeSupportImpl : NativeContainerFieldTypeSupportI
     protected override void EmitGetterBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
         => context.AppendLine($"return {context.State.CurrentVar}.AsReadOnly();");
 
-    protected override void EmitDeserializeBodyInner(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool skip)
-    {
-        var tempVar = context.ClassState.AddTempThreadStatic(symbol);
-
-        using (context.WithCurrent(tempVar, symbol))
-        {
-            context.AppendLine($"{tempVar}.TryCreate(global::ReadyM.Native.LowLevel.AllocatorKind.Default);");
-            context.EmitDeserializeVar(tempVar, symbol);
-            if (!skip)
-                context.AppendLine($"Set{context.Member.GeneratedPropertyName}({tempVar});");
-        }
-    }
-
     public override void EmitAccessorMethods(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
     {
         if (context.Member.AccessorSettings.SkipAccessors)

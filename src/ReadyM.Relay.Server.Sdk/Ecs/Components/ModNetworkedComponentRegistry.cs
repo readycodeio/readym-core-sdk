@@ -171,7 +171,9 @@ internal sealed class ModNetworkedComponentRegistry
             reader.SetSource(readBuffer, 0, bufferSize);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
             var data = default(T);
-            data.ReadNetwork(reader, in context);
+            if (!data.TryReadNetwork(reader, in context))
+                return -1;
+
             Slot(heapSelf, index) = data;
             return reader.Position;
         });
@@ -207,15 +209,19 @@ internal sealed class ModNetworkedComponentRegistry
             ref var data = ref Slot(heapSelf, index);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
 
+            bool ok;
             if (resolveConflicts != 0 && heapSelf != IntPtr.Zero)
             {
                 using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, _changeTracking))
-                    data.ReadDeltaTracking(reader, in context, entityId);
+                    ok = data.TryReadDeltaTracking(reader, in context, entityId);
             }
             else
             {
-                data.ReadDelta(reader, in context);
+                ok = data.TryReadDelta(reader, in context);
             }
+
+            if (!ok)
+                return -1;
 
             if (clearDirty == 1)
             {

@@ -42,7 +42,7 @@ public class EntityRefSerializationTests
     private static RawEntity Read(NetDataReader reader, in NetworkSerializationContext context)
     {
         var entity = RawEntities.From(99, 1);
-        entity.ReadNetwork(reader, in context);
+        Assert.True(entity.TryReadNetwork(reader, in context));
         Assert.Equal(42, reader.GetInt());
         return entity;
     }

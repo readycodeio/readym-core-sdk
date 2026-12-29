@@ -107,16 +107,19 @@ internal sealed class DeriveQuantization(DeriveQuantizationKind kind, float min,
             _ => $"{Runtime}.WriteHalf(writer, {value});",
         };
 
-    /// <summary>A C# expression reading a value of <paramref name="type"/> from <c>reader</c>.</summary>
-    public string ReadExpression(ITypeSymbol type)
+    /// <summary>
+    /// A C# expression reading a value of <paramref name="type"/> from <c>reader</c> into <paramref name="target"/>, false when the
+    /// message is too short.
+    /// </summary>
+    public string TryReadExpression(string target, ITypeSymbol type)
     {
         var suffix = type.SpecialType == SpecialType.System_Single ? null : type.Name;
 
         return Kind switch
         {
-            DeriveQuantizationKind.Range => $"{Runtime}.Read{suffix ?? "Float"}(reader, {Float(Min)}, {Float(Max)}, {Bits})",
-            DeriveQuantizationKind.Angle => $"{Runtime}.ReadAngle(reader, {Bits})",
-            _ => $"{Runtime}.ReadHalf{suffix}(reader)",
+            DeriveQuantizationKind.Range => $"{Runtime}.TryRead{suffix ?? "Float"}(reader, out {target}, {Float(Min)}, {Float(Max)}, {Bits})",
+            DeriveQuantizationKind.Angle => $"{Runtime}.TryReadAngle(reader, out {target}, {Bits})",
+            _ => $"{Runtime}.TryReadHalf{suffix}(reader, out {target})",
         };
     }
 

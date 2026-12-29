@@ -13,7 +13,7 @@ internal sealed class InternedNetDataSerializationCodec(ICSharpSerializationCode
         => context.AppendLine($"{InternedStringSerialization}.SerializeInterned(in {context.State.CurrentVar}, writer, in context);");
 
     public void ReadNativeString(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{InternedStringSerialization}.DeserializeInterned(ref {context.State.CurrentVar}, reader, in context);");
+        => context.AppendLine($"ok &= {InternedStringSerialization}.TryDeserializeInterned(ref {context.State.CurrentVar}, reader, in context);");
 
     public void WritePrimitive(CSharpEmitSerializeContext context) => inner.WritePrimitive(context);
     public void ReadPrimitive(CSharpEmitDeserializeContext context) => inner.ReadPrimitive(context);

@@ -353,9 +353,13 @@ partial class {{className}}{{baseList}}
 
         if (p.IsNetworkSerializable)
         {
-            return $"""
-                var {p.Name} = new {typeFqn}();
-                {p.Name}.ReadNetwork(reader, in SerializationContext);
+            return $$"""
+                var {{p.Name}} = new {{typeFqn}}();
+                if (!{{p.Name}}.TryReadNetwork(reader, in SerializationContext))
+                {
+                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, "Skipped {Handler}: the message is broken at {Parameter}", "{{handler}}", "{{p.Name}}");
+                    break;
+                }
 """;
         }
 

@@ -45,6 +45,34 @@ public static class VarUShortExtensions
         return (ushort)(value | ((uint)last << 14));
     }
 
+    /// <summary>False where <see cref="GetVarUShort"/> throws.</summary>
+    public static bool TryGetVarUShort(this NetDataReader reader, out ushort value)
+    {
+        value = 0;
+        var read = 0u;
+
+        for (var shift = 0; shift < 14; shift += 7)
+        {
+            if (!reader.TryGetByte(out var b))
+                return false;
+
+            read |= (uint)(b & 0x7F) << shift;
+
+            if ((b & 0x80) == 0)
+            {
+                value = (ushort)read;
+                return true;
+            }
+        }
+
+        // The continuation bit is past the top bits too
+        if (!reader.TryGetByte(out var last) || last > 0x03)
+            return false;
+
+        value = (ushort)(read | ((uint)last << 14));
+        return true;
+    }
+
     private static byte NextByte(NetDataReader reader)
     {
         if (reader.AvailableBytes == 0)

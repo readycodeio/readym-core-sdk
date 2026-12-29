@@ -225,8 +225,8 @@ public partial struct UninternedComponent : INetworkedComponent
     }
 
     [Theory]
-    [InlineData("ReadNetworkTracking", false)]
-    [InlineData("ReadDeltaTracking", true)]
+    [InlineData("TryReadNetworkTracking", false)]
+    [InlineData("TryReadDeltaTracking", true)]
     public void A_marked_field_that_loses_a_conflict_is_still_read_past(string method, bool delta)
     {
         using var server = new ServerInternedStringIndex(100, _log);

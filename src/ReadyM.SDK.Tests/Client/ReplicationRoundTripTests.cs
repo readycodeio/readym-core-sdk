@@ -45,7 +45,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>());
 
         var received = default(TelemetryComponent);
-        received.ReadNetwork(new NetDataReader(sent), in Context);
+        Assert.True(received.TryReadNetwork(new NetDataReader(sent), in Context));
 
         Assert.Equal(11, received.Ticks);
         Assert.Equal(2.5f, received.Load);
@@ -61,7 +61,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         rig.Load = 1f;
 
         var received = default(TelemetryComponent);
-        received.ReadNetwork(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
+        Assert.True(received.TryReadNetwork(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context));
 
         // Moved apart from the sender, so a delta that carried everything would overwrite it and
         // a delta that carried only the change would leave it alone.
@@ -71,7 +71,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
 
         rig.Ticks = 7;
 
-        received.ReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
+        Assert.True(received.TryReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context));
 
         Assert.Equal(7, received.Ticks);
         Assert.Equal(99f, received.Load);
@@ -107,7 +107,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<RosterComponent>());
 
         var received = default(RosterComponent);
-        received.ReadNetwork(new NetDataReader(sent), in Context);
+        Assert.True(received.TryReadNetwork(new NetDataReader(sent), in Context));
 
         Assert.Equal(2, received.MembersCount);
         Assert.Equal(3, received.GetMembers(0));

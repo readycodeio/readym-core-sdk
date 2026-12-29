@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.ECS.Registry;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.Api.Multiplayer.ECS.Values;
 
@@ -10,7 +11,7 @@ namespace ReadyM.Api.Multiplayer.ECS.Values;
 /// the server and its clients, so a mask means the same components on both.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
-internal struct NetworkedComponentMask : INetSerializable, IEquatable<NetworkedComponentMask>
+internal struct NetworkedComponentMask : INetSerializable, INetworkSerializable, IEquatable<NetworkedComponentMask>
 {
     private ulong _bits0;
     private ulong _bits1;
@@ -61,6 +62,26 @@ internal struct NetworkedComponentMask : INetSerializable, IEquatable<NetworkedC
         _bits1 = reader.GetULong();
         _bits2 = reader.GetULong();
         _bits3 = reader.GetULong();
+    }
+
+    public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
+        => Serialize(writer);
+
+    public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context)
+    {
+        var ok = true;
+        ok &= reader.TryGetULong(out var bits0);
+        ok &= reader.TryGetULong(out var bits1);
+        ok &= reader.TryGetULong(out var bits2);
+        ok &= reader.TryGetULong(out var bits3);
+        if (!ok)
+            return false;
+
+        _bits0 = bits0;
+        _bits1 = bits1;
+        _bits2 = bits2;
+        _bits3 = bits3;
+        return true;
     }
 
     public readonly bool Equals(NetworkedComponentMask other)

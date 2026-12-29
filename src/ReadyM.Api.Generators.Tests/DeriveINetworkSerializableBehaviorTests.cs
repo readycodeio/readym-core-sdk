@@ -131,7 +131,7 @@ using ReadyM.Api.Multiplayer.Generators;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct CustomValue : IEquatable<CustomValue>
+public struct CustomValue : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable, IEquatable<CustomValue>
 {
     public int Id;
     public float Amount;
@@ -145,35 +145,29 @@ public struct CustomValue : IEquatable<CustomValue>
     public override readonly int GetHashCode()
         => HashCode.Combine(Id, Amount);
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Id);
         writer.Put(Amount);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Id = reader.GetInt();
-        Amount = reader.GetFloat();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetInt(out Id) & reader.TryGetFloat(out Amount);
 }
 
-public sealed class ManagedPayload
+public struct ManagedPayload : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable
 {
     public int Revision;
     public string? Name;
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Revision);
         writer.Put(Name);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Revision = reader.GetInt();
-        Name = reader.GetString();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetInt(out Revision) & reader.TryGetString(out Name);
 }
 
 [DeriveINetworkSerializable]
@@ -449,19 +443,17 @@ public enum TinyState : byte
     B = 1
 }
 
-public struct NestedValue
+public struct NestedValue : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable
 {
     public int Count;
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Count);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Count = reader.GetInt();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetInt(out Count);
 }
 
 [DeriveINetworkSerializable]
@@ -489,12 +481,13 @@ public partial struct GeneratedShapeSerializable
         Assert.Contains("writer.Put(_count);", generatedText);
         Assert.Contains("writer.Put(_name);", generatedText);
         Assert.Contains("writer.Put((byte)_state);", generatedText);
-        Assert.Contains("_nested.Serialize(writer);", generatedText);
+        Assert.Contains("_nested.WriteNetwork(writer, in context);", generatedText);
 
-        Assert.Contains("_count = reader.GetInt();", generatedText);
-        Assert.Contains("_name = reader.GetString();", generatedText);
-        Assert.Contains("_state = (global::ReadyM.Api.Generators.Tests.TestTypes.TinyState)reader.GetByte();", generatedText);
-        Assert.Contains("_nested.Deserialize(reader);", generatedText);
+        Assert.Contains("ok &= reader.TryGetInt(out var temp0);", generatedText);
+        Assert.Contains("this._count = temp0;", generatedText);
+        Assert.Contains("ok &= reader.TryReadString(out var temp1);", generatedText);
+        Assert.Contains("var temp2 = (global::ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw2;", generatedText);
+        Assert.Contains("ok &= temp3.TryReadNetwork(reader, in context);", generatedText);
     }
 
     [Fact]
@@ -532,9 +525,9 @@ public partial struct OuterComponent : INetworkedComponent
 
         var value = Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkSerializableGenerator>(source, output));
         Assert.Contains("Nested.WriteNetwork(writer, in context);", value);
-        Assert.Contains("Nested.ReadNetwork(reader, in context);", value);
-        Assert.Contains("Player.Serialize(writer);", value);
-        Assert.Contains("Player.Deserialize(reader);", value);
+        Assert.Contains("ok &= temp0.TryReadNetwork(reader, in context);", value);
+        Assert.Contains("Player.WriteNetwork(writer, in context);", value);
+        Assert.Contains("ok &= temp1.TryReadNetwork(reader, in context);", value);
 
         var component = Generated(SourceGeneratorTestHelper.RunGenerator<DeriveINetworkedComponentGenerator>(source, output));
         Assert.Contains("_nested.WriteNetwork(writer, in context);", component);

@@ -246,7 +246,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct CustomValue : INetSerializable, IEquatable<CustomValue>
+public struct CustomValue : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable, IEquatable<CustomValue>
 {
     public int Id;
     public float Amount;
@@ -263,17 +263,14 @@ public struct CustomValue : INetSerializable, IEquatable<CustomValue>
     public override readonly int GetHashCode()
         => HashCode.Combine(Id, Amount);
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Id);
         writer.Put(Amount);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Id = reader.GetInt();
-        Amount = reader.GetFloat();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetInt(out Id) & reader.TryGetFloat(out Amount);
 }
 
 [DeriveINetworkedComponent]
@@ -1155,22 +1152,20 @@ using ReadyM.Api.Serialization;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct DeltaOnlyValue : INetSerializable, IDeltaEquatable<DeltaOnlyValue>
+public struct DeltaOnlyValue : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable, IDeltaEquatable<DeltaOnlyValue>
 {
     public float Amount;
 
     public readonly bool DeltaEquals(DeltaOnlyValue other, float epsilon)
         => Math.Abs(Amount - other.Amount) <= epsilon;
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Amount);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Amount = reader.GetFloat();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetFloat(out Amount);
 }
 
 [DeriveINetworkedComponent]
@@ -1228,7 +1223,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 
 namespace ReadyM.Api.Generators.Tests.TestTypes;
 
-public struct EquatableOnlyValue : INetSerializable, IEquatable<EquatableOnlyValue>
+public struct EquatableOnlyValue : ReadyM.Api.Multiplayer.Serialization.INetworkSerializable, IEquatable<EquatableOnlyValue>
 {
     public int Id;
 
@@ -1241,15 +1236,13 @@ public struct EquatableOnlyValue : INetSerializable, IEquatable<EquatableOnlyVal
     public override readonly int GetHashCode()
         => Id;
 
-    public void Serialize(NetDataWriter writer)
+    public void WriteNetwork(NetDataWriter writer, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
     {
         writer.Put(Id);
     }
 
-    public void Deserialize(NetDataReader reader)
-    {
-        Id = reader.GetInt();
-    }
+    public bool TryReadNetwork(NetDataReader reader, in ReadyM.Api.Multiplayer.Serialization.NetworkSerializationContext context)
+        => reader.TryGetInt(out Id);
 }
 
 [DeriveINetworkedComponent]
@@ -1556,13 +1549,14 @@ public partial struct GeneratedShapeComponent : INetworkedComponent
         Assert.Contains("writer.Put(_count);", generatedText);
         Assert.Contains("writer.Put(_name);", generatedText);
         Assert.Contains("writer.Put((byte)_state);", generatedText);
-        Assert.Contains("= reader.GetInt();", generatedText);
+        Assert.Contains("ok &= reader.TryGetInt(out temp0);", generatedText);
         Assert.Contains("Count =", generatedText);
-        Assert.Contains("= reader.GetString();", generatedText);
+        Assert.Contains("ok &= reader.TryReadString(out temp1);", generatedText);
         Assert.Contains("Name =", generatedText);
-        Assert.Contains("= (ReadyM.Api.Generators.Tests.TestTypes.TinyState)reader.GetByte();", generatedText);
+        Assert.Contains("ok &= reader.TryGetByte(out var raw0);", generatedText);
+        Assert.Contains("temp2 = (ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw0;", generatedText);
         Assert.Contains("State =", generatedText);
-        Assert.Contains("var mask = reader.GetByte();", generatedText);
+        Assert.Contains("var ok = reader.TryGetByte(out var mask);", generatedText);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using static ReadyM.Api.Generators.DeriveCSharpUtils;
 
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
 
+// A read leaves its answer in the local "ok", which is false once any part of the message is broken
 internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
 {
     public void WritePrimitive(CSharpEmitSerializeContext context)
@@ -10,8 +11,8 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
 
     public void ReadPrimitive(CSharpEmitDeserializeContext context)
     {
-        var getMethod = SerializationHelper.GetDeserializationMethod(context.State.CurrentType.SpecialType);
-        context.AppendLine($"{context.State.CurrentVar} = reader.{getMethod}();");
+        var readMethod = SerializationHelper.GetTryReadMethod(context.State.CurrentType.SpecialType);
+        context.AppendLine($"ok &= reader.{readMethod}(out {context.State.CurrentVar});");
     }
 
     public void WriteEnum(CSharpEmitSerializeContext context)
@@ -24,8 +25,10 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
     public void ReadEnum(CSharpEmitDeserializeContext context)
     {
         var baseType = SerializationHelper.GetEnumBaseType(context.State.CurrentType);
-        var getMethod = SerializationHelper.GetDeserializationMethod(baseType);
-        context.AppendLine($"{context.State.CurrentVar} = ({FullyQualifiedTypeName(context.State.CurrentType)})reader.{getMethod}();");
+        var readMethod = SerializationHelper.GetTryReadMethod(baseType);
+        var rawVar = context.MethodState.NewVarName("raw");
+        context.AppendLine($"ok &= reader.{readMethod}(out var {rawVar});");
+        context.AppendLine($"{context.State.CurrentVar} = ({FullyQualifiedTypeName(context.State.CurrentType)}){rawVar};");
     }
 
     public void WriteNativeString(CSharpEmitSerializeContext context)
@@ -37,14 +40,14 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
     public void ReadNativeString(CSharpEmitDeserializeContext context)
     {
         context.State.ModuleState.AddUsing("ReadyM.Native.Serialization");
-        context.AppendLine($"{context.State.CurrentVar}.Deserialize(reader);");
+        context.AppendLine($"ok &= {context.State.CurrentVar}.TryDeserialize(reader);");
     }
 
     public void WriteSerializable(CSharpEmitSerializeContext context)
         => context.AppendLine($"{context.State.CurrentVar}.WriteNetwork(writer, in context);");
 
     public void ReadSerializable(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar}.ReadNetwork(reader, in context);");
+        => context.AppendLine($"ok &= {context.State.CurrentVar}.TryReadNetwork(reader, in context);");
 
     public void SerializeCollection(CSharpEmitSerializeContext context, string sourceVar, string iterVar, Action emitElement)
     {
@@ -66,9 +69,9 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
     {
         var indexVar = context.MethodState.NewVarName("index");
         var countVar = context.MethodState.NewVarName("count");
-        context.AppendLine($"var {countVar} = reader.GetInt();");
+        context.AppendLine($"ok &= reader.TryGetInt(out var {countVar});");
         context.AppendLine($"{targetVar}.Clear();");
-        context.AppendLine($"for (var {indexVar} = 0; {indexVar} < {countVar}; {indexVar}++)");
+        context.AppendLine($"for (var {indexVar} = 0; ok && {indexVar} < {countVar}; {indexVar}++)");
         using (context.WithCodeBlock())
         {
             emitElement();
@@ -103,9 +106,9 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
     {
         var indexVar = context.MethodState.NewVarName("index");
         var countVar = context.MethodState.NewVarName("count");
-        context.AppendLine($"var {countVar} = reader.GetInt();");
+        context.AppendLine($"ok &= reader.TryGetInt(out var {countVar});");
         context.AppendLine($"{targetVar}.Clear();");
-        context.AppendLine($"for (var {indexVar} = 0; {indexVar} < {countVar}; {indexVar}++)");
+        context.AppendLine($"for (var {indexVar} = 0; ok && {indexVar} < {countVar}; {indexVar}++)");
         using (context.WithCodeBlock())
         {
             context.AppendLine($"var {keyVar} = default({keyTypeFqn});");
