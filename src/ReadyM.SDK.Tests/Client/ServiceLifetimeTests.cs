@@ -9,7 +9,7 @@ namespace ReadyM.SDK.Tests.Client;
 
 /// <summary>
 /// A [Service] is started when the host says its game is up, which is its own moment and later
-/// than the container being filled. A Stop still rides the container going away.
+/// than the container being filled. It is stopped when the host says so too, before the container goes.
 /// </summary>
 public class ServiceLifetimeTests
 {
@@ -58,13 +58,15 @@ public class ServiceLifetimeTests
     }
 
     [Fact]
-    public void Stop_runs_when_the_container_goes()
+    public void Stop_runs_once_and_not_again_when_the_container_goes()
     {
         var container = Started();
         var bookends = container.Resolve<Bookends>();
 
-        container.Dispose();
+        new ServiceStarter(container.ResolveAll<IService>(), new FailOnErrorLogger()).Stop();
+        Assert.Equal(1, bookends.Stopped);
 
+        container.Dispose();
         Assert.Equal(1, bookends.Stopped);
     }
 

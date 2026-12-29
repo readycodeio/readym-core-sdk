@@ -87,6 +87,8 @@ internal static class ArchetypeNames
 
     public const string StartedService = "global::ReadyM.SDK.Services.IStartedService";
 
+    public const string StoppedService = "global::ReadyM.SDK.Services.IStoppedService";
+
     public const string ServiceRegistrationHelper = "global::ReadyM.SDK.Services.ServiceRegistrationHelper";
 
     public const string WorldSeeder = "global::ReadyM.SDK.Server.Seeding.IWorldSeeder";
@@ -100,8 +102,6 @@ internal static class ArchetypeNames
     public const string Time = "global::ReadyM.SDK.Services.UpdateTime";
 
     public const string HostedService = "global::ReadyM.Api.DI.IHostedService";
-
-    public const string Disposable = "global::System.IDisposable";
 
     public const string ModEntry = "global::ReadyM.SDK.Mods.IModEntry";
 

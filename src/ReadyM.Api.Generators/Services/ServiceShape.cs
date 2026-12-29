@@ -351,8 +351,8 @@ internal static class ServiceShape
         /// </summary>
         public bool Started => Start is not null || OnEnabled is not null;
 
-        /// <summary>Only a Stop needs the container to dispose it, which is what ends a service.</summary>
-        public bool Disposable => Stop is not null;
+        /// <summary>Stopped by the SDK before the container goes.</summary>
+        public bool Stopped => Stop is not null;
 
         public static Service Refused(Diagnostic problem)
             => new(null, null, null, null, null, [], [], Ordering.Default, [], [problem]);

@@ -176,7 +176,7 @@ Every available lifetime method is duck-typed, optional, and private. A service 
 
 * `void Update()`, called once per client or server update loop tick
 * `void Start()`, called once the game is up and every mod is in
-* `void Stop()`, called when the DI container is disposed
+* `void Stop()`, called once before the DI container is disposed, in the reverse of the start order
 * `void OnEnabled()`, called just before its update starts ticking
 * `void OnDisabled()`, called just after its update stops ticking
 
@@ -186,7 +186,7 @@ Generated:
 
 * `IUpdatingService` and the `Time` property, when an update was declared, plus the registration that makes the game tick it
 * `IStartedService`, when a `Start` or an `OnEnabled` was declared
-* `IDisposable`, when a `Stop` was declared
+* `IStoppedService`, when a `Stop` was declared
 * a `public bool Enabled { get; }` property, on every service
 * DI registration call
 * the create handler registrations, one per watched shape
@@ -214,7 +214,7 @@ same phase; an `OnDisabled` that enables one waits for the next tick. `IsEnabled
 so a request shows only after its phase.
 
 `OnEnabled` runs before the first tick after each switch on, including the game's own start.
-`OnDisabled` runs after the last tick before each switch off. Neither runs when the container is disposed, which is what `Stop` is for.
+`OnDisabled` runs after the last tick before each switch off. Neither runs when the mods end, which is what `Stop` is for.
 
 Disabling one that is already disabled, or enabling one that is already enabled, logs a warning and does nothing.
 

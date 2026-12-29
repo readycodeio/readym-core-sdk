@@ -2,6 +2,7 @@ using ReadyM.Api.DI;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Seeding;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Server.Services;
 
@@ -65,5 +66,26 @@ public class ServiceStarterTests
         container.StartHostedServices();
 
         Assert.Equal(["started Kiln", "started Anvil"], journal.Entries.Where(entry => entry.StartsWith("started")));
+    }
+
+    [Fact]
+    public void Stopping_runs_each_stop_once_in_reverse_start_order_whatever_one_of_them_throws()
+    {
+        var journal = new Journal();
+        var log = new ErrorRecordingLogger();
+        var container = new ServiceContainer(journal, log);
+        ServerSdk.Register(container.Services);
+        ServiceRegistrationHelper.Register<Kiln>(container.Services);
+        ServiceRegistrationHelper.Register<Bucket>(container.Services);
+        ServiceRegistrationHelper.Register<Anvil>(container.Services);
+        container.StartHostedServices();
+
+        container.Resolve<ServiceStarter>().Stop();
+        container.Dispose();
+
+        Assert.Equal(["stopped Anvil", "stopped Bucket", "stopped Kiln"], journal.Entries.Where(entry => entry.StartsWith("stopped")));
+        var error = Assert.Single(log.Errors);
+        Assert.Contains($"{typeof(Bucket).FullName}.Stop of mod 'ReadyM.SDK.Tests'", error);
+        Assert.Equal("the bucket leaks", Assert.Single(log.Exceptions)!.Message);
     }
 }
