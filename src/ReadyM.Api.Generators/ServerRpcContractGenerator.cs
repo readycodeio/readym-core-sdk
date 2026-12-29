@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Derive.CSharp.RpcParameters;
 
 namespace ReadyM.Api.Generators;
 
@@ -122,7 +123,7 @@ internal class ServerRpcContractGenerator : IIncrementalGenerator
             if (ServerRpcModel.IsServerDirected(method) && ServerRpcModel.IsClientToClients(method))
                 ReportMixedSpace(context, method);
 
-            ValidateEntityParameters(context, method);
+            ValidateParameters(context, method);
         }
 
         foreach (var group in allMethods.GroupBy(x => x.Method.Name))
@@ -153,24 +154,46 @@ internal class ServerRpcContractGenerator : IIncrementalGenerator
             method.Name));
 
     /// <summary>
-    /// A shape travels as its entity's network id, so one whose entities never get one cannot be sent. Checked here,
-    /// where the contracts and the shapes are, so both halves of a mod see the same error.
+    /// Whether every parameter can be sent. Checked here, where the contracts are, so both halves of a mod see the same error.
     /// </summary>
-    private static void ValidateEntityParameters(SourceProductionContext context, IMethodSymbol method)
+    private static void ValidateParameters(SourceProductionContext context, IMethodSymbol method)
     {
         foreach (var parameter in method.Parameters)
         {
-            if (!RpcEntityParams.IsShape(parameter.Type, out var shape, out _) || RpcEntityParams.CanBeOnTheNetwork(shape))
-                continue;
+            var location = parameter.Locations.FirstOrDefault() ?? method.Locations.FirstOrDefault();
+            var isShape = RpcEntityParams.IsShape(parameter.Type, out var shape, out _);
 
-            context.ReportDiagnostic(Diagnostic.Create(
-                new DiagnosticDescriptor(
-                    "SRPC008", "Entity parameter is never networked",
-                    "Parameter '{0}' of '{1}' is {2}, which never has a network id: use a networked archetype or a "
-                    + "replicated mixin.",
-                    "ServerRpc", DiagnosticSeverity.Error, true),
-                parameter.Locations.FirstOrDefault() ?? method.Locations.FirstOrDefault(),
-                parameter.Name, method.Name, shape.Name));
+            // A shape travels as its entity's network id, so one whose entities never get one cannot be sent
+            if (isShape && !RpcEntityParams.CanBeOnTheNetwork(shape))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    new DiagnosticDescriptor(
+                        "SRPC008", "Entity parameter is never networked",
+                        "Parameter '{0}' of '{1}' is {2}, which never has a network id: use a networked archetype or a "
+                        + "replicated mixin.",
+                        "ServerRpc", DiagnosticSeverity.Error, true),
+                    location, parameter.Name, method.Name, shape.Name));
+            }
+
+            if (RpcParameterRules.ProblemOf(parameter.Type) is { } problem)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    new DiagnosticDescriptor(
+                        "SRPC009", "Parameter cannot be sent",
+                        "Parameter '{0}' of '{1}': {2}.",
+                        "ServerRpc", DiagnosticSeverity.Error, true),
+                    location, parameter.Name, method.Name, problem));
+            }
+
+            if (!isShape && ShapeRpcParameterImpl.InvalidArgAttribute(parameter) is not null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    new DiagnosticDescriptor(
+                        "SRPC010", "Not an entity parameter",
+                        "Parameter '{0}' of '{1}' has [RpcInvalidArg], but only an archetype or a mixin can be invalid.",
+                        "ServerRpc", DiagnosticSeverity.Error, true),
+                    location, parameter.Name, method.Name));
+            }
         }
     }
 

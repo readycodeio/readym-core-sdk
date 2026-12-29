@@ -8,7 +8,6 @@ using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.RPC;
-using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
@@ -181,8 +180,6 @@ public class ThrowingModClientTests : ClientSdkTest
     {
         var relay = new FakeRpcClient();
         Container.RegisterSingleton<IRpcClient>(relay);
-        Container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
-        Container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         Container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         Container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         Container.RegisterSingleton<ReceiveSystem>();

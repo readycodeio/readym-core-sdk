@@ -12,6 +12,14 @@ internal enum NativeStringWireForm : byte
     WideAsAscii = 2, // 1 byte per character, expanded after deserialization
 }
 
+internal enum NativeStringReadError : byte
+{
+    None,
+    TooShort,
+    UnknownForm,
+    PastCapacity,
+}
+
 public static class NetSerializationExtensions
 {
     public static unsafe void Serialize(this in NativeString64 str, NetDataWriter writer)
@@ -24,8 +32,22 @@ public static class NetSerializationExtensions
     public static unsafe void Deserialize(this ref NativeString64 str, NetDataReader reader)
     {
         var bytes = stackalloc byte[NativeString64.Capacity];
-        var length = Read(reader, bytes, NativeString64.Capacity, nameof(NativeString64), out var isWide);
+        var error = Read(reader, bytes, NativeString64.Capacity, out var length, out var isWide);
+        if (error != NativeStringReadError.None)
+            throw Broken(error, nameof(NativeString64));
+
         str = new NativeString64(bytes, length, isWide);
+    }
+
+    /// <summary>False where <see cref="Deserialize(ref NativeString64, NetDataReader)"/> throws. The string then stays as it was.</summary>
+    public static unsafe bool TryDeserialize(this ref NativeString64 str, NetDataReader reader)
+    {
+        var bytes = stackalloc byte[NativeString64.Capacity];
+        if (Read(reader, bytes, NativeString64.Capacity, out var length, out var isWide) != NativeStringReadError.None)
+            return false;
+
+        str = new NativeString64(bytes, length, isWide);
+        return true;
     }
 
     public static unsafe void Serialize(this in NativeString256 str, NetDataWriter writer)
@@ -38,8 +60,22 @@ public static class NetSerializationExtensions
     public static unsafe void Deserialize(this ref NativeString256 str, NetDataReader reader)
     {
         var bytes = stackalloc byte[NativeString256.Capacity];
-        var length = Read(reader, bytes, NativeString256.Capacity, nameof(NativeString256), out var isWide);
+        var error = Read(reader, bytes, NativeString256.Capacity, out var length, out var isWide);
+        if (error != NativeStringReadError.None)
+            throw Broken(error, nameof(NativeString256));
+
         str = new NativeString256(bytes, length, isWide);
+    }
+
+    /// <summary>False where <see cref="Deserialize(ref NativeString256, NetDataReader)"/> throws. The string then stays as it was.</summary>
+    public static unsafe bool TryDeserialize(this ref NativeString256 str, NetDataReader reader)
+    {
+        var bytes = stackalloc byte[NativeString256.Capacity];
+        if (Read(reader, bytes, NativeString256.Capacity, out var length, out var isWide) != NativeStringReadError.None)
+            return false;
+
+        str = new NativeString256(bytes, length, isWide);
+        return true;
     }
 
     // [byte length][byte form][bytes]. The length counts the bytes on the wire, so an ASCII-only wide string of n
@@ -81,22 +117,32 @@ public static class NetSerializationExtensions
         return true;
     }
 
-    private static unsafe int Read(NetDataReader reader, byte* into, int capacity, string type, out bool isWide)
+    private static InvalidOperationException Broken(NativeStringReadError error, string type)
+        => new(error switch
+        {
+            NativeStringReadError.UnknownForm => $"Unknown {type} form",
+            NativeStringReadError.PastCapacity => $"A {type} on the wire exceeds its capacity",
+            _ => $"The stream ends inside a {type}",
+        });
+
+    private static unsafe NativeStringReadError Read(NetDataReader reader, byte* into, int capacity, out int inMemory, out bool isWide)
     {
+        inMemory = 0;
+        isWide = false;
         if (reader.AvailableBytes < 2)
-            throw new InvalidOperationException($"The stream ends before a {type}'s length and form");
+            return NativeStringReadError.TooShort;
 
         var length = reader.GetByte();
         var form = (NativeStringWireForm)reader.GetByte();
 
         if (form > NativeStringWireForm.WideAsAscii)
-            throw new InvalidOperationException($"Unknown {type} form {(byte)form}");
+            return NativeStringReadError.UnknownForm;
 
-        var inMemory = form == NativeStringWireForm.WideAsAscii ? length * 2 : length;
+        inMemory = form == NativeStringWireForm.WideAsAscii ? length * 2 : length;
         if (inMemory > capacity)
-            throw new InvalidOperationException($"A {type} of {inMemory} bytes exceeds its capacity of {capacity}");
+            return NativeStringReadError.PastCapacity;
         if (reader.AvailableBytes < length)
-            throw new InvalidOperationException($"The stream ends inside a {type}: it needs {length} bytes and has {reader.AvailableBytes}");
+            return NativeStringReadError.TooShort;
 
         var source = reader.RawData;
         var start = reader.Position;
@@ -119,6 +165,6 @@ public static class NetSerializationExtensions
 
         reader.SetPosition(start + length);
         isWide = form != NativeStringWireForm.Narrow;
-        return inMemory;
+        return NativeStringReadError.None;
     }
 }

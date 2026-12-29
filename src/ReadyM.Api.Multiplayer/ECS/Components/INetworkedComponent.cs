@@ -13,8 +13,8 @@ public interface INetworkedComponent : IReadyComponent, INetworkSerializable
     void ClearDirty(int field);
     bool IsDirty { get; }
     void WriteDelta(NetDataWriter writer, in NetworkSerializationContext context);
-    void ReadDelta(NetDataReader reader, in NetworkSerializationContext context);
-    void ReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id);
-    void ReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id);
+    bool TryReadDelta(NetDataReader reader, in NetworkSerializationContext context);
+    bool TryReadDeltaTracking(NetDataReader reader, in NetworkSerializationContext context, int id);
+    bool TryReadNetworkTracking(NetDataReader reader, in NetworkSerializationContext context, int id);
     Type GetChangeComponent();
 }

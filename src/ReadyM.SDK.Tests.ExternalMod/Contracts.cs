@@ -1,3 +1,6 @@
+using System.Numerics;
+using ReadyM.Api.Multiplayer.Generators;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Tests.ExternalMod;
@@ -19,4 +22,27 @@ public enum ShoutReject
 public partial struct ShoutEvent
 {
     public int ThrowsAt { get; set; }
+}
+
+/// <summary>Why a delivery was refused, which is a value of two parts.</summary>
+[DeriveINetworkSerializable]
+public partial struct DeliveryReject : INetworkSerializable
+{
+    public int Code;
+    public string? Text;
+}
+
+/// <summary>An event with a member of every kind that is read in its own way.</summary>
+[NetworkedEvent(EventScope.Server, Policy.Anyone, Reject = typeof(DeliveryReject))]
+public partial struct DeliveryEvent
+{
+    public int Number { get; set; }
+
+    public Vector3 At { get; set; }
+
+    public Address To { get; set; }
+
+    public Courier By { get; set; }
+
+    public string Note { get; set; }
 }

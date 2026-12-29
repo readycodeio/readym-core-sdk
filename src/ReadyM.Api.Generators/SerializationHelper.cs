@@ -50,6 +50,10 @@ internal static class SerializationHelper
             ? $"Get{methodName}"
             : throw new ArgumentException($"Unsupported special type: {specialType}");
 
+    /// <summary>The method that reads a value into an out argument, and answers false for a broken message.</summary>
+    public static string GetTryReadMethod(SpecialType specialType)
+        => specialType == SpecialType.System_String ? "TryReadString" : $"Try{GetDeserializationMethod(specialType)}";
+
     public static SpecialType GetEnumBaseType(ITypeSymbol typeSymbol)
     {
         if (typeSymbol is not INamedTypeSymbol { TypeKind: TypeKind.Enum } enumSymbol)
@@ -109,6 +113,15 @@ internal static class SerializationHelper
     /// <summary>An entity as a component stores it: a Friflo Entity holds its world, a RawEntity does not.</summary>
     internal static bool IsRawEntity(ITypeSymbol type)
         => type.Name == "RawEntity" && type.ContainingNamespace?.ToDisplayString() == "Friflo.Engine.ECS";
+
+    /// <summary>A nullable value type. A nullable reference is the same type as one that is not.</summary>
+    internal static bool IsNullable(ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? valueType)
+    {
+        valueType = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : null;
+        return valueType is not null;
+    }
 
     internal static bool IsPrimitive(ITypeSymbol type)
         => PrimitiveTypeList.Contains(type.SpecialType);

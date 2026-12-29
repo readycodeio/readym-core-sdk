@@ -163,6 +163,8 @@ public class VarUIntTests
     {
         var reader = sixthPresent ? Reader(0x80, 0x80, 0x80, 0x80, fifth, 0x00) : Reader(0x80, 0x80, 0x80, 0x80, fifth);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUInt(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUInt());
         Assert.Contains("more than 5 bytes", error.Message);
     }
@@ -175,6 +177,8 @@ public class VarUIntTests
     {
         var reader = Reader(0xFF, 0xFF, 0xFF, 0xFF, fifth, 0x00);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUInt(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUInt());
         Assert.Contains("32 bits", error.Message);
     }
@@ -188,6 +192,8 @@ public class VarUIntTests
     {
         var reader = Reader(Write(uint.MaxValue)[..length]);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUInt(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUInt());
         Assert.Contains("ends", error.Message);
     }

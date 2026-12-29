@@ -19,6 +19,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         using Friflo.Engine.ECS;
         using LiteNetLib.Utils;
         using ReadyM.Api.Generators;
+        using ReadyM.Api.Idents;
         using ReadyM.Api.Multiplayer.Generators;
         using ReadyM.Api.Multiplayer.Serialization;
         using ReadyM.Api.Saves;
@@ -34,16 +35,24 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         {
             public int Value;
             public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Value);
-            public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Value = reader.GetInt();
+            public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Value);
             public readonly bool Equals(NetworkOnly other) => Value == other.Value;
         }
 
-        public struct Id : INetSerializable, IEquatable<Id>
+        public struct NetSerializable : INetSerializable, IEquatable<NetSerializable>
         {
             public int Value;
             public void Serialize(NetDataWriter writer) => writer.Put(Value);
             public void Deserialize(NetDataReader reader) => Value = reader.GetInt();
-            public readonly bool Equals(Id other) => Value == other.Value;
+            public readonly bool Equals(NetSerializable other) => Value == other.Value;
+        }
+
+        public sealed class Reference : INetworkSerializable, IEquatable<Reference>
+        {
+            public int Value;
+            public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Value);
+            public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Value);
+            public bool Equals(Reference? other) => Value == other?.Value;
         }
 
         public struct SaveOnly : ISaveSerializable, IEquatable<SaveOnly>
@@ -87,12 +96,21 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         { "NativeList<int>", typeof(NativeListSerializationImpl), typeof(NativeListSerializationImpl) },
         { "NativeDictionary<byte, int, ByteHash>", typeof(NativeDictionarySerializationImpl), typeof(NativeDictionarySerializationImpl) },
         { "NetworkOnly", typeof(NetworkSerializableSerializationImpl), null },
-        { "Id", typeof(IdSerializationImpl), null },
+        { "PlayerId", typeof(IdSerializationImpl), null },
+        { "AreaId", typeof(IdSerializationImpl), null },
+        { "CellId", typeof(IdSerializationImpl), null },
+        { "DimensionId", typeof(IdSerializationImpl), null },
+        { "FullAreaId", typeof(IdSerializationImpl), null },
+        { "FullCellId", typeof(IdSerializationImpl), null },
+        { "NetSerializable", null, null },
+        { "Reference", null, null },
         { "SaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "DerivedSaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "RawEntity", typeof(EntityReferenceSerializationImpl), typeof(EntityReferenceSerializationImpl) },
         { "Entity", null, null },
         { "Plain", null, null },
+        { "int?", null, null },
+        { "PlayerId?", null, null },
     };
 
     [Theory]
@@ -134,7 +152,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("NetworkOnly")]
-    [InlineData("Id")]
+    [InlineData("PlayerId")]
     [InlineData("NativeList<NetworkOnly>")]
     public void A_network_only_type_is_sent_and_is_an_error_in_a_save(string type)
     {
@@ -144,6 +162,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("Plain", "Mod.Plain")]
+    [InlineData("NetSerializable", "Mod.NetSerializable")]
     [InlineData("NoSupport", "Mod.NoSupport")]
     [InlineData("Entity", "Friflo.Engine.ECS.Entity")]
     [InlineData("IntPtr", "nint")]
@@ -155,10 +174,59 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         AssertUnsupported(SaveErrors(type), unsupported);
     }
 
+    [Theory]
+    [InlineData("Reference", "Subject._value: type 'Mod.Reference' is not supported for deserialization: it is a class, and what is sent has to be a struct")]
+    [InlineData("NetSerializable", "Subject._value: type 'Mod.NetSerializable' is not supported for deserialization: implement INetworkSerializable instead of INetSerializable")]
+    public void What_would_make_a_type_one_that_can_be_sent_is_in_the_error_of_a_component_and_of_a_value(string type, string error)
+    {
+        Assert.Contains(NetworkErrors(type), message => message.Contains(error, StringComparison.Ordinal));
+        Assert.Contains(ValueErrors(type), message => message.Contains(error, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("Kind")]
+    [InlineData("Vector3")]
+    [InlineData("NativeString64")]
+    [InlineData("NetworkOnly")]
+    [InlineData("RawEntity")]
+    [InlineData("PlayerId")]
+    [InlineData("FullCellId")]
+    public void A_value_sends_what_a_component_does(string type)
+        => Assert.Empty(ValueErrors(type));
+
+    [Theory]
+    [InlineData("int?")]
+    [InlineData("Kind?")]
+    [InlineData("Vector3?")]
+    [InlineData("NativeString64?")]
+    [InlineData("NetworkOnly?")]
+    [InlineData("PlayerId?")]
+    public void A_nullable_can_be_a_member_of_a_value_and_no_field_of_a_component(string type)
+    {
+        Assert.Empty(ValueErrors(type));
+        Assert.NotEmpty(NetworkErrors(type));
+        Assert.NotEmpty(SaveErrors(type));
+    }
+
+    [Fact]
+    public void The_error_of_a_nullable_names_the_type_inside()
+        => AssertUnsupported(ValueErrors("Plain?"), "Mod.Plain");
+
+    [Theory]
+    [InlineData("NativeList<int>")]
+    [InlineData("NativeDictionary<byte, int, ByteHash>")]
+    [InlineData("Plain")]
+    [InlineData("Entity")]
+    [InlineData("IntPtr")]
+    public void A_value_with_a_field_that_cannot_be_sent_is_an_error_naming_both(string type)
+        => Assert.Contains(ValueErrors(type), message => message.Contains("Subject._value: type '", StringComparison.Ordinal));
+
     private static string Element(string type)
     {
         var element = type.Replace("NativeList<", "", StringComparison.Ordinal).TrimEnd('>');
-        return "Mod." + element;
+        return element == "PlayerId" ? "ReadyM.Api.Idents.PlayerId" : "Mod." + element;
     }
 
     private static void AssertUnsupported(string[] errors, string type)
@@ -167,6 +235,9 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     private string[] NetworkErrors(string type)
         => Errors($"[DeriveINetworkedComponent] public partial struct Subject {{ private {type} _value; }}");
 
+    private string[] ValueErrors(string type)
+        => Errors($"[DeriveINetworkSerializable] public partial struct Subject : INetworkSerializable {{ private {type} _value; }}");
+
     private string[] SaveErrors(string type)
         => Errors($"[DeriveSavableComponent] public partial struct Subject {{ private {type} _value; }}");
 
@@ -174,7 +245,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     {
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("TestInput.cs", Types + component)],
-            [new DeriveINetworkedComponentGenerator(), new DeriveSavableComponentGenerator()],
+            [new DeriveINetworkedComponentGenerator(), new DeriveINetworkSerializableGenerator(), new DeriveSavableComponentGenerator()],
             output,
             assemblyName: SeesSaveAttributes);
 

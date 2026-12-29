@@ -71,7 +71,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
 
         rig.Ticks = 7;
 
-        received.ReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
+        Assert.True(received.TryReadDelta(new NetDataReader(Delta(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context));
 
         Assert.Equal(7, received.Ticks);
         Assert.Equal(99f, received.Load);
@@ -96,6 +96,18 @@ public class ReplicationRoundTripTests : ClientSdkTest
     /// The collection travels by value, so the far side holds its own copy rather than a view of
     /// memory it does not own.
     /// </summary>
+    [Fact]
+    public void Reading_a_broken_message_throws_and_leaves_the_component_as_it_was()
+    {
+        var component = new TelemetryComponent();
+        var before = Snapshot(component);
+
+        var error = Assert.Throws<InvalidDataException>(() => component.ReadNetwork(new NetDataReader(before[..^1]), in Context));
+
+        Assert.Contains(nameof(TelemetryComponent), error.Message);
+        Assert.Equal(before, Snapshot(component));
+    }
+
     [Fact]
     public void A_native_collection_crosses_intact()
     {

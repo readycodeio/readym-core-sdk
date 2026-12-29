@@ -141,6 +141,8 @@ public class VarUShortTests
     {
         var reader = fourthPresent ? Reader(0x80, 0x80, third, 0x00) : Reader(0x80, 0x80, third);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUShort(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUShort());
         Assert.Contains("more than 3 bytes", error.Message);
     }
@@ -153,6 +155,8 @@ public class VarUShortTests
     {
         var reader = Reader(0xFF, 0xFF, third, 0x00);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUShort(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUShort());
         Assert.Contains("16 bits", error.Message);
     }
@@ -177,6 +181,8 @@ public class VarUShortTests
     {
         var reader = Reader(Write(ushort.MaxValue)[..length]);
 
+        Assert.False(new NetDataReader(reader.GetRemainingBytesSegment().ToArray()).TryGetVarUShort(out _));
+        reader.SetPosition(0);
         var error = Assert.Throws<InvalidDataException>(() => reader.GetVarUShort());
         Assert.Contains("ends", error.Message);
     }

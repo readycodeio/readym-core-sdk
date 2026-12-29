@@ -360,7 +360,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             """));
 
         Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.WriteNetwork(Where, writer, in context);", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.ReadNetwork(ref readWhere, reader, in context);", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Extensions.VectorSerializationExtensions.TryReadNetwork(ref readWhere, reader, in context))", generated);
         Assert.DoesNotContain("writer.Put(Where)", generated);
     }
 
@@ -377,7 +377,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             {
                 public int Grams;
                 public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Grams);
-                public void ReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => Grams = reader.GetInt();
+                public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Grams);
             }
             [NetworkedEvent(EventScope.Global, Policy.Anyone, Reject = typeof(Weight))]
             public partial struct Weighed
@@ -388,9 +388,9 @@ public class NetworkedEventTests(ITestOutputHelper output)
             """));
 
         Assert.Contains("Load.WriteNetwork(writer, in context);", generated);
-        Assert.Contains("readLoad.ReadNetwork(reader, in context);", generated);
+        Assert.Contains("if (!readLoad.TryReadNetwork(reader, in context))", generated);
         Assert.Contains("given.WriteNetwork(writer, in context);", generated);
-        Assert.Contains("reason.ReadNetwork(reader, in context);", generated);
+        Assert.Contains("if (reason.TryReadNetwork(reader, in context))", generated);
         Assert.Contains("writer.Put(By);", generated);
         Assert.Contains("var readBy = reader.Get<global::ReadyM.Api.Idents.PlayerId>();", generated);
     }

@@ -24,14 +24,13 @@ public static class InternedStringSerializationExtensions
         value.Serialize(writer);
     }
 
-    public static void DeserializeInterned(this ref NativeString256 value, NetDataReader reader, in NetworkSerializationContext context)
+    public static bool TryDeserializeInterned(this ref NativeString256 value, NetDataReader reader, in NetworkSerializationContext context)
     {
-        var encoded = reader.GetVarUInt();
+        if (!reader.TryGetVarUInt(out var encoded))
+            return false;
+
         if (encoded == InlineString)
-        {
-            value.Deserialize(reader);
-            return;
-        }
+            return value.TryDeserialize(reader);
 
         var id = encoded - 1;
 
@@ -45,5 +44,7 @@ public static class InternedStringSerializationExtensions
             value = default;
             context.InternedStrings.ReportUnresolved(id);
         }
+
+        return true;
     }
 }

@@ -75,31 +75,41 @@ public static class Quantization
         Write(writer, value.W, min, max, bits);
     }
 
-    public static float ReadFloat(NetDataReader reader, float min, float max, int bits)
-        => Dequantize(GetBits(reader, bits), min, max, bits);
-
-    public static Vector2 ReadVector2(NetDataReader reader, float min, float max, int bits)
+    public static bool TryReadFloat(NetDataReader reader, out float value, float min, float max, int bits)
     {
-        var x = ReadFloat(reader, min, max, bits);
-        var y = ReadFloat(reader, min, max, bits);
-        return new Vector2(x, y);
+        var ok = TryGetBits(reader, bits, out var quantized);
+        value = ok ? Dequantize(quantized, min, max, bits) : 0f;
+        return ok;
     }
 
-    public static Vector3 ReadVector3(NetDataReader reader, float min, float max, int bits)
+    public static bool TryReadVector2(NetDataReader reader, out Vector2 value, float min, float max, int bits)
     {
-        var x = ReadFloat(reader, min, max, bits);
-        var y = ReadFloat(reader, min, max, bits);
-        var z = ReadFloat(reader, min, max, bits);
-        return new Vector3(x, y, z);
+        var ok = true;
+        ok &= TryReadFloat(reader, out var x, min, max, bits);
+        ok &= TryReadFloat(reader, out var y, min, max, bits);
+        value = new Vector2(x, y);
+        return ok;
     }
 
-    public static Vector4 ReadVector4(NetDataReader reader, float min, float max, int bits)
+    public static bool TryReadVector3(NetDataReader reader, out Vector3 value, float min, float max, int bits)
     {
-        var x = ReadFloat(reader, min, max, bits);
-        var y = ReadFloat(reader, min, max, bits);
-        var z = ReadFloat(reader, min, max, bits);
-        var w = ReadFloat(reader, min, max, bits);
-        return new Vector4(x, y, z, w);
+        var ok = true;
+        ok &= TryReadFloat(reader, out var x, min, max, bits);
+        ok &= TryReadFloat(reader, out var y, min, max, bits);
+        ok &= TryReadFloat(reader, out var z, min, max, bits);
+        value = new Vector3(x, y, z);
+        return ok;
+    }
+
+    public static bool TryReadVector4(NetDataReader reader, out Vector4 value, float min, float max, int bits)
+    {
+        var ok = true;
+        ok &= TryReadFloat(reader, out var x, min, max, bits);
+        ok &= TryReadFloat(reader, out var y, min, max, bits);
+        ok &= TryReadFloat(reader, out var z, min, max, bits);
+        ok &= TryReadFloat(reader, out var w, min, max, bits);
+        value = new Vector4(x, y, z, w);
+        return ok;
     }
 
     // --- angles in degrees: 2^bits steps around the circle, wrapping
@@ -130,8 +140,12 @@ public static class Quantization
     public static void WriteAngle(NetDataWriter writer, float degrees, int bits)
         => PutBits(writer, QuantizeAngle(degrees, bits), bits);
 
-    public static float ReadAngle(NetDataReader reader, int bits)
-        => DequantizeAngle(GetBits(reader, bits), bits);
+    public static bool TryReadAngle(NetDataReader reader, out float value, int bits)
+    {
+        var ok = TryGetBits(reader, bits, out var quantized);
+        value = ok ? DequantizeAngle(quantized, bits) : 0f;
+        return ok;
+    }
 
     // --- 16-bit floats
 
@@ -171,31 +185,41 @@ public static class Quantization
         WriteHalf(writer, value.W);
     }
 
-    public static float ReadHalf(NetDataReader reader)
-        => FromHalfBits(reader.GetUShort());
-
-    public static Vector2 ReadHalfVector2(NetDataReader reader)
+    public static bool TryReadHalf(NetDataReader reader, out float value)
     {
-        var x = ReadHalf(reader);
-        var y = ReadHalf(reader);
-        return new Vector2(x, y);
+        var ok = reader.TryGetUShort(out var half);
+        value = ok ? FromHalfBits(half) : 0f;
+        return ok;
     }
 
-    public static Vector3 ReadHalfVector3(NetDataReader reader)
+    public static bool TryReadHalfVector2(NetDataReader reader, out Vector2 value)
     {
-        var x = ReadHalf(reader);
-        var y = ReadHalf(reader);
-        var z = ReadHalf(reader);
-        return new Vector3(x, y, z);
+        var ok = true;
+        ok &= TryReadHalf(reader, out var x);
+        ok &= TryReadHalf(reader, out var y);
+        value = new Vector2(x, y);
+        return ok;
     }
 
-    public static Vector4 ReadHalfVector4(NetDataReader reader)
+    public static bool TryReadHalfVector3(NetDataReader reader, out Vector3 value)
     {
-        var x = ReadHalf(reader);
-        var y = ReadHalf(reader);
-        var z = ReadHalf(reader);
-        var w = ReadHalf(reader);
-        return new Vector4(x, y, z, w);
+        var ok = true;
+        ok &= TryReadHalf(reader, out var x);
+        ok &= TryReadHalf(reader, out var y);
+        ok &= TryReadHalf(reader, out var z);
+        value = new Vector3(x, y, z);
+        return ok;
+    }
+
+    public static bool TryReadHalfVector4(NetDataReader reader, out Vector4 value)
+    {
+        var ok = true;
+        ok &= TryReadHalf(reader, out var x);
+        ok &= TryReadHalf(reader, out var y);
+        ok &= TryReadHalf(reader, out var z);
+        ok &= TryReadHalf(reader, out var w);
+        value = new Vector4(x, y, z, w);
+        return ok;
     }
 
     /// <summary>
@@ -347,14 +371,30 @@ public static class Quantization
         }
     }
 
-    private static uint GetBits(NetDataReader reader, int bits)
-        => bits switch
+    private static bool TryGetBits(NetDataReader reader, int bits, out uint quantized)
+    {
+        var ok = true;
+        switch (bits)
         {
-            8 => reader.GetByte(),
-            16 => reader.GetUShort(),
-            24 => reader.GetUShort() | ((uint)reader.GetByte() << 16),
-            _ => throw new ArgumentOutOfRangeException(nameof(bits), bits, "Quantized fields use 8, 16 or 24 bits."),
-        };
+            case 8:
+                ok &= reader.TryGetByte(out var one);
+                quantized = one;
+                break;
+            case 16:
+                ok &= reader.TryGetUShort(out var two);
+                quantized = two;
+                break;
+            case 24:
+                ok &= reader.TryGetUShort(out var low);
+                ok &= reader.TryGetByte(out var high);
+                quantized = low | ((uint)high << 16);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(bits), bits, "Quantized fields use 8, 16 or 24 bits.");
+        }
+
+        return ok;
+    }
 
     [StructLayout(LayoutKind.Explicit)]
     private struct FloatBits

@@ -8,8 +8,8 @@ namespace ReadyM.Api.Generators.Tests.Rpc;
 
 /// <summary>
 /// A shape is an RPC parameter like any other to the mod, and travels as its entity's network id: written by every
-/// sender, read where the message arrives and looked up before the handler runs, which is skipped when the lookup
-/// fails. Only a shape whose entities can have a network id may be one.
+/// sender, read where the message arrives and looked up before the handler runs. What happens when the lookup fails is what the
+/// contract says. Only a shape whose entities can have a network id may be one.
 /// </summary>
 public class EntityParameterTests(ITestOutputHelper output)
 {
@@ -99,9 +99,19 @@ public class EntityParameterTests(ITestOutputHelper output)
         }
         """;
 
-    private const string EntitySerialization = "global::ReadyM.SDK.Entities.RpcEntitySerializationHelper";
+    private const string NoHandlers = """
+        using ReadyM.SDK.Attributes;
+        using Other.Common;
 
-    private const string ServerEntitySerialization = "global::ReadyM.SDK.Server.Entities.ServerRpcEntitySerializationHelper";
+        namespace Mod;
+
+        [RpcHandlersFor(typeof(Contracts))]
+        public partial class Events { }
+        """;
+
+    private const string EntitySerialization = "global::ReadyM.SDK.Entities.RpcShapeSerializationHelper";
+
+    private const string ServerEntitySerialization = "global::ReadyM.SDK.Server.Entities.ServerRpcShapeSerializationHelper";
 
     // -- the mod's side of it --------------------------------------------------------------------------
 
@@ -131,8 +141,8 @@ public class EntityParameterTests(ITestOutputHelper output)
         var server = Generated(RunServer());
         var client = Generated(RunClient());
 
-        Assert.Contains($"{EntitySerialization}.Write(writer, hero, \"hero\");", server);
-        Assert.Contains($"{EntitySerialization}.WriteOptional(writer, other, \"other\");", server);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, \"hero\");", server);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, other, \"other\");", server);
         Assert.Contains($"{EntitySerialization}.Write(__writer, hero, \"hero\");", client);
         Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, vitals, \"vitals\");", client);
         Assert.Contains($"{EntitySerialization}.Write(__writer, attacker, \"attacker\");", client);
@@ -140,16 +150,43 @@ public class EntityParameterTests(ITestOutputHelper output)
 
     /// <summary>The server handles a message on the thread its world changes on, so it looks up as it reads.</summary>
     [Fact]
-    public void The_server_skips_the_handler_when_a_lookup_fails()
+    public void The_server_runs_the_handler_whatever_a_lookup_finds()
     {
         var server = Generated(RunServer());
 
-        Assert.Contains(
-            $"if (!{ServerEntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero hero, \"Referee.OnAsk\", \"hero\"))\n                    break;",
-            server);
-        Assert.Contains(
-            $"if (!{ServerEntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Vitals? vitals, \"Referee.OnAsk\", \"vitals\"))\n                    break;",
-            server);
+        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero hero, out _);", server);
+        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Vitals? vitals, out _);", server);
+    }
+
+    [Fact]
+    public void The_contract_says_what_an_invalid_entity_does()
+    {
+        const string contracts = """
+            using Microsoft.Extensions.Logging;
+            using ReadyM.SDK.Attributes;
+
+            namespace Other.Common;
+
+            [RpcContracts]
+            public static partial class Contracts
+            {
+                [ServerToClient]
+                public static partial void Tell(
+                    [RpcInvalidArg(RpcArgMode.InvalidAsDefault)] Hero passed,
+                    [RpcInvalidArg(RpcArgMode.Skip)] Hero skipped,
+                    [RpcInvalidArg(RpcArgMode.Report)] Hero reported,
+                    [RpcInvalidArg(RpcArgMode.Report, LogLevel.Critical)] Hero? critical);
+            }
+            """;
+        var client = Generated(RunClient(contracts, NoHandlers));
+
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero passed, out _);", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero skipped, out var __skippedValid);", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero reported, out var __reportedValid, (global::Microsoft.Extensions.Logging.LogLevel)3, \"Events.OnTell\", \"reported\");", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? critical, out var __criticalValid, (global::Microsoft.Extensions.Logging.LogLevel)5, \"Events.OnTell\", \"critical\");", client);
+        Assert.DoesNotContain("__passedValid", client);
+        foreach (var parameter in new[] { "skipped", "reported", "critical" })
+            Assert.True(client.IndexOf($"if (!__{parameter}Valid)", StringComparison.Ordinal) > client.IndexOf("if (!__ok)", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -165,16 +202,16 @@ public class EntityParameterTests(ITestOutputHelper output)
 
         var gameThread = hit.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
         var read = hit.IndexOf(
-            $"if (!{EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero attacker, \"Events.OnHit\", \"attacker\")) return;",
+            $"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero attacker, out _);",
             StringComparison.Ordinal);
         var handler = hit.IndexOf("OnHit(sender, attacker, target, damage);", StringComparison.Ordinal);
 
         Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
         AssertReleasedInFinally(hit, handler);
         Assert.Contains(
-            $"if (!{EntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Hero? target, \"Events.OnHit\", \"target\")) return;",
+            $"__ok &= {EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, out _);",
             hit);
-        Assert.Contains("var damage = reader.GetInt();", hit);
+        Assert.Contains("__ok &= __reader.TryGetInt(out damage);", hit);
     }
 
     [Fact]
@@ -191,26 +228,17 @@ public class EntityParameterTests(ITestOutputHelper output)
             {
                 [ServerToClient] public static partial void Tell(int value);
             }
-            """, handlers: """
-            using ReadyM.Api.Multiplayer;
-            using ReadyM.SDK.Attributes;
-            using Other.Common;
-
-            namespace Mod;
-
-            [RpcHandlersFor(typeof(Contracts))]
-            public partial class Events { }
-            """));
+            """, handlers: NoHandlers));
 
         var tell = client[client.IndexOf("TellCode:", StringComparison.Ordinal)..];
         tell = tell[..tell.IndexOf("break;", StringComparison.Ordinal)];
         var gameThread = tell.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
-        var read = tell.IndexOf("var value = reader.GetInt();", StringComparison.Ordinal);
+        var read = tell.IndexOf("__ok &= __reader.TryGetInt(out value);", StringComparison.Ordinal);
         var handler = tell.IndexOf("OnTell(value);", StringComparison.Ordinal);
 
         Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the value is read on the game thread, before the handler");
         AssertReleasedInFinally(tell, handler);
-        Assert.DoesNotContain("RpcEntitySerializationHelper", client);
+        Assert.DoesNotContain("SerializationHelper", client);
     }
 
     /// <summary>A code the class does not know still gives it the message, which it then has to release.</summary>
@@ -224,14 +252,14 @@ public class EntityParameterTests(ITestOutputHelper output)
             var unknown = client[client.IndexOf(dispatcher, StringComparison.Ordinal)..];
             unknown = unknown[unknown.IndexOf("default:", StringComparison.Ordinal)..];
             unknown = unknown[..unknown.IndexOf("break;", StringComparison.Ordinal)];
-            Assert.Contains("reader.Release();", unknown);
+            Assert.Contains("__reader.Release();", unknown);
         }
     }
 
     private static void AssertReleasedInFinally(string dispatch, int handler)
     {
         var last = dispatch.IndexOf("finally", StringComparison.Ordinal);
-        var release = dispatch.IndexOf("reader.Release();", StringComparison.Ordinal);
+        var release = dispatch.IndexOf("__reader.Release();", StringComparison.Ordinal);
 
         Assert.True(last > handler && release > last, "the message is released in a finally after the handler");
     }
@@ -265,6 +293,112 @@ public class EntityParameterTests(ITestOutputHelper output)
     [Fact]
     public void Networked_shapes_are_not_an_error()
         => Assert.DoesNotContain(ContractDiagnostics(Contracts), d => d.Id == "SRPC008");
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("LogLevel")]
+    [InlineData("Vector3")]
+    [InlineData("NativeString64")]
+    [InlineData("PlayerId")]
+    [InlineData("FullCellId")]
+    [InlineData("Load")]
+    [InlineData("Hero")]
+    [InlineData("Hero?")]
+    [InlineData("NativeList<int>.ReadOnly")]
+    [InlineData("NativeDictionary<int, Load, IntHash>.ReadOnly")]
+    [InlineData("IReadOnlyList<string>")]
+    [InlineData("IReadOnlyDictionary<PlayerId, Load>")]
+    [InlineData("int?")]
+    [InlineData("Load?")]
+    [InlineData("string?")]
+    [InlineData("IReadOnlyList<int?>")]
+    [InlineData("IReadOnlyList<string?>?")]
+    [InlineData("IReadOnlyDictionary<int, Load?>?")]
+    public void These_can_be_sent(string type)
+        => Assert.DoesNotContain(ParameterErrors(type), id => id.StartsWith("SRPC", StringComparison.Ordinal));
+
+    [Theory]
+    [InlineData("NativeList<int>", "'NativeList<int>' cannot be sent: use 'NativeList<int>.ReadOnly'")]
+    [InlineData("NativeDictionary<int, float, IntHash>", "cannot be sent: use 'NativeDictionary<int, float, IntHash>.ReadOnly'")]
+    [InlineData("int[]", "'int[]' cannot be sent: use 'IReadOnlyList<int>'")]
+    [InlineData("List<string>", "'List<string>' cannot be sent: use 'IReadOnlyList<string>'")]
+    [InlineData("IEnumerable<int>", "cannot be sent: use 'IReadOnlyList<int>'")]
+    [InlineData("HashSet<int>", "cannot be sent: use 'IReadOnlyList<int>'")]
+    [InlineData("Dictionary<int, string>", "cannot be sent: use 'IReadOnlyDictionary<int, string>'")]
+    [InlineData("IReadOnlyList<Hero>", "a collection cannot hold archetypes or mixins")]
+    [InlineData("IReadOnlyDictionary<int, Hero>", "a collection cannot hold archetypes or mixins")]
+    [InlineData("IReadOnlyList<IReadOnlyList<int>>", "because its 'IReadOnlyList<int>' cannot be")]
+    [InlineData("Reference", "it is a class, and what is sent has to be a struct")]
+    [InlineData("OldId", "implement INetworkSerializable instead of INetSerializable")]
+    [InlineData("IReadOnlyList<OldId>", "because its 'OldId' cannot be: implement INetworkSerializable instead of INetSerializable")]
+    [InlineData("Guid?", "'Guid' cannot be sent")]
+    [InlineData("OldId?", "'OldId' cannot be sent: implement INetworkSerializable instead of INetSerializable")]
+    [InlineData("IReadOnlyList<Guid?>", "because its 'Guid' cannot be")]
+    [InlineData("IReadOnlyList<Hero?>", "a collection cannot hold archetypes or mixins")]
+    [InlineData("NativeList<int>.ReadOnly?", "'NativeList<int>.ReadOnly?' cannot be sent: use 'NativeList<int>.ReadOnly'")]
+    [InlineData("IReadOnlyDictionary<int?, string>", "'IReadOnlyDictionary<int?, string>' cannot be sent: a key cannot be null")]
+    [InlineData("object", "'object' cannot be sent")]
+    [InlineData("Guid", "'Guid' cannot be sent")]
+    public void These_cannot_be_sent_and_the_error_says_what_can(string type, string error)
+    {
+        var problem = Assert.Single(ParameterErrors(type), message => message.StartsWith("SRPC009", StringComparison.Ordinal));
+
+        Assert.Contains("Parameter 'argument' of 'Ask'", problem);
+        Assert.Contains(error, problem);
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("PlayerId")]
+    [InlineData("IReadOnlyList<int>")]
+    public void What_to_do_about_an_invalid_argument_is_an_error_on_anything_but_an_entity(string type)
+        => Assert.Single(ParameterErrors($"[RpcInvalidArg(RpcArgMode.Skip)] {type}"), message => message.StartsWith("SRPC010", StringComparison.Ordinal));
+
+    [Fact]
+    public void What_to_do_about_an_invalid_argument_is_no_error_on_an_entity()
+        => Assert.Empty(ParameterErrors("[RpcInvalidArg(RpcArgMode.Skip)] Vitals?"));
+
+    /// <summary>The errors of a contract with this one parameter, each after its id.</summary>
+    private List<string> ParameterErrors(string parameter)
+        => [.. ContractDiagnostics($$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Numerics;
+            using LiteNetLib.Utils;
+            using Microsoft.Extensions.Logging;
+            using ReadyM.Api.Idents;
+            using ReadyM.Api.Multiplayer.Serialization;
+            using ReadyM.Native.Container;
+            using ReadyM.SDK.Attributes;
+
+            namespace Other.Common;
+
+            public struct Load : INetworkSerializable
+            {
+                public int Grams;
+                public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Grams);
+                public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Grams);
+            }
+
+            public sealed class Reference : INetworkSerializable
+            {
+                public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) { }
+                public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => true;
+            }
+
+            public struct OldId : INetSerializable
+            {
+                public void Serialize(NetDataWriter writer) { }
+                public void Deserialize(NetDataReader reader) { }
+            }
+
+            [RpcContracts]
+            public static partial class Contracts
+            {
+                [ClientToServer] public static partial void Ask({{parameter}} argument);
+            }
+            """).Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => $"{d.Id} {d.GetMessage()}")];
 
     private static void AssertCompiles(SourceGeneratorTestHelper.GeneratorRunResult result)
         => Assert.Empty(result.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));

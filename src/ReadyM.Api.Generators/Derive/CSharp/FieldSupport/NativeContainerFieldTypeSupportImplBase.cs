@@ -14,24 +14,20 @@ internal abstract class NativeContainerFieldTypeSupportImplBase : CSharpFieldTyp
         context.AppendLine($"{context.State.CurrentVar}.Assign(value);");
     }
 
-    protected override void EmitDeserializeBodyInner(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool skip)
-    {
-        var tempVar = context.ClassState.AddTempThreadStatic(symbol);
-
-        using (context.WithCurrent(tempVar, symbol))
-        {
-            context.AppendLine($"{tempVar}.TryCreate(global::ReadyM.Native.LowLevel.AllocatorKind.Default);");
-            context.EmitDeserializeVar(tempVar, symbol);
-            if (!skip)
-            {
-                context.AppendLine($"{context.Member.GeneratedPropertyName}.TryCreate(global::ReadyM.Native.LowLevel.AllocatorKind.Default);");
-                context.AppendLine($"{context.Member.GeneratedPropertyName}.Assign({tempVar});");
-            }
-        }
-    }
-
     public override void EmitAssignComponentBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
     {
         context.AppendLine($"Set{context.Member.GeneratedPropertyName}(value.{context.State.CurrentVar});");
     }
+
+    public override string EmitDeserializeTarget(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
+        => context.ClassState.AddTempThreadStatic(symbol);
+
+    public override void EmitDeserializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target)
+    {
+        context.AppendLine($"{target}.TryCreate(global::ReadyM.Native.LowLevel.AllocatorKind.Default);");
+        base.EmitDeserializeBody(symbol, context, target);
+    }
+
+    protected override void EmitAssignRead(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target)
+        => context.AppendLine($"Set{context.Member.GeneratedPropertyName}({target});");
 }

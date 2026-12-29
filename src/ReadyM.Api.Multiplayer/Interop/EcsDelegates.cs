@@ -69,6 +69,7 @@ internal unsafe delegate int WriteSnapshotDelegate(IntPtr heapSelf, int index, b
 
 internal unsafe delegate int WriteDeltaDelegate(IntPtr heapSelf, int index, byte* buffer, int bufferSize);
 
+// The two that read answer how many bytes they used, or -1 for a broken message, which leaves the component as it was.
 internal unsafe delegate int ReadSnapshotDelegate(IntPtr heapSelf, int index, byte* buffer, int size);
 
 internal unsafe delegate int ReadDeltaDelegate(

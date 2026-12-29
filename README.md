@@ -318,6 +318,31 @@ this client a player id.
 `RelayMode` picks who hears it: `AreaOfInterestOthers`, `AreaOfInterestAll`, `GlobalOthers` or
 `GlobalAll`. The others on the enum are not part of the public API and are refused.
 
+What a parameter may be:
+
+| Kind | Types |
+| --- | --- |
+| A value | primitives, `string`, enums, `System.Numerics` vectors, native strings, ids such as `PlayerId`, structs that implement `INetworkSerializable` |
+| A nullable value | any of these with a `?`, such as `int?`, `PlayerId?` or `SomeStruct?`, also as a member of an `INetworkSerializable` struct. Null arrives as null, except for `string?`: a null string arrives as an empty one |
+| An entity | a networked archetype or a replicated mixin, nullable when it may be left out |
+| A collection of values | `IReadOnlyList<T>`, `IReadOnlyDictionary<K, V>`, `NativeList<T>.ReadOnly`, `NativeDictionary<K, V, H>.ReadOnly`. The items of the first two may be nullable, a key may not. `IReadOnlyList<T>?` and `IReadOnlyDictionary<K, V>?` are allowed, and null arrives as an empty collection |
+
+A handler gets a collection only for the duration of the call: the next message fills the same memory again,
+so copy a collection to keep it.
+
+An entity a message names may be gone where it arrives, or be something else. The handler then runs with the default
+value, whose `IsValid` is false, or with null for a nullable parameter. `[RpcInvalidArg]` on the contract's parameter
+changes that:
+
+```csharp
+[ClientToServer] public static partial void Mark(
+    Hero hero,                                                       // the handler runs, hero.IsValid may be false
+    [RpcInvalidArg(RpcArgMode.Skip)] Hero target,                    // the handler does not run
+    [RpcInvalidArg(RpcArgMode.Report, LogLevel.Error)] Hero? guard); // it does not run, and that is logged
+```
+
+A message that is cut short or otherwise broken never reaches a handler. It is logged and dropped.
+
 A class carrying `[RpcHandlersFor]` is registered as a singleton in DI automatically, the way a
 `[Service]` is.
 

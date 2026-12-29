@@ -128,7 +128,7 @@ internal sealed class ModNetworkedComponentRegistry
     {
         var writer = new NetDataWriter();
         var readBuffer = new byte[1024 * 1024];
-        var reader = new NetDataReader(readBuffer);
+        var reader = new NetDataReader();
         var applying = new NetworkSerializationContext(_internedStrings, _entities, _logger, typeof(T).Name);
         var skipping = applying with { Entities = null };
 
@@ -168,10 +168,12 @@ internal sealed class ModNetworkedComponentRegistry
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetPosition(0);
+            reader.SetSource(readBuffer, 0, bufferSize);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
             var data = default(T);
-            data.ReadNetwork(reader, in context);
+            if (!data.TryReadNetwork(reader, in context))
+                return -1;
+
             Slot(heapSelf, index) = data;
             return reader.Position;
         });
@@ -203,19 +205,23 @@ internal sealed class ModNetworkedComponentRegistry
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetPosition(0);
+            reader.SetSource(readBuffer, 0, bufferSize);
             ref var data = ref Slot(heapSelf, index);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
 
+            bool ok;
             if (resolveConflicts != 0 && heapSelf != IntPtr.Zero)
             {
                 using (ComponentWriteContext.EnterServerApplyDelta(currentTime, lastObservedTime, _changeTracking))
-                    data.ReadDeltaTracking(reader, in context, entityId);
+                    ok = data.TryReadDeltaTracking(reader, in context, entityId);
             }
             else
             {
-                data.ReadDelta(reader, in context);
+                ok = data.TryReadDelta(reader, in context);
             }
+
+            if (!ok)
+                return -1;
 
             if (clearDirty == 1)
             {

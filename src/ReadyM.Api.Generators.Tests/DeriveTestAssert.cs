@@ -201,7 +201,7 @@ internal static class DeriveTestAssert
     public static void InvokeDeserialize(object instance, byte[] bytes, IInternedStringIndex? internedStrings = null)
     {
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "ReadNetwork", reader, ContextOf(internedStrings));
+        Assert.Equal(true, Invoke(instance, "TryReadNetwork", reader, ContextOf(internedStrings)));
     }
 
     public static byte[] InvokeWriteDelta(object instance, IInternedStringIndex? internedStrings = null)
@@ -214,7 +214,7 @@ internal static class DeriveTestAssert
     public static void InvokeReadDelta(object instance, byte[] bytes, IInternedStringIndex? internedStrings = null)
     {
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "ReadDelta", reader, ContextOf(internedStrings));
+        Assert.Equal(true, Invoke(instance, "TryReadDelta", reader, ContextOf(internedStrings)));
     }
 
     private static NetworkSerializationContext ContextOf(IInternedStringIndex? internedStrings)
@@ -224,7 +224,7 @@ internal static class DeriveTestAssert
     {
         var instance = Activator.CreateInstance(componentType)!;
         var reader = new NetDataReader(bytes);
-        Invoke(instance, "ReadDelta", reader, NoInternedStrings.Context);
+        Assert.Equal(true, Invoke(instance, "TryReadDelta", reader, NoInternedStrings.Context));
         Assert.True(reader.EndOfData);
     }
 

@@ -89,7 +89,7 @@ public class PredictableValueTests : ClientSdkTest
         var id = EntityHandle.Of(town).Id;
 
         Hooks.BeforeDeltaRead?.Invoke(id, ref component);
-        component.ReadDeltaTracking(new NetDataReader(writer.CopyData()), in Context, id);
+        Assert.True(component.TryReadDeltaTracking(new NetDataReader(writer.CopyData()), in Context, id));
         Hooks.AfterDeltaRead?.Invoke(id, ref component);
     }
 

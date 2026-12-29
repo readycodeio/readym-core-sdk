@@ -60,7 +60,7 @@ public class InternedShapeTests(ITestOutputHelper output)
         Assert.DoesNotContain(Run(shape).OutputDiagnostics, d => d.Id == "CS0592");
         Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.IInternedComponent", generated);
         Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.SerializeInterned(in ", generated);
-        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.DeserializeInterned(ref ", generated);
+        Assert.Contains("global::ReadyM.Api.Multiplayer.Interning.InternedStringSerializationExtensions.TryDeserializeInterned(ref ", generated);
     }
 
     [Fact]

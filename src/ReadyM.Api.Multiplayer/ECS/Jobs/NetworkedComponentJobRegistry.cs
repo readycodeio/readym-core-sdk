@@ -64,7 +64,12 @@ internal sealed class NetworkedComponentJobRegistry
 
     public void ApplyDelta(NetDataReader reader)
     {
-        var componentId = reader.Get<NetworkedComponentId>();
+        if (!reader.TryGetNetworkedComponentId(out var componentId))
+        {
+            _logger.LogError("Received an empty component delta");
+            return;
+        }
+
         if (!_applyDeltaJobs.TryGetValue(componentId, out var job))
         {
             _logger.LogError("No reader job registered for component ID: {Id}", componentId);

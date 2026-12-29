@@ -111,7 +111,7 @@ public sealed class ThrowingModServerTests : IDisposable
     {
         using var rpc = _rpc.CreateRpcApi();
         var bell = new ServerBell();
-        bell.LateBind(rpc, null!, new StubInternedStrings(), new FakeNetworkedEntities(), _world.CreateEntityApi(), _log);
+        bell.LateBind(rpc, new StubInternedStrings(), new FakeNetworkedEntities(), _world.CreateEntityApi(), _log);
         bell.OnScopeStart();
         var ring = ServerRpcManifest.RingCode + ServerRpcManifest.Offset;
 

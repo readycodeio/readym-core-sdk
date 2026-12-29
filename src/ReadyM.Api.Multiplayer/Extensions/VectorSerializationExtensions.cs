@@ -16,10 +16,16 @@ public static class VectorSerializationExtensions
         writer.Put(vector.Y);
     }
 
-    public static void ReadNetwork(this ref Vector2 vector, NetDataReader reader, in NetworkSerializationContext context)
+    public static bool TryReadNetwork(this ref Vector2 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
-        vector.X = reader.GetFloat();
-        vector.Y = reader.GetFloat();
+        var ok = true;
+        ok &= reader.TryGetFloat(out var x);
+        ok &= reader.TryGetFloat(out var y);
+        if (!ok)
+            return false;
+
+        vector = new Vector2(x, y);
+        return true;
     }
     
     public static void WriteNetwork(this Vector3 vector, NetDataWriter writer, in NetworkSerializationContext context)
@@ -29,11 +35,17 @@ public static class VectorSerializationExtensions
         writer.Put(vector.Z);
     }
 
-    public static void ReadNetwork(this ref Vector3 vector, NetDataReader reader, in NetworkSerializationContext context)
+    public static bool TryReadNetwork(this ref Vector3 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
-        vector.X = reader.GetFloat();
-        vector.Y = reader.GetFloat();
-        vector.Z = reader.GetFloat();
+        var ok = true;
+        ok &= reader.TryGetFloat(out var x);
+        ok &= reader.TryGetFloat(out var y);
+        ok &= reader.TryGetFloat(out var z);
+        if (!ok)
+            return false;
+
+        vector = new Vector3(x, y, z);
+        return true;
     }
     
     public static void WriteNetwork(this Vector4 vector, NetDataWriter writer, in NetworkSerializationContext context)
@@ -44,11 +56,17 @@ public static class VectorSerializationExtensions
         writer.Put(vector.W);
     }
 
-    public static void ReadNetwork(this ref Vector4 vector, NetDataReader reader, in NetworkSerializationContext context)
+    public static bool TryReadNetwork(this ref Vector4 vector, NetDataReader reader, in NetworkSerializationContext context)
     {
-        vector.X = reader.GetFloat();
-        vector.Y = reader.GetFloat();
-        vector.Z = reader.GetFloat();
-        vector.W = reader.GetFloat();
+        var ok = true;
+        ok &= reader.TryGetFloat(out var x);
+        ok &= reader.TryGetFloat(out var y);
+        ok &= reader.TryGetFloat(out var z);
+        ok &= reader.TryGetFloat(out var w);
+        if (!ok)
+            return false;
+
+        vector = new Vector4(x, y, z, w);
+        return true;
     }
 }

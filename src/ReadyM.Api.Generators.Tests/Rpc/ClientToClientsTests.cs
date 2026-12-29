@@ -121,10 +121,10 @@ public class ClientToClientsTests(ITestOutputHelper output)
     {
         var generated = ClientCode();
 
-        Assert.Contains("var sender = header.Sender;", generated);
-        var sender = generated.IndexOf("var sender = header.Sender;", StringComparison.Ordinal);
+        Assert.Contains("var sender = __header.Sender;", generated);
+        var sender = generated.IndexOf("var sender = __header.Sender;", StringComparison.Ordinal);
         var gameThread = generated.IndexOf("RunOnGameThread(() =>", sender, StringComparison.Ordinal);
-        var read = generated.IndexOf("var text = reader.GetString();", sender, StringComparison.Ordinal);
+        var read = generated.IndexOf("__ok &= __reader.TryReadString(out text);", sender, StringComparison.Ordinal);
         var handler = generated.IndexOf("OnChatMessage(sender, text);", sender, StringComparison.Ordinal);
         Assert.True(gameThread >= 0 && read > gameThread && handler > read, "the text is read on the game thread, before the handler");
     }
@@ -135,7 +135,7 @@ public class ClientToClientsTests(ITestOutputHelper output)
     {
         var generated = ClientCode();
 
-        Assert.Contains("private void OnClientEvent(CustomRelayEventHeader header, NetDataReader reader)", generated);
+        Assert.Contains("private void OnClientEvent(CustomRelayEventHeader __header, NetDataReader __reader)", generated);
         Assert.Contains("RelayClient.AddClientRpcMessageHandler(", generated);
         Assert.Contains("RelayClient.RemoveClientRpcMessageHandler(", generated);
     }

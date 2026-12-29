@@ -7,6 +7,7 @@ using ReadyM.Api.ECS.Jobs;
 using ReadyM.Api.Mapping.Tags;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Managers;
+using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Serialization;
 
@@ -41,12 +42,23 @@ internal class ApplyDeltaJob<T>(
         // Server-only: the sending client. Unset on the client (deltas there are trusted relays).
         var authoritativeSender = DeltaApplyContext.AuthoritativeSender;
 
-        while (reader.TryGetNetworkId(out var netId))
+        while (!reader.EndOfData)
         {
+            if (!reader.TryGetNetworkId(out var netId))
+            {
+                Drop(reader, netId);
+                return;
+            }
+
             if (!netEntity.TryGetEntityByNetworkId(netId, out var entity))
             {
                 // entity is dead or unknown, skip
-                _skipInstance.ReadDelta(reader, in _skipping);
+                if (!_skipInstance.TryReadDelta(reader, in _skipping))
+                {
+                    Drop(reader, netId);
+                    return;
+                }
+
                 continue;
             }
 
@@ -55,7 +67,12 @@ internal class ApplyDeltaJob<T>(
             if (authoritativeSender.HasValue && owner != authoritativeSender.Value)
             {
                 // Non-owner sender: consume the bytes to stay aligned, but do not apply/relay.
-                _skipInstance.ReadDelta(reader, in _skipping);
+                if (!_skipInstance.TryReadDelta(reader, in _skipping))
+                {
+                    Drop(reader, netId);
+                    return;
+                }
+
                 continue;
             }
 
@@ -63,7 +80,12 @@ internal class ApplyDeltaJob<T>(
             {
                 // Server-authoritative component: consume the bytes to stay aligned, but do not apply/relay.
                 logger.LogWarning("Dropping delta for server-authoritative {Component} entity {NetId} from client {Sender}", typeof(T).Name, netId, authoritativeSender.Value);
-                _skipInstance.ReadDelta(reader, in _skipping);
+                if (!_skipInstance.TryReadDelta(reader, in _skipping))
+                {
+                    Drop(reader, netId);
+                    return;
+                }
+
                 continue;
             }
 
@@ -83,7 +105,12 @@ internal class ApplyDeltaJob<T>(
                     predictionHooks.BeforeDeltaRead?.Invoke(entity.Value.Id, ref entity.Value.GetComponent<T>());
 
                     var comp = entity.Value.GetComponent<T>();
-                    comp.ReadDeltaTracking(reader, in _context, entity.Value.Id);
+                    if (!comp.TryReadDeltaTracking(reader, in _context, entity.Value.Id))
+                    {
+                        predictionHooks.AfterDeltaRead?.Invoke(entity.Value.Id, ref entity.Value.GetComponent<T>());
+                        Drop(reader, netId);
+                        return;
+                    }
 
                     if (playerId == owner)
                     {
@@ -103,7 +130,11 @@ internal class ApplyDeltaJob<T>(
                 else
                 {
                     var comp = default(T);
-                    comp.ReadDeltaTracking(reader, in _context, entity.Value.Id);
+                    if (!comp.TryReadDeltaTracking(reader, in _context, entity.Value.Id))
+                    {
+                        Drop(reader, netId);
+                        return;
+                    }
 
                     if (playerId == owner)
                     {
@@ -128,7 +159,12 @@ internal class ApplyDeltaJob<T>(
 
                 ref var component = ref entity.Value.GetComponent<T>();
                 predictionHooks.BeforeDeltaRead?.Invoke(entity.Value.Id, ref component);
-                component.ReadDeltaTracking(reader, in _context, entity.Value.Id);
+                if (!component.TryReadDeltaTracking(reader, in _context, entity.Value.Id))
+                {
+                    predictionHooks.AfterDeltaRead?.Invoke(entity.Value.Id, ref component);
+                    Drop(reader, netId);
+                    return;
+                }
 
                 if (playerId == owner)
                 {
@@ -140,5 +176,12 @@ internal class ApplyDeltaJob<T>(
                 predictionHooks.AfterDeltaRead?.Invoke(entity.Value.Id, ref component);
             }
         }
+    }
+
+    // Nothing after the broken part can be read, so the readers of the rest find the end of the message
+    private void Drop(NetDataReader reader, NetworkId netId)
+    {
+        logger.LogError("The {Component} of {NetId} is cut short or broken, dropping the rest of the message", _context.Source, netId);
+        reader.SkipBytes(reader.AvailableBytes);
     }
 }

@@ -54,8 +54,8 @@ public partial struct AimComponent(AllocatorKind kind) : INetworkedComponent
     }
 
     [Theory]
-    [InlineData("WriteNetwork", "ReadNetwork")]
-    [InlineData("WriteDelta", "ReadDelta")]
+    [InlineData("WriteNetwork", "TryReadNetwork")]
+    [InlineData("WriteDelta", "TryReadDelta")]
     public void Every_stored_entity_arrives_as_the_receivers_own(string write, string read)
     {
         var type = Component();

@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using Microsoft.CodeAnalysis;
 using ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
+using ReadyM.Api.Generators.Derive.CSharp.RpcParameters;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
@@ -9,9 +10,10 @@ using ReadyM.Api.Generators.Derive.CSharp.Serialization.Save;
 namespace ReadyM.Api.Generators.Derive.CSharp;
 
 /// <summary>
-/// The impls each generator picks from, over three separate jobs. <see cref="ICSharpFieldTypeSupportImpl"/> decides how a field
+/// The impls each generator picks from, over four separate jobs. <see cref="ICSharpFieldTypeSupportImpl"/> decides how a field
 /// behaves in a component, <see cref="ICSharpTypeSerializationImpl"/> what kind of type a value is and what it is made of, and
-/// <see cref="ICSharpSerializationCodec"/> the lines that write and read it. None of them answers a question of another.
+/// <see cref="ICSharpSerializationCodec"/> the lines that write and read it. <see cref="ICSharpRpcParameterImpl"/> decides how an
+/// RPC hands a parameter to its handler. None of them answers a question of another.
 /// </summary>
 /// <remarks>
 /// A visitor is built over exactly the impls its side needs: the common ones plus its own. Whether a side can write a type is
@@ -34,28 +36,57 @@ internal class CSharpFieldSupportRegistry
         new EquatableFieldTypeSupportImpl(),
     ];
 
-    private static readonly ICSharpTypeSerializationImpl[] CommonSerializationImpls =
+    private static readonly ICSharpTypeSerializationImpl[] CommonValueSerializationImpls =
     [
         new PrimitiveSerializationImpl(),
         new EnumSerializationImpl(),
         new VectorLikeSerializationImpl(),
-        new NativeListSerializationImpl(),
-        new NativeDictionarySerializationImpl(),
         new NativeStringSerializationImpl(),
         new EntityReferenceSerializationImpl(),
     ];
 
-    internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
+    // Their memory belongs to whoever holds the collection, so only a component can have one as a field
+    private static readonly ICSharpTypeSerializationImpl[] CommonCollectionSerializationImpls =
     [
-        ..CommonSerializationImpls,
+        new NativeListSerializationImpl(),
+        new NativeDictionarySerializationImpl(),
+    ];
+
+    private static readonly ICSharpTypeSerializationImpl[] CommonNetworkSerializationImpls =
+    [
+        ..CommonValueSerializationImpls,
         new NetworkSerializableSerializationImpl(),
         new IdSerializationImpl(),
     ];
 
+    /// <summary>What a value or an RPC parameter is made of. Only here may one be nullable: a component's field cannot.</summary>
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkValueSerializationImpls =
+    [
+        ..CommonNetworkSerializationImpls,
+        new NullableSerializationImpl(),
+    ];
+
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
+    [
+        ..CommonNetworkSerializationImpls,
+        ..CommonCollectionSerializationImpls,
+    ];
+
     internal static readonly ICSharpTypeSerializationImpl[] SaveSerializationImpls =
     [
-        ..CommonSerializationImpls,
+        ..CommonValueSerializationImpls,
+        ..CommonCollectionSerializationImpls,
         new SaveSerializableSerializationImpl(),
+    ];
+
+    private static readonly ICSharpRpcParameterImpl[] RpcParameterImpls =
+    [
+        new ShapeRpcParameterImpl(),
+        new NativeListRpcParameterImpl(),
+        new NativeDictionaryRpcParameterImpl(),
+        new ReadOnlyListRpcParameterImpl(),
+        new ReadOnlyDictionaryRpcParameterImpl(),
+        new ValueRpcParameterImpl(),
     ];
 
     internal static readonly ICSharpSerializationCodec NetDataCodec = new NetDataSerializationCodec();
@@ -69,12 +100,22 @@ internal class CSharpFieldSupportRegistry
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> NetworkSerializeVisitor = new(
         NetworkSerializationImpls,
-        new FallbackTypeSerializationImpl()
+        new NetworkFallbackTypeSerializationImpl()
     );
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> NetworkDeserializeVisitor = new(
         NetworkSerializationImpls,
-        new FallbackTypeSerializationImpl()
+        new NetworkFallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> NetworkValueSerializeVisitor = new(
+        NetworkValueSerializationImpls,
+        new NetworkFallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> NetworkValueDeserializeVisitor = new(
+        NetworkValueSerializationImpls,
+        new NetworkFallbackTypeSerializationImpl()
     );
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> SaveSerializeVisitor = new(
@@ -85,5 +126,10 @@ internal class CSharpFieldSupportRegistry
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> SaveDeserializeVisitor = new(
         SaveSerializationImpls,
         new FallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitorBase<ICSharpRpcParameterImpl> RpcParameterVisitor = new(
+        RpcParameterImpls,
+        new ValueRpcParameterImpl()
     );
 }

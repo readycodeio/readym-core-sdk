@@ -31,6 +31,11 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
 
     internal IEntityApi? Api => _api;
 
+    private IEntityApi Held => _api ?? throw NoEntity();
+
+    internal static InvalidEntityException NoEntity()
+        => new("There is no entity here: this is the default value of an archetype or a mixin. Check IsValid before using one that may be unset.");
+
     /// <summary>Names the entity in a message without putting its raw id on the public surface.</summary>
     public override string ToString()
         => $"entity {_rawEntity.Id}";
@@ -99,7 +104,7 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
         if (_api is IClientEntityApi client)
             client.Predict(_rawEntity, field, value, member);
         else if (_api is null)
-            throw new NullReferenceException($"{this} holds no entity api");
+            throw NoEntity();
         else
             throw new InvalidOperationException($"Only a client predicts. '{member}' was predicted on the server.");
     }
@@ -108,7 +113,7 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
     /// <returns><c>false</c> when the write does not belong on this side.</returns>
     public bool Write<TComponent, TValue>(Field<TComponent, TValue> field, TValue value, WriteKind kind)
         where TComponent : struct, IComponent
-        => _api!.Write(_rawEntity, ref GetComponent<TComponent>(), field, value, kind);
+        => Held.Write(_rawEntity, ref GetComponent<TComponent>(), field, value, kind);
 
     /// <inheritdoc cref="Write{TComponent, TValue}(Field{TComponent, TValue}, TValue, WriteKind)"/>
     /// <remarks>Into a component the caller holds, for a value written back whole to move its index.</remarks>
@@ -118,18 +123,18 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
         TValue value,
         WriteKind kind)
         where TComponent : struct, IComponent
-        => _api!.Write(_rawEntity, ref component, field, value, kind);
+        => Held.Write(_rawEntity, ref component, field, value, kind);
 
     /// <summary>Whether the game may report this value, which is what a collection asks before changing.</summary>
     /// <returns><c>false</c> when the write does not belong on this side.</returns>
     public bool Mirrors<TComponent, TValue>(Field<TComponent, TValue> field)
         where TComponent : struct, IComponent
-        => _api!.Mirrors(_rawEntity, in GetComponent<TComponent>(), field);
+        => Held.Mirrors(_rawEntity, in GetComponent<TComponent>(), field);
 
     /// <summary>Writes the whole component, which is what moves it in the index kept on it.</summary>
     public void ReplaceIndexed<TComponent, TKey>(in TComponent component)
         where TComponent : struct, IIndexedComponent<TKey>
-        => _api!.ReplaceIndexed<TComponent, TKey>(_rawEntity, component);
+        => Held.ReplaceIndexed<TComponent, TKey>(_rawEntity, component);
 
     /// <summary>The handle behind an archetype or mixin struct.</summary>
     public static EntityHandle Of<T>(in T archetype)
@@ -143,7 +148,10 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ComponentRef Locate<T>() where T : struct, IComponent
-        => _api!.Locate(_rawEntity, ComponentIds<T>.For(_api));
+    {
+        var api = Held;
+        return api.Locate(_rawEntity, ComponentIds<T>.For(api));
+    }
 
     private ComponentNotFoundException Missing<T>()
         => new($"Entity {_rawEntity.Id} is gone or does not carry {typeof(T).Name}.");

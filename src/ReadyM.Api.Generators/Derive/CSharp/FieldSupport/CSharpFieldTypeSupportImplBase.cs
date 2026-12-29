@@ -236,11 +236,21 @@ internal abstract class CSharpFieldTypeSupportImplBase : ICSharpFieldTypeSupport
     protected virtual void EmitSerializeBodyInner(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
         => context.EmitSerializeVar(context.State.CurrentVar, symbol);
 
-    public void EmitDeserializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool resolveConflicts)
+    public virtual string EmitDeserializeTarget(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
+    {
+        var tempVar = context.MethodState.NewVarName("temp");
+        context.AppendLine($"{FullyQualifiedTypeName(symbol)} {tempVar} = default;");
+        return tempVar;
+    }
+
+    public virtual void EmitDeserializeBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target)
+        => context.EmitDeserializeVar(target, symbol);
+
+    public void EmitAssignReadBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target, bool resolveConflicts)
     {
         if (!resolveConflicts)
         {
-            EmitDeserializeBodyInner(symbol, context, false);
+            EmitAssignRead(symbol, context, target);
             return;
         }
 
@@ -250,35 +260,18 @@ internal abstract class CSharpFieldTypeSupportImplBase : ICSharpFieldTypeSupport
 
         using (context.WithCodeBlock())
         {
-            EmitDeserializeBodyInner(symbol, context, false);
+            EmitAssignRead(symbol, context, target);
 
             context.EmitConflict.EmitNotifyChanged(symbol, context.EmitConflictContext);
         }
-
-        context.AppendLine("else");
-
-        using (context.WithCodeBlock())
-        {
-            EmitDeserializeBodyInner(symbol, context, true);
-        }
     }
 
-    protected virtual void EmitDeserializeBodyInner(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool skip)
+    protected virtual void EmitAssignRead(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target)
     {
-        var tempVar = context.MethodState.NewVarName("temp");
-        using (context.WithCurrent(tempVar, symbol))
-        {
-            context.AppendLine($"{FullyQualifiedTypeName(symbol)} {tempVar} = default;");
-            context.EmitDeserializeVar(context.State.CurrentVar, symbol);
-
-            if (!skip)
-            {
-                if (context.Member.AccessorSettings.BoolAccessors)
-                    context.AppendLine($"{context.Member.GeneratedPropertyName} = {tempVar} != 0;");
-                else
-                    context.AppendLine($"{context.Member.GeneratedPropertyName} = {tempVar};");
-            }
-        }
+        if (context.Member.AccessorSettings.BoolAccessors)
+            context.AppendLine($"{context.Member.GeneratedPropertyName} = {target} != 0;");
+        else
+            context.AppendLine($"{context.Member.GeneratedPropertyName} = {target};");
     }
 
     public virtual void EmitWriteDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context)
@@ -293,7 +286,7 @@ internal abstract class CSharpFieldTypeSupportImplBase : ICSharpFieldTypeSupport
         }
     }
 
-    public virtual void EmitReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, bool resolveConflicts)
+    public void EmitReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target)
     {
         context.Append("if ");
         EmitDirtyCheck(symbol, context, forceParen: true);
@@ -301,7 +294,19 @@ internal abstract class CSharpFieldTypeSupportImplBase : ICSharpFieldTypeSupport
 
         using (context.WithCodeBlock())
         {
-            EmitDeserializeBody(symbol, context, resolveConflicts);
+            EmitDeserializeBody(symbol, context, target);
+        }
+    }
+
+    public void EmitAssignReadDeltaBody(ITypeSymbol symbol, CSharpEmitFieldSupportContext context, string target, bool resolveConflicts)
+    {
+        context.Append("if ");
+        EmitDirtyCheck(symbol, context, forceParen: true);
+        context.AppendLine();
+
+        using (context.WithCodeBlock())
+        {
+            EmitAssignReadBody(symbol, context, target, resolveConflicts);
         }
     }
 

@@ -9,7 +9,6 @@ using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Systems;
-using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Archetypes;
@@ -67,8 +66,6 @@ public class RpcEntitySerializationTests : IDisposable
 
         // The handlers as DI late-binds them: what they look entity parameters up in, and where a skip is reported
         _container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
-        _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
-        _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         _container.RegisterSingleton<ReceiveSystem>();
         RpcBase.Register<Handlers>(_container);
@@ -106,7 +103,7 @@ public class RpcEntitySerializationTests : IDisposable
         var rig = Entities.Create<Rig>();
         var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, message, out Rig found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found).RawEntity);
     }
 
@@ -117,7 +114,7 @@ public class RpcEntitySerializationTests : IDisposable
         var rig = Entities.Create<Rig>();
         var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, message, out Telemetry found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, message, out Telemetry found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found).RawEntity);
     }
 
@@ -126,7 +123,7 @@ public class RpcEntitySerializationTests : IDisposable
     {
         var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)null, "rig"));
 
-        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc.Entities, Rpc.Logger, message, out Rig? found, "OnRig", "rig"));
         Assert.Null(found);
         Assert.Empty(_warnings.Messages);
     }
@@ -137,7 +134,7 @@ public class RpcEntitySerializationTests : IDisposable
         var rig = Entities.Create<Rig>();
         var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)rig, "rig"));
 
-        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc.Entities, Rpc.Logger, message, out Rig? found, "OnRig", "rig"));
         Assert.Equal(EntityHandle.Of(rig).RawEntity, EntityHandle.Of(found!.Value).RawEntity);
     }
 
@@ -153,8 +150,8 @@ public class RpcEntitySerializationTests : IDisposable
             w.Put(42);
         });
 
-        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc, reader, out Rig? _, "OnRig", "none"));
-        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
+        Assert.True(RpcEntitySerializationHelper.TryReadOptional(Rpc.Entities, Rpc.Logger, reader, out Rig? _, "OnRig", "none"));
+        Assert.True(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, reader, out Rig _, "OnRig", "rig"));
         Assert.Equal(42, reader.GetInt());
     }
 
@@ -170,7 +167,7 @@ public class RpcEntitySerializationTests : IDisposable
         });
         Entities.Delete(rig);
 
-        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, reader, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, reader, out Rig _, "OnRig", "rig"));
         Assert.Equal(42, reader.GetInt());
     }
 
@@ -182,7 +179,7 @@ public class RpcEntitySerializationTests : IDisposable
         var rig = Entities.Create<Rig>();
         var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
 
-        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Signpost _, "OnSign", "post"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, message, out Signpost _, "OnSign", "post"));
         Assert.Contains(_warnings.Messages, m => m.Contains("OnSign") && m.Contains("post") && m.Contains(nameof(Signpost)));
     }
 
@@ -193,7 +190,7 @@ public class RpcEntitySerializationTests : IDisposable
         var message = Sent(w => RpcEntitySerializationHelper.Write(w, rig, "rig"));
         Entities.Delete(rig);
 
-        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, message, out Rig _, "OnRig", "rig"));
         Assert.Single(_warnings.Messages);
     }
 
@@ -204,7 +201,7 @@ public class RpcEntitySerializationTests : IDisposable
         var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)rig, "rig"));
         Entities.Delete(rig);
 
-        Assert.False(RpcEntitySerializationHelper.TryReadOptional(Rpc, message, out Rig? found, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryReadOptional(Rpc.Entities, Rpc.Logger, message, out Rig? found, "OnRig", "rig"));
         Assert.Null(found);
         Assert.Single(_warnings.Messages);
     }
@@ -215,7 +212,7 @@ public class RpcEntitySerializationTests : IDisposable
     {
         var message = Sent(w => RpcEntitySerializationHelper.WriteOptional(w, (Rig?)null, "rig"));
 
-        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc, message, out Rig _, "OnRig", "rig"));
+        Assert.False(RpcEntitySerializationHelper.TryRead(Rpc.Entities, Rpc.Logger, message, out Rig _, "OnRig", "rig"));
         Assert.Single(_warnings.Messages);
     }
 

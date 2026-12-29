@@ -13,14 +13,14 @@ internal sealed class QuantizedNetDataSerializationCodec(ICSharpSerializationCod
         => context.AppendLine(quantization.WriteStatement(context.State.CurrentVar));
 
     public void ReadPrimitive(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar} = {quantization.ReadExpression(context.State.CurrentType)};");
+        => context.AppendLine($"ok &= {quantization.TryReadExpression(context.State.CurrentVar, context.State.CurrentType)};");
 
     // Only a float or a vector field is quantized, and of those the vector is the one that writes itself
     public void WriteSerializable(CSharpEmitSerializeContext context)
         => context.AppendLine(quantization.WriteStatement(context.State.CurrentVar));
 
     public void ReadSerializable(CSharpEmitDeserializeContext context)
-        => context.AppendLine($"{context.State.CurrentVar} = {quantization.ReadExpression(context.State.CurrentType)};");
+        => context.AppendLine($"ok &= {quantization.TryReadExpression(context.State.CurrentVar, context.State.CurrentType)};");
 
     public void WriteEnum(CSharpEmitSerializeContext context) => inner.WriteEnum(context);
     public void ReadEnum(CSharpEmitDeserializeContext context) => inner.ReadEnum(context);

@@ -65,14 +65,17 @@ public sealed unsafe class ModStoredEntityTests : IDisposable
     }
 
     private void Read(bool delta, byte[] message, bool apply)
+        => Assert.Equal(message.Length, ReadBytes(delta, message, apply));
+
+    private int ReadBytes(bool delta, byte[] message, bool apply)
     {
         var heap = apply ? Heap : IntPtr.Zero;
-        fixed (byte* bytes = message)
+        // An empty array has no address to take
+        fixed (byte* bytes = message.Length == 0 ? new byte[1] : message)
         {
-            var read = delta
+            return delta
                 ? Marshal.GetDelegateForFunctionPointer<ReadDeltaDelegate>(_component.ReadDelta)(heap, 0, bytes, message.Length, 0, 1, 0, 0, 0)
                 : Marshal.GetDelegateForFunctionPointer<ReadSnapshotDelegate>(_component.ReadSnapshot)(heap, 0, bytes, message.Length);
-            Assert.Equal(message.Length, read);
         }
     }
 
@@ -126,6 +129,28 @@ public sealed unsafe class ModStoredEntityTests : IDisposable
         Read(delta, Naming(delta, Id), apply: false);
 
         Assert.Equal(0, _entities.Lookups);
+        Assert.Empty(_log.Inner.Errors);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_message_cut_anywhere_answers_minus_one_and_leaves_the_component_as_it_was(bool delta)
+    {
+        // The whole message first: what is missing from a short one must not come from it
+        _entities.Add(Id, Entity);
+        var message = Naming(delta, Id);
+        Read(delta, message, apply: true);
+        var before = RawEntities.From(99, 1);
+        _heap.GetRef(0).Target = before;
+
+        for (var length = 0; length < message.Length; length++)
+        {
+            Assert.Equal(-1, ReadBytes(delta, message[..length], apply: true));
+            Assert.Equal(-1, ReadBytes(delta, message[..length], apply: false));
+            Assert.Equal(before, Stored);
+        }
+
         Assert.Empty(_log.Inner.Errors);
     }
 

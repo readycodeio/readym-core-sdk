@@ -16,4 +16,17 @@ public static class NetDataReaderExtensions
         if (reader is NetPacketReader message)
             message.Recycle();
     }
+
+    /// <summary>
+    /// Reads how many items follow. False when the count is negative or larger than the bytes left, since an item takes at least
+    /// one: whoever reads them can then allocate for that many.
+    /// </summary>
+    public static bool TryGetCount(this NetDataReader reader, out int count)
+    {
+        if (reader.TryGetInt(out count) && count >= 0 && count <= reader.AvailableBytes)
+            return true;
+
+        count = 0;
+        return false;
+    }
 }
