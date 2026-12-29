@@ -449,11 +449,11 @@ public sealed class RpcArgumentTests : IDisposable
             var receive = new ReceiveSystem(Log);
             _frames = new SystemRoot(store);
             _frames.Add(receive);
-            Client.LateBind(_toServer, null!, new StubInternedStrings(), networked, api, Log, receive.Scheduler);
+            Client.LateBind(_toServer, new StubInternedStrings(), networked, api, Log, receive.Scheduler);
             Client.OnScopeStart();
 
             _rpc = _toClient.CreateRpcApi(Log);
-            Server.LateBind(_rpc, null!, new StubInternedStrings(), networked, api, Log);
+            Server.LateBind(_rpc, new StubInternedStrings(), networked, api, Log);
             Server.OnScopeStart();
         }
 

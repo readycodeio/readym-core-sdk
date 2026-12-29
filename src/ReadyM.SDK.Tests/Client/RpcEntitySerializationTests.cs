@@ -9,7 +9,6 @@ using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Systems;
-using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Archetypes;
@@ -67,8 +66,6 @@ public class RpcEntitySerializationTests : IDisposable
 
         // The handlers as DI late-binds them: what they look entity parameters up in, and where a skip is reported
         _container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
-        _container.RegisterSingleton<IRelaySerializerRegistration, DefaultRelaySerializerRegistration>();
-        _container.RegisterSingleton<IRelaySerializer, RelaySerializer>();
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         _container.RegisterSingleton<ReceiveSystem>();
         RpcBase.Register<Handlers>(_container);

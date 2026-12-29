@@ -18,7 +18,7 @@ namespace ReadyM.Api.Multiplayer.RPC;
 /// Base class for all client RPC handlers.
 /// </summary>
 /// <remarks>
-/// DI hands a handler class out with RelayClient, Serializer, SerializationContext, Entities, Logger and the
+/// DI hands a handler class out with RelayClient, SerializationContext, Entities, Logger and the
 /// scheduler set by LateBind; they are not set inside the class's own constructor, and a class built with new has none of them.
 /// </remarks>
 public abstract class RpcBase : IHostedService
@@ -26,10 +26,6 @@ public abstract class RpcBase : IHostedService
     /// <summary>RPC client to use for sending RPCs.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     protected IRpcClient RelayClient { get; private set; } = null!;
-
-    /// <summary>Serializer to use for serializing RPC parameters.</summary>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    protected IRelaySerializer Serializer { get; private set; } = null!;
 
     /// <summary>What RPC parameters are written and read with.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -47,7 +43,6 @@ public abstract class RpcBase : IHostedService
     /// <summary>Hands the class what its author left out of its constructor, right after DI built it.</summary>
     internal void LateBind(
         IRpcClient relayClient,
-        IRelaySerializer serializer,
         IInternedStringIndex internedStrings,
         INetworkedEntityManager networkedEntities,
         IEntityApi entities,
@@ -55,7 +50,6 @@ public abstract class RpcBase : IHostedService
         PendingActionScheduler<CommandBufferSynced> scheduler)
     {
         RelayClient = relayClient;
-        Serializer = serializer;
         SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
@@ -66,7 +60,7 @@ public abstract class RpcBase : IHostedService
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void Register<THandlers>(IDependencyContainer services) where THandlers : RpcBase
         => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
-            r.Resolve<IRpcClient>(), r.Resolve<IRelaySerializer>(), r.Resolve<IInternedStringIndex>(),
+            r.Resolve<IRpcClient>(), r.Resolve<IInternedStringIndex>(),
             r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
             r.Resolve<ReceiveSystem>().Scheduler));
 
