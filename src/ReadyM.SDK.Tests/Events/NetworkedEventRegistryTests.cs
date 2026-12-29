@@ -141,8 +141,9 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         container.RegisterSingleton<INetworkedEventEntityReader>(
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()));
-        container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(
-            new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
+        var ecs = new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger());
+        ecs.SetThread(Thread.CurrentThread);
+        container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(ecs);
         container.RegisterSingleton(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())));
         container.RegisterSingleton<ServerNetworkedEventScopes>();
         container.RegisterSingleton<ServerNetworkedEventPolicy>();

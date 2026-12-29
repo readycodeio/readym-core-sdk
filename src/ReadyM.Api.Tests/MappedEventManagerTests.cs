@@ -29,8 +29,8 @@ public class MappedEventManagerTests
     private static int NativeEventId()
         => new NativeComponentRegistry([new TestEventsRegistration()]).GetComponentTypes().IndexOf(typeof(NativeEvent));
 
-    /// <param name="ecsThread">The thread the ECS runs on; with none yet, an ECS handler runs at once.</param>
-    private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager(Thread? ecsThread)
+    // The test runs on the ECS thread
+    private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager()
     {
         var container = new Container(rules =>
             rules.With(FactoryMethod.ConstructorWithResolvableArguments)
@@ -65,7 +65,7 @@ public class MappedEventManagerTests
         container.Register<IMappedEntityManager<IntPtr>, MappedEntityManager<IntPtr>>();
 
         var ecsScheduler = new PendingActionUpdater<CommandBufferSynced>(null!, container.Resolve<ILogger>());
-        ecsScheduler.SetThread(ecsThread);
+        ecsScheduler.SetThread(Thread.CurrentThread);
         container.RegisterInstance<PendingActionScheduler<CommandBufferSynced>>(ecsScheduler);
 
         return (container.Resolve<NativeMappedEventManager>(), ecsScheduler);
@@ -98,7 +98,7 @@ public class MappedEventManagerTests
     public void ReactsToEcsEvents()
     {
         // Arrange
-        var (manager, _) = GetManager(ecsThread: null);
+        var (manager, _) = GetManager();
         var ecsHandled = false;
 
         manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
@@ -124,7 +124,7 @@ public class MappedEventManagerTests
     public void ReactsToGameEvents()
     {
         // Arrange
-        var (manager, _) = GetManager(ecsThread: null);
+        var (manager, _) = GetManager();
         var handled = false;
 
         manager.RegisterGameEventHandler<ManagedEvent>(ev =>
@@ -150,7 +150,7 @@ public class MappedEventManagerTests
     public void ReactsToBothEvents()
     {
         // Arrange
-        var (manager, _) = GetManager(ecsThread: null);
+        var (manager, _) = GetManager();
         var ecsHandled = false;
         var gameHandled = false;
 
@@ -182,7 +182,7 @@ public class MappedEventManagerTests
     public void ReactsToNativeEcsEvents()
     {
         // Arrange
-        var (manager, _) = GetManager(ecsThread: null);
+        var (manager, _) = GetManager();
         var ecsHandled = false;
 
         manager.RegisterEcsEventHandler<NativeEvent>(ev =>
@@ -219,7 +219,7 @@ public class MappedEventManagerTests
     public void ReactsToNativeEcsEventsAsManaged()
     {
         // Arrange
-        var (manager, _) = GetManager(ecsThread: null);
+        var (manager, _) = GetManager();
         var ecsHandled = false;
 
         manager.RegisterEcsEventHandler<NativeEvent>(ev =>
@@ -245,7 +245,7 @@ public class MappedEventManagerTests
     [Fact]
     public void An_ecs_handler_notified_from_another_thread_runs_on_the_ecs_threads_next_update()
     {
-        var (manager, ecsScheduler) = GetManager(Thread.CurrentThread);
+        var (manager, ecsScheduler) = GetManager();
         Thread? ranOn = null;
 
         manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
@@ -269,7 +269,7 @@ public class MappedEventManagerTests
     [Fact]
     public void An_ecs_handler_notified_on_the_ecs_thread_runs_at_once()
     {
-        var (manager, _) = GetManager(Thread.CurrentThread);
+        var (manager, _) = GetManager();
         var handled = false;
 
         manager.RegisterEcsEventHandler<ManagedEvent>(_ => handled = true);
@@ -285,7 +285,7 @@ public class MappedEventManagerTests
     [Fact]
     public void A_deferred_ecs_handler_cannot_invoke_its_event_back_into_the_game()
     {
-        var (manager, ecsScheduler) = GetManager(Thread.CurrentThread);
+        var (manager, ecsScheduler) = GetManager();
         bool? invokedInGame = null;
 
         manager.RegisterGameEventHandler<ManagedEvent>(_ => Assert.Fail("The event looped back into the game."));
@@ -302,7 +302,7 @@ public class MappedEventManagerTests
     [Fact]
     public void A_native_ecs_event_is_read_at_once_and_handled_on_the_ecs_thread()
     {
-        var (manager, ecsScheduler) = GetManager(Thread.CurrentThread);
+        var (manager, ecsScheduler) = GetManager();
         int? handledValue = null;
 
         manager.RegisterEcsEventHandler<NativeEvent>(ev => handledValue = ev.IntValue);

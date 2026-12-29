@@ -11,11 +11,20 @@ internal abstract class PendingActionSchedulerBase
 
     protected Thread? thread;
 
+    // A thread was set and then cleared, so nothing runs what is scheduled from now on
+    protected bool ended;
+
     public void EnsureThread()
     {
-        if (thread != null && thread != Thread.CurrentThread)
+        if (thread == null)
+            throw MakeNoThreadException();
+
+        if (thread != Thread.CurrentThread)
             throw new InvalidOperationException($"This call should be made from the thread that created the scheduler. Expected: {thread}, Actual: {Thread.CurrentThread}");
     }
+
+    protected InvalidOperationException MakeNoThreadException()
+        => new(ended ? "The scheduler's thread has ended." : "The scheduler has no thread yet.");
 
     public abstract bool Update();
 

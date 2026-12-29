@@ -37,7 +37,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     private readonly List<string> _ran = [];
 
-    /// <summary>The ECS thread's scheduler. With no thread set, as in most tests, what it is handed runs at once.</summary>
+    /// <summary>The scheduler of the ECS thread, which is the test's: what the test hands it itself runs at once.</summary>
     private readonly PendingActionUpdater<CommandBufferSynced> _ecs = new(null!, new FailOnErrorLogger());
 
     /// <summary>What a mod's generated handler set is, as the coordinator sees it.</summary>
@@ -130,7 +130,11 @@ public class NetworkedEventCoordinatorTests : IDisposable
     private readonly FakeRelay _world = new();
 
     // No shape is created here, so the harness's own assembly, which declares none, is enough
-    public NetworkedEventCoordinatorTests() => _world.RegisterShapes(typeof(FakeRelay).Assembly);
+    public NetworkedEventCoordinatorTests()
+    {
+        _world.RegisterShapes(typeof(FakeRelay).Assembly);
+        _ecs.SetThread(Thread.CurrentThread);
+    }
 
     private readonly FakeRpcRelay _rpc = new();
 
@@ -494,7 +498,6 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_client_runs_handlers_on_the_ecs_thread_whichever_thread_delivered_the_event()
     {
-        _ecs.SetThread(Thread.CurrentThread);
         var mod = new Handlers("A", _ran);
         var (_, relay) = OnClient(mod);
 

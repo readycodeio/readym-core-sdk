@@ -24,6 +24,7 @@ internal abstract class SchedulerSystemBase(ILogger logger) : BaseSystem
 
     protected override void OnRemoveStore(EntityStore store)
     {
+        _scheduler.SetThread(null);
         _scheduler.SetContext(null!);
         _commandBuffer!.ReturnBuffer();
         _commandBuffer = null;

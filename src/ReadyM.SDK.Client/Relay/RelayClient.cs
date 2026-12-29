@@ -465,6 +465,9 @@ internal class RelayClient : IRelayClient
                 _logger.LogError(ex, "Unhandled exception in client thread");
             }
         }
+
+        // By the loop itself, which may still be running when another thread calls Stop
+        _scheduler.SetThread(null);
     }
 
     public void Stop()
@@ -476,7 +479,6 @@ internal class RelayClient : IRelayClient
         }
 
         _isRunning = false;
-        _scheduler.SetThread(null);
 
         _logger.LogDebug("Stopping on {Host}:{Port}...", _host, _port);
 

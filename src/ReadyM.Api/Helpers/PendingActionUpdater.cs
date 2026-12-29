@@ -10,6 +10,10 @@ internal class PendingActionUpdater<TContext>(TContext context, ILogger logger) 
     public Thread? Thread
         => thread;
 
+    /// <summary>The thread was cleared: what is scheduled from now on is dropped with a warning.</summary>
+    public bool HasEnded
+        => ended;
+
     private bool _insideUpdate;
 
     public override bool Update()
@@ -31,11 +35,13 @@ internal class PendingActionUpdater<TContext>(TContext context, ILogger logger) 
 
             for (var i = 0; i < queueCount; i++)
             {
-                var group = _oldQueue[i];
+                if (_oldQueue[i] is not { } group)
+                    break; // The action before it cleared the thread, which dropped the rest
+
                 _oldQueue[i] = null;
                 try
                 {
-                    group!.Update();
+                    group.Update();
                 }
                 catch (Exception ex)
                 {
@@ -52,8 +58,27 @@ internal class PendingActionUpdater<TContext>(TContext context, ILogger logger) 
         }
     }
 
+    /// <summary>
+    /// Until the first thread is set, work is queued for it. Null says that the thread runs nothing any more: what is still
+    /// queued is dropped with a warning, and whoever waits for some of it gets an exception.
+    /// </summary>
     public void SetThread(Thread? newThread)
     {
-        thread = newThread;
+        EnterLock();
+        try
+        {
+            if (newThread == null && ended)
+                return;
+
+            thread = newThread;
+            ended = newThread == null;
+
+            if (ended)
+                DropQueue();
+        }
+        finally
+        {
+            ExitLock();
+        }
     }
 }
