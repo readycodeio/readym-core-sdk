@@ -28,7 +28,7 @@ public static class SyncExtensions
             ClientEntityApi api => api,
 
             // A handle with no api has nothing to ask.
-            null => throw new NullReferenceException($"{handle} holds no entity api"),
+            null => throw EntityHandle.NoEntity(),
 
             _ => throw new InvalidOperationException($"{handle} does not belong to a client world")
         };
