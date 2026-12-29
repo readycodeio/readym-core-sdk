@@ -377,6 +377,42 @@ public sealed class RpcArgumentTests : IDisposable
             AssertMaps(toServer, 0, new() { [1] = 2 }, new() { ["here"] = Vector3.One });
     }
 
+    public static TheoryData<bool, int> ImpossibleCounts => new()
+    {
+        { true, -1 }, { true, int.MinValue }, { true, 1_000 }, { true, int.MaxValue },
+        { false, -1 }, { false, int.MinValue }, { false, 1_000 }, { false, int.MaxValue },
+    };
+
+    /// <summary>Each collection in turn has a count no message can hold. Nothing grows for it.</summary>
+    [Theory]
+    [MemberData(nameof(ImpossibleCounts))]
+    public void A_collection_with_an_impossible_count_never_reaches_a_handler(bool toServer, int count)
+    {
+        // A list of one item and an empty one, so the counts are 8, 4 and 4 bytes from each other
+        _world.SendLists(toServer, [1], [], [], carry: false);
+        var lists = _world.Sent(toServer);
+        _world.SendMaps(toServer, [], new Dictionary<string, Vector3>(), carry: false);
+        var maps = _world.Sent(toServer);
+
+        foreach (var (sent, offset) in new[] { (lists, 0), (lists, 8), (lists, 12), (maps, 0), (maps, 4) })
+        {
+            var message = sent.Arguments.ToArray();
+            BitConverter.GetBytes(count).CopyTo(message, offset);
+            _world.Log.Entries.Clear();
+
+            _world.Deliver(toServer, sent.Code, message);
+
+            Assert.Contains("the message is cut short or broken", Assert.Single(_world.Log.Entries).Message);
+        }
+
+        Assert.Empty(_world.Received(toServer).Calls);
+        object handlers = toServer ? _world.Server : _world.Client;
+        Assert.InRange(Field<NativeList<int>>(handlers, "__Lists_numbers").Capacity, 0, 8);
+        Assert.Equal(0, Field<List<string>>(handlers, "__Lists_words").Capacity);
+        Assert.Equal(0, Field<List<Parcel>>(handlers, "__Lists_parcels").Capacity);
+        Assert.Equal(0, Field<Dictionary<string, Vector3>>(handlers, "__Maps_places").Capacity);
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     private static int Id(in Courier courier) => EntityHandle.Of(courier).Id;

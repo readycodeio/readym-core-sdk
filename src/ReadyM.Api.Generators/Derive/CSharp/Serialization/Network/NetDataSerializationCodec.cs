@@ -70,7 +70,7 @@ internal sealed class NetDataSerializationCodec(
     {
         var indexVar = context.MethodState.NewVarName("index");
         var countVar = context.MethodState.NewVarName("count");
-        context.AppendLine($"{ok} &= {reader}.TryGetInt(out var {countVar});");
+        context.AppendLine($"{ok} &= {reader}.TryGetCount(out var {countVar});");
         context.AppendLine($"{targetVar}.Clear();");
         context.AppendLine($"for (var {indexVar} = 0; {ok} && {indexVar} < {countVar}; {indexVar}++)");
         using (context.WithCodeBlock())
@@ -107,7 +107,7 @@ internal sealed class NetDataSerializationCodec(
     {
         var indexVar = context.MethodState.NewVarName("index");
         var countVar = context.MethodState.NewVarName("count");
-        context.AppendLine($"{ok} &= {reader}.TryGetInt(out var {countVar});");
+        context.AppendLine($"{ok} &= {reader}.TryGetCount(out var {countVar});");
         context.AppendLine($"{targetVar}.Clear();");
         context.AppendLine($"for (var {indexVar} = 0; {ok} && {indexVar} < {countVar}; {indexVar}++)");
         using (context.WithCodeBlock())
