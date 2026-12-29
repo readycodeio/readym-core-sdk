@@ -1,3 +1,4 @@
+using System.Numerics;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
@@ -126,15 +127,42 @@ public sealed class PeerRpcTests : IDisposable
         Assert.Empty(_world.Log.Entries);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_message_cut_anywhere_never_reaches_a_handler(bool lists)
+    private static readonly PlayerId Somebody = new(4000);
+    private static readonly Address SomebodysAddress = new() { Player = Somebody };
+    private static readonly Nullables SomeMembers = new() { Whole = 1, Three = Vector3.One, Player = Somebody, To = SomebodysAddress, Text = "" };
+
+    private void SendNullables()
+        => _sender.SendPeerNullables(7, Somebody, Vector3.One, Urgency.High, SomebodysAddress, SomeMembers, [1, null], "note", 42);
+
+    [Fact]
+    public void Nullables_arrive_with_and_without_a_value()
     {
-        if (lists)
-            SendLists([1, 2], ["a", "bc"]);
-        else
-            _sender.SendPeerCouriers(Spawn(), Spawn(), Spawn(), 42);
+        SendNullables();
+        Deliver(Sent());
+        _sender.SendPeerNullables(null, null, null, null, null, default, null, null, 42);
+        Deliver(Sent());
+
+        Assert.Equal(
+            [
+                [Sender, 7, Somebody, Vector3.One, Urgency.High, SomebodysAddress, SomeMembers, new List<int?> { 1, null }, "note", 42],
+                [Sender, null, null, null, null, null, new Nullables { Text = "" }, new List<int?>(), "", 42],
+            ],
+            _receiver.Received.Calls);
+        Assert.Empty(_world.Log.Entries);
+    }
+
+    [Theory]
+    [InlineData("PeerLists")]
+    [InlineData("PeerCouriers")]
+    [InlineData("PeerNullables")]
+    public void A_message_cut_anywhere_never_reaches_a_handler(string rpc)
+    {
+        switch (rpc)
+        {
+            case "PeerLists": SendLists([1, 2], ["a", "bc"]); break;
+            case "PeerCouriers": _sender.SendPeerCouriers(Spawn(), Spawn(), Spawn(), 42); break;
+            case "PeerNullables": SendNullables(); break;
+        }
 
         var message = Sent();
         for (var length = HeaderLength(message); length < message.Length; length++)
@@ -144,7 +172,7 @@ public sealed class PeerRpcTests : IDisposable
 
             var entry = Assert.Single(_world.Log.Entries);
             Assert.Equal(LogLevel.Error, entry.Level);
-            Assert.Contains($"Dropped {(lists ? "PeerLists" : "PeerCouriers")} from player {Sender} for {nameof(PeerHandlers)}.", entry.Message);
+            Assert.Contains($"Dropped {rpc} from player {Sender} for {nameof(PeerHandlers)}.", entry.Message);
         }
 
         Assert.Empty(_receiver.Received.Calls);
@@ -173,6 +201,10 @@ public sealed partial class PeerHandlers : RpcBase
 
         Received.Add(sender, string.Join(",", copied), string.Join(",", words), after);
     }
+
+    partial void OnPeerNullables(PlayerId sender, int? number, PlayerId? player, Vector3? at, Urgency? urgency, Address? to, Nullables value,
+        IReadOnlyList<int?>? numbers, string? note, int after)
+        => Received.Add(sender, number, player, at, urgency, to, value, numbers!.ToList(), note, after);
 
     private static int? IdOf(in Courier courier) => courier.IsValid ? EntityHandle.Of(courier).Id : null;
 }

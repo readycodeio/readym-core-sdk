@@ -130,6 +130,137 @@ public sealed class RpcArgumentTests : IDisposable
         Assert.Empty(_world.Log.Entries);
     }
 
+    // -- nullables -----------------------------------------------------------------------------------
+
+    /// <summary>A value of every kind there is a nullable of, by its parameter of NullableParameters. An entity's is spawned.</summary>
+    private static readonly Dictionary<string, object> Kinds = new()
+    {
+        ["flag"] = true,
+        ["small"] = (byte)200,
+        ["signed"] = (sbyte)-100,
+        ["number"] = (short)-30000,
+        ["count"] = (ushort)60000,
+        ["whole"] = -2_000_000_000,
+        ["natural"] = 4_000_000_000u,
+        ["big"] = long.MinValue,
+        ["biggest"] = ulong.MaxValue,
+        ["real"] = 1.5f,
+        ["precise"] = -2.25,
+        ["letter"] = '\u017c',
+        ["text"] = "text",
+        ["urgency"] = Urgency.High,
+        ["two"] = new Vector2(1, 2),
+        ["three"] = new Vector3(1, 2, 3),
+        ["four"] = new Vector4(1, 2, 3, 4),
+        ["name"] = new NativeString64("name", true),
+        ["title"] = new NativeString256("title", false),
+        ["player"] = UnknownPlayer,
+        ["area"] = UnknownArea,
+        ["cell"] = UnknownCell,
+        ["dimension"] = UnknownDimension,
+        ["archetype"] = new ArchetypeId(7),
+        ["fullArea"] = Nowhere.FullArea,
+        ["fullCell"] = Nowhere.FullCell,
+        ["to"] = Nowhere,
+    };
+
+    public static IEnumerable<object[]> EveryKind
+        => new[] { true, false }.SelectMany(toServer => Kinds.Keys.Append("entity").Select(kind => new object[] { toServer, kind }));
+
+    [Theory]
+    [MemberData(nameof(EveryKind))]
+    public void A_nullable_of_every_kind_arrives_alone_among_nulls(bool toServer, string kind)
+    {
+        var values = new Dictionary<string, object> { [kind] = kind == "entity" ? SpawnedEntity() : Kinds[kind] };
+
+        AssertNullables(toServer, values);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Nullables_that_are_all_null_arrive_so(bool toServer) => AssertNullables(toServer, []);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Nullables_that_are_all_there_arrive_as_sent(bool toServer)
+        => AssertNullables(toServer, new(Kinds) { ["entity"] = SpawnedEntity() });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_nullable_that_is_the_default_value_does_not_arrive_as_null(bool toServer)
+        => AssertNullables(toServer, Kinds.ToDictionary(
+            kind => kind.Key, kind => kind.Value is string ? "" : Activator.CreateInstance(kind.Value.GetType())!));
+
+    /// <summary>Of what it holds, only a null string arrives as another, an empty one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Nullable_items_arrive_as_sent(bool toServer)
+    {
+        SendNullableItems(toServer);
+        _world.Carry(toServer);
+
+        AssertNullableItems(toServer);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_nullable_collection_that_is_null_arrives_empty(bool toServer)
+    {
+        if (toServer)
+            _world.Client.SendNullableItems([null], null, null, null, null, 42);
+        else
+            _world.Server.SendNullableItems(World.Me, [null], null, null, null, null, 42);
+        _world.Carry(toServer);
+
+        AssertCall(toServer, new List<int?> { null }, new List<Parcel?>(), new Dictionary<string, Vector3?>(), new List<string>(),
+            new Dictionary<int, string>(), 42);
+    }
+
+    private object SpawnedEntity() => EntityHandle.Of(_world.Spawn<Courier>()).RawEntity;
+
+    /// <summary>Sends these with every other one null, as parameters, then as the members of a value and of a nullable one.</summary>
+    private void AssertNullables(bool toServer, Dictionary<string, object> values)
+    {
+        _world.SendNullableParameters(toServer, values);
+        _world.SendNullableMembers(toServer, values, there: true);
+        _world.SendNullableMembers(toServer, values, there: false);
+
+        var arrived = new Dictionary<string, object>(values);
+        arrived.TryAdd("text", string.Empty);
+        var members = World.MembersOf(arrived);
+        object?[][] calls = [World.ParametersOf(arrived), [members, members, 42], [members, null, 42]];
+        Assert.Equal(calls.Select(call => call.Select(Comparable)), _world.Received(toServer).Calls.Select(call => call.Select(Comparable)));
+        Assert.Empty(_world.Log.Entries);
+    }
+
+    // A boxed RawEntity throws when it is compared
+    private static object? Comparable(object? argument) => argument switch
+    {
+        RawEntity entity => entity.ToString(),
+        Nullables members => typeof(Nullables).GetFields().Select(field => Comparable(field.GetValue(members))).ToList(),
+        _ => argument,
+    };
+
+    private void SendNullableItems(bool toServer)
+    {
+        var places = new Dictionary<string, Vector3?> { ["here"] = Vector3.One, ["nowhere"] = null };
+        var names = new Dictionary<int, string?> { [1] = "one", [2] = null };
+        if (toServer)
+            _world.Client.SendNullableItems([1, null, 3], [null, ParcelOf(1)], places, ["a", null], names, 42);
+        else
+            _world.Server.SendNullableItems(World.Me, [1, null, 3], [null, ParcelOf(1)], places, ["a", null], names, 42);
+    }
+
+    private void AssertNullableItems(bool toServer)
+        => AssertCall(toServer, new List<int?> { 1, null, 3 }, new List<Parcel?> { null, ParcelOf(1) },
+            new Dictionary<string, Vector3?> { ["here"] = Vector3.One, ["nowhere"] = null }, new List<string> { "a", "" },
+            new Dictionary<int, string> { [1] = "one", [2] = "" }, 42);
+
     // -- collections ---------------------------------------------------------------------------------
 
     [Theory]
@@ -190,12 +321,12 @@ public sealed class RpcArgumentTests : IDisposable
     }
 
     /// <summary>
-    /// What the message, its reader and the way to the handler allocate is the same without a collection, given as many bytes.
+    /// What the message, its reader and the way to the handler allocate is the same without these, given as many bytes.
     /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Collections_received_again_allocate_nothing(bool toServer)
+    public void Collections_and_nullables_received_again_allocate_nothing(bool toServer)
     {
         const int count = 50;
         _world.SendNumbers(toServer, count);
@@ -209,8 +340,8 @@ public sealed class RpcArgumentTests : IDisposable
         var without = _world.AllocatedReceiving(toServer, plain.Code, padded);
 
         Assert.Equal(without, withCollections);
-        // Last items 49 and 49, the value 1 of key 1 in both dictionaries, and 42 after them; then 42 alone
-        Assert.Equal(World.Receptions * (49 + 1 + 49 + 1 + 42 + 42), _world.Received(toServer).Sum);
+        // Last items 49 and 49, the value 1 of key 1 in both dictionaries, 5 and null, items null and 7, and 42 after them; then 42 alone
+        Assert.Equal(World.Receptions * (49 + 1 + 49 + 1 + 5 + 1000 + 2000 + 7 + 42 + 42), _world.Received(toServer).Sum);
         Assert.Empty(_world.Log.Entries);
     }
 
@@ -347,6 +478,7 @@ public sealed class RpcArgumentTests : IDisposable
         => new[] { true, false }.SelectMany(toServer => new[]
         {
             "Primitives", "Values", "Ids", "Lists", "Maps", "Couriers", "DefaultCouriers", "SkippedCouriers", "ReportedCouriers",
+            "NullableParameters", "NullableMembers", "NullableItems",
         }.Select(rpc => new object[] { toServer, rpc }));
 
     /// <summary>Whatever the modes of its entities say, and with the message given back each time.</summary>
@@ -366,6 +498,9 @@ public sealed class RpcArgumentTests : IDisposable
             case "DefaultCouriers": _world.SendCouriers(toServer, Mode.Default, first, second, carry: false); break;
             case "SkippedCouriers": _world.SendCouriers(toServer, Mode.Skip, first, second, carry: false); break;
             case "ReportedCouriers": _world.SendCouriers(toServer, Mode.Report, first, second, carry: false); break;
+            case "NullableParameters": _world.SendNullableParameters(toServer, Kinds, carry: false); break;
+            case "NullableMembers": _world.SendNullableMembers(toServer, Kinds, there: true, carry: false); break;
+            case "NullableItems": SendNullableItems(toServer); break;
         }
 
         var (code, message) = _world.Sent(toServer);
@@ -390,6 +525,8 @@ public sealed class RpcArgumentTests : IDisposable
             AssertLists(toServer, 0, [1, 2], ["a", "bc"], [ParcelOf(1)]);
         if (rpc == "Maps")
             AssertMaps(toServer, 0, new() { [1] = 2 }, new() { ["here"] = Vector3.One });
+        if (rpc == "NullableItems")
+            AssertNullableItems(toServer);
     }
 
     public static TheoryData<bool, int> ImpossibleCounts => new()
@@ -590,7 +727,43 @@ public sealed class RpcArgumentTests : IDisposable
                 Server.SendPlain(Me, 42);
         }
 
-        /// <summary>Four collections that count up from 0.</summary>
+        /// <summary>What <c>NullableParameters</c> takes for these, with null for every other one.</summary>
+        public static object?[] ParametersOf(Dictionary<string, object> values)
+            => [.. typeof(ArgumentRpcContracts).GetMethod(nameof(ArgumentRpcContracts.NullableParameters))!.GetParameters()
+                .Select(parameter => parameter.Name == "after" ? 42 : values.GetValueOrDefault(parameter.Name!))];
+
+        public static Nullables MembersOf(Dictionary<string, object> values)
+        {
+            object members = default(Nullables);
+            foreach (var (name, value) in values)
+                typeof(Nullables).GetField(char.ToUpperInvariant(name[0]) + name[1..])!.SetValue(members, value);
+
+            return (Nullables)members;
+        }
+
+        public void SendNullableParameters(bool toServer, Dictionary<string, object> values, bool carry = true)
+        {
+            object?[] parameters = toServer ? ParametersOf(values) : [Me, .. ParametersOf(values)];
+            object sender = toServer ? Client : Server;
+            sender.GetType().GetMethod(nameof(Client.SendNullableParameters))!.Invoke(sender, parameters);
+
+            if (carry)
+                Carry(toServer);
+        }
+
+        public void SendNullableMembers(bool toServer, Dictionary<string, object> values, bool there, bool carry = true)
+        {
+            var members = MembersOf(values);
+            if (toServer)
+                Client.SendNullableMembers(members, there ? members : null, 42);
+            else
+                Server.SendNullableMembers(Me, members, there ? members : null, 42);
+
+            if (carry)
+                Carry(toServer);
+        }
+
+        /// <summary>Four collections that count up from 0, and nullables that are there and that are not.</summary>
         public void SendNumbers(bool toServer, int count)
         {
             using var nativeList = new NativeList<int>(count, AllocatorKind.Default);
@@ -604,9 +777,9 @@ public sealed class RpcArgumentTests : IDisposable
             }
 
             if (toServer)
-                Client.SendNumbers(nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 42);
+                Client.SendNumbers(nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 5, null, [null, 7], 42);
             else
-                Server.SendNumbers(Me, nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 42);
+                Server.SendNumbers(Me, nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 5, null, [null, 7], 42);
         }
 
         public void SendIds(bool toServer, Address ids, bool carry = true)

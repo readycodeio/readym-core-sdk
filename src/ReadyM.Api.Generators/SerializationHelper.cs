@@ -114,6 +114,15 @@ internal static class SerializationHelper
     internal static bool IsRawEntity(ITypeSymbol type)
         => type.Name == "RawEntity" && type.ContainingNamespace?.ToDisplayString() == "Friflo.Engine.ECS";
 
+    /// <summary>A nullable value type. A nullable reference is the same type as one that is not.</summary>
+    internal static bool IsNullable(ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? valueType)
+    {
+        valueType = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0]
+            : null;
+        return valueType is not null;
+    }
+
     internal static bool IsPrimitive(ITypeSymbol type)
         => PrimitiveTypeList.Contains(type.SpecialType);
 

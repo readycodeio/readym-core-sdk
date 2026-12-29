@@ -323,8 +323,9 @@ What a parameter may be:
 | Kind | Types |
 | --- | --- |
 | A value | primitives, `string`, enums, `System.Numerics` vectors, native strings, ids such as `PlayerId`, structs that implement `INetworkSerializable` |
+| A nullable value | any of these with a `?`, such as `int?`, `PlayerId?` or `SomeStruct?`, also as a member of an `INetworkSerializable` struct. Null arrives as null, except for `string?`: a null string arrives as an empty one |
 | An entity | a networked archetype or a replicated mixin, nullable when it may be left out |
-| A collection of values | `IReadOnlyList<T>`, `IReadOnlyDictionary<K, V>`, `NativeList<T>.ReadOnly`, `NativeDictionary<K, V, H>.ReadOnly` |
+| A collection of values | `IReadOnlyList<T>`, `IReadOnlyDictionary<K, V>`, `NativeList<T>.ReadOnly`, `NativeDictionary<K, V, H>.ReadOnly`. The items of the first two may be nullable, a key may not. `IReadOnlyList<T>?` and `IReadOnlyDictionary<K, V>?` are allowed, and null arrives as an empty collection |
 
 A handler gets a collection only for the duration of the call: the next message fills the same memory again,
 so copy a collection to keep it.

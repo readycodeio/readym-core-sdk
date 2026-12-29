@@ -13,24 +13,32 @@ internal static class RpcParameterRules
         if (!CSharpFieldSupportRegistry.RpcParameterVisitor.TryGetImpl(type, false, out var impl))
             return $"'{Display(type)}' cannot be sent{Hint(type)}";
 
+        if (impl is ValueRpcParameterImpl && SerializationHelper.IsNullable(type, out var inner) && !IsValue(inner))
+            return ProblemOf(inner) ?? $"'{Display(inner.ContainingType)}.ReadOnly?' cannot be sent: use '{Display(inner.ContainingType)}.ReadOnly'";
+
+        // A message could hold a null key, which no dictionary takes
+        if (impl is ReadOnlyDictionaryRpcParameterImpl && SerializationHelper.IsNullable(impl.Values(type).First(), out _))
+            return $"'{Display(type)}' cannot be sent: a key cannot be null";
+
         foreach (var value in impl.Values(type))
         {
-            if (!CSharpFieldSupportRegistry.NetworkValueSerializeVisitor.TryGetImpl(value, false, out _))
+            var sent = SerializationHelper.IsNullable(value, out var item) ? item : value;
+            if (!IsValue(sent))
             {
-                return RpcEntityParams.IsShape(value, out _, out _)
+                return RpcEntityParams.IsShape(sent, out _, out _)
                     ? $"'{Display(type)}' cannot be sent: a collection cannot hold archetypes or mixins"
-                    : $"'{Display(type)}' cannot be sent, because its '{Display(value)}' cannot be{NetworkFallbackTypeSerializationImpl.Hint(value)}";
+                    : $"'{Display(type)}' cannot be sent, because its '{Display(sent)}' cannot be{NetworkFallbackTypeSerializationImpl.Hint(sent)}";
             }
         }
 
         return null;
     }
 
+    private static bool IsValue(ITypeSymbol type)
+        => CSharpFieldSupportRegistry.NetworkValueSerializeVisitor.TryGetImpl(type, false, out _);
+
     private static string Hint(ITypeSymbol type)
     {
-        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
-            return ": send a bool beside it, or a struct that implements INetworkSerializable";
-
         if (SerializationHelper.IsNativeList(type, out _) || SerializationHelper.IsNativeDictionary(type, out _, out _, out _))
             return $": use '{Display(type)}.ReadOnly'";
 

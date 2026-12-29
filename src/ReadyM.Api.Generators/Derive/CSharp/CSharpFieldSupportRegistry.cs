@@ -52,17 +52,23 @@ internal class CSharpFieldSupportRegistry
         new NativeDictionarySerializationImpl(),
     ];
 
-    /// <summary>What a value or an RPC parameter is made of.</summary>
-    internal static readonly ICSharpTypeSerializationImpl[] NetworkValueSerializationImpls =
+    private static readonly ICSharpTypeSerializationImpl[] CommonNetworkSerializationImpls =
     [
         ..CommonValueSerializationImpls,
         new NetworkSerializableSerializationImpl(),
         new IdSerializationImpl(),
     ];
 
+    /// <summary>What a value or an RPC parameter is made of. Only here may one be nullable: a component's field cannot.</summary>
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkValueSerializationImpls =
+    [
+        ..CommonNetworkSerializationImpls,
+        new NullableSerializationImpl(),
+    ];
+
     internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
     [
-        ..NetworkValueSerializationImpls,
+        ..CommonNetworkSerializationImpls,
         ..CommonCollectionSerializationImpls,
     ];
 

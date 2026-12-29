@@ -309,6 +309,12 @@ public class EntityParameterTests(ITestOutputHelper output)
     [InlineData("NativeDictionary<int, Load, IntHash>.ReadOnly")]
     [InlineData("IReadOnlyList<string>")]
     [InlineData("IReadOnlyDictionary<PlayerId, Load>")]
+    [InlineData("int?")]
+    [InlineData("Load?")]
+    [InlineData("string?")]
+    [InlineData("IReadOnlyList<int?>")]
+    [InlineData("IReadOnlyList<string?>?")]
+    [InlineData("IReadOnlyDictionary<int, Load?>?")]
     public void These_can_be_sent(string type)
         => Assert.DoesNotContain(ParameterErrors(type), id => id.StartsWith("SRPC", StringComparison.Ordinal));
 
@@ -326,8 +332,12 @@ public class EntityParameterTests(ITestOutputHelper output)
     [InlineData("Reference", "it is a class, and what is sent has to be a struct")]
     [InlineData("OldId", "implement INetworkSerializable instead of INetSerializable")]
     [InlineData("IReadOnlyList<OldId>", "because its 'OldId' cannot be: implement INetworkSerializable instead of INetSerializable")]
-    [InlineData("int?", "'int?' cannot be sent: send a bool beside it, or a struct that implements INetworkSerializable")]
-    [InlineData("Load?", "'Load?' cannot be sent: send a bool beside it, or a struct that implements INetworkSerializable")]
+    [InlineData("Guid?", "'Guid' cannot be sent")]
+    [InlineData("OldId?", "'OldId' cannot be sent: implement INetworkSerializable instead of INetSerializable")]
+    [InlineData("IReadOnlyList<Guid?>", "because its 'Guid' cannot be")]
+    [InlineData("IReadOnlyList<Hero?>", "a collection cannot hold archetypes or mixins")]
+    [InlineData("NativeList<int>.ReadOnly?", "'NativeList<int>.ReadOnly?' cannot be sent: use 'NativeList<int>.ReadOnly'")]
+    [InlineData("IReadOnlyDictionary<int?, string>", "'IReadOnlyDictionary<int?, string>' cannot be sent: a key cannot be null")]
     [InlineData("object", "'object' cannot be sent")]
     [InlineData("Guid", "'Guid' cannot be sent")]
     public void These_cannot_be_sent_and_the_error_says_what_can(string type, string error)

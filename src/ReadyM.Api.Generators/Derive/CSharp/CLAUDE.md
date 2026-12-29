@@ -18,7 +18,8 @@ If a change needs one job to ask a question of another, it is in the wrong place
 
 - The network and saves each have a list of type impls: the common ones plus their own. Each side has its own visitors.
 - What a value or an RPC parameter is made of comes from the network's value list, which has no native collections: their memory
-  needs an owner, which is a component, or the handler class of an RPC.
+  needs an owner, which is a component, or the handler class of an RPC. Only that list has nullables: a component's field cannot
+  be one.
 - A side supports a type when its list has an impl for it. Do not add a "can this be sent" method anywhere: ask that side's
   visitor for an impl.
 - A type no list supports becomes an `#error` in the generated code, never a throw. For an RPC parameter the contract generator

@@ -70,6 +70,40 @@ public partial struct Address : INetworkSerializable, IEquatable<Address>
     public override readonly int GetHashCode() => Player.GetHashCode();
 }
 
+/// <summary>A value with a nullable member of every kind.</summary>
+[DeriveINetworkSerializable]
+public partial struct Nullables : INetworkSerializable
+{
+    public bool? Flag;
+    public byte? Small;
+    public sbyte? Signed;
+    public short? Number;
+    public ushort? Count;
+    public int? Whole;
+    public uint? Natural;
+    public long? Big;
+    public ulong? Biggest;
+    public float? Real;
+    public double? Precise;
+    public char? Letter;
+    public string? Text;
+    public Urgency? Urgency;
+    public Vector2? Two;
+    public Vector3? Three;
+    public Vector4? Four;
+    public NativeString64? Name;
+    public NativeString256? Title;
+    public PlayerId? Player;
+    public AreaId? Area;
+    public CellId? Cell;
+    public DimensionId? Dimension;
+    public ArchetypeId? Archetype;
+    public FullAreaId? FullArea;
+    public FullCellId? FullCell;
+    public RawEntity? Entity;
+    public Address? To;
+}
+
 /// <summary>An RPC for every kind of parameter, each with one after it that shows that exactly the first was read.</summary>
 [RpcContracts]
 public static partial class ArgumentRpcContracts
@@ -96,13 +130,30 @@ public static partial class ArgumentRpcContracts
     public static partial void Maps(
         NativeDictionary<int, float, IntHash>.ReadOnly scores, IReadOnlyDictionary<string, Vector3> places, int after);
 
-    /// <summary>Every kind of collection, of items that are no objects.</summary>
+    /// <summary>Every kind of collection, and nullables, of values that are no objects.</summary>
     [ClientToServer, ServerToClient]
     public static partial void Numbers(
         NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
-        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after);
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map,
+        int? present, int? absent, IReadOnlyList<int?> nullableList, int after);
 
-    /// <summary>What an RPC costs without a collection.</summary>
+    [ClientToServer, ServerToClient]
+    public static partial void NullableParameters(
+        bool? flag, byte? small, sbyte? signed, short? number, ushort? count, int? whole, uint? natural, long? big,
+        ulong? biggest, float? real, double? precise, char? letter, string? text, Urgency? urgency, Vector2? two, Vector3? three,
+        Vector4? four, NativeString64? name, NativeString256? title, PlayerId? player, AreaId? area, CellId? cell,
+        DimensionId? dimension, ArchetypeId? archetype, FullAreaId? fullArea, FullCellId? fullCell, RawEntity? entity,
+        Address? to, int after);
+
+    [ClientToServer, ServerToClient]
+    public static partial void NullableMembers(Nullables value, Nullables? other, int after);
+
+    [ClientToServer, ServerToClient]
+    public static partial void NullableItems(
+        IReadOnlyList<int?> numbers, IReadOnlyList<Parcel?>? parcels, IReadOnlyDictionary<string, Vector3?>? places,
+        IReadOnlyList<string?>? words, IReadOnlyDictionary<int, string?>? names, int after);
+
+    /// <summary>What an RPC costs without collections and nullables.</summary>
     [ClientToServer, ServerToClient]
     public static partial void Plain(int after);
 

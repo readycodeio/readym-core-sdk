@@ -1,4 +1,5 @@
 using System.Numerics;
+using Friflo.Engine.ECS;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Native.Container;
@@ -42,8 +43,10 @@ public sealed class ReceivedArguments
 
     public void SumNumbers(
         NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
-        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
-        => Sum += nativeList[nativeList.Count - 1] + (int)nativeMap[1] + list[^1] + map[1] + after;
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map,
+        int? present, int? absent, IReadOnlyList<int?> nullableList, int after)
+        => Sum += nativeList[nativeList.Count - 1] + (int)nativeMap[1] + list[^1] + map[1]
+               + (present ?? 0) + (absent ?? 1000) + (nullableList[0] ?? 2000) + (nullableList[^1] ?? 0) + after;
 
     public void AddCouriers(Courier courier, Courier? other, int after)
         => Add(courier.IsValid ? EntityHandle.Of(courier).Id : null, other is { } present ? EntityHandle.Of(present).Id : null, after);
@@ -72,10 +75,27 @@ public sealed partial class ClientArguments : RpcBase
         => Received.AddMaps(scores, places, after);
 
     partial void OnNumbers(NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
-        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
-        => Received.SumNumbers(nativeList, nativeMap, list, map, after);
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map,
+        int? present, int? absent, IReadOnlyList<int?> nullableList, int after)
+        => Received.SumNumbers(nativeList, nativeMap, list, map, present, absent, nullableList, after);
 
     partial void OnPlain(int after) => Received.Sum += after;
+
+    partial void OnNullableParameters(
+        bool? flag, byte? small, sbyte? signed, short? number, ushort? count, int? whole, uint? natural, long? big,
+        ulong? biggest, float? real, double? precise, char? letter, string? text, Urgency? urgency, Vector2? two, Vector3? three,
+        Vector4? four, NativeString64? name, NativeString256? title, PlayerId? player, AreaId? area, CellId? cell,
+        DimensionId? dimension, ArchetypeId? archetype, FullAreaId? fullArea, FullCellId? fullCell, RawEntity? entity,
+        Address? to, int after)
+        => Received.Add(
+            flag, small, signed, number, count, whole, natural, big, biggest, real, precise, letter, text, urgency, two, three,
+            four, name, title, player, area, cell, dimension, archetype, fullArea, fullCell, entity, to, after);
+
+    partial void OnNullableMembers(Nullables value, Nullables? other, int after) => Received.Add(value, other, after);
+
+    partial void OnNullableItems(IReadOnlyList<int?> numbers, IReadOnlyList<Parcel?>? parcels,
+        IReadOnlyDictionary<string, Vector3?>? places, IReadOnlyList<string?>? words, IReadOnlyDictionary<int, string?>? names, int after)
+        => Received.Add(numbers.ToList(), parcels!.ToList(), places!.ToDictionary(), words!.ToList(), names!.ToDictionary(), after);
 
     partial void OnCouriers(Courier courier, Courier? other, int after) => Received.AddCouriers(courier, other, after);
 
@@ -112,10 +132,27 @@ public sealed partial class ServerArguments : ServerRpcHandlersBase
         => Received.AddMaps(scores, places, after);
 
     partial void OnNumbers(RpcContext context, NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
-        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
-        => Received.SumNumbers(nativeList, nativeMap, list, map, after);
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map,
+        int? present, int? absent, IReadOnlyList<int?> nullableList, int after)
+        => Received.SumNumbers(nativeList, nativeMap, list, map, present, absent, nullableList, after);
 
     partial void OnPlain(RpcContext context, int after) => Received.Sum += after;
+
+    partial void OnNullableParameters(RpcContext context,
+        bool? flag, byte? small, sbyte? signed, short? number, ushort? count, int? whole, uint? natural, long? big,
+        ulong? biggest, float? real, double? precise, char? letter, string? text, Urgency? urgency, Vector2? two, Vector3? three,
+        Vector4? four, NativeString64? name, NativeString256? title, PlayerId? player, AreaId? area, CellId? cell,
+        DimensionId? dimension, ArchetypeId? archetype, FullAreaId? fullArea, FullCellId? fullCell, RawEntity? entity,
+        Address? to, int after)
+        => Received.Add(
+            flag, small, signed, number, count, whole, natural, big, biggest, real, precise, letter, text, urgency, two, three,
+            four, name, title, player, area, cell, dimension, archetype, fullArea, fullCell, entity, to, after);
+
+    partial void OnNullableMembers(RpcContext context, Nullables value, Nullables? other, int after) => Received.Add(value, other, after);
+
+    partial void OnNullableItems(RpcContext context, IReadOnlyList<int?> numbers, IReadOnlyList<Parcel?>? parcels,
+        IReadOnlyDictionary<string, Vector3?>? places, IReadOnlyList<string?>? words, IReadOnlyDictionary<int, string?>? names, int after)
+        => Received.Add(numbers.ToList(), parcels!.ToList(), places!.ToDictionary(), words!.ToList(), names!.ToDictionary(), after);
 
     partial void OnCouriers(RpcContext context, Courier courier, Courier? other, int after) => Received.AddCouriers(courier, other, after);
 

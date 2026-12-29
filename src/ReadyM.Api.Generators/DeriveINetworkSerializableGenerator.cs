@@ -95,8 +95,9 @@ partial struct {{info.Name}}
         for (var i = 0; i < info.Members.Count; i++)
         {
             var member = info.Members[i];
+            var none = member.Type.IsReferenceType ? "default!" : "default";
             sb.AppendLine($"""
-        {member.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} temp{i} = default;
+        {member.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} temp{i} = {none};
 """);
 
             var context = new CSharpEmitDeserializeContext(

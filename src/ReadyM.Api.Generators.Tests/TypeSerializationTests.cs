@@ -109,6 +109,8 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         { "RawEntity", typeof(EntityReferenceSerializationImpl), typeof(EntityReferenceSerializationImpl) },
         { "Entity", null, null },
         { "Plain", null, null },
+        { "int?", null, null },
+        { "PlayerId?", null, null },
     };
 
     [Theory]
@@ -193,6 +195,24 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     [InlineData("FullCellId")]
     public void A_value_sends_what_a_component_does(string type)
         => Assert.Empty(ValueErrors(type));
+
+    [Theory]
+    [InlineData("int?")]
+    [InlineData("Kind?")]
+    [InlineData("Vector3?")]
+    [InlineData("NativeString64?")]
+    [InlineData("NetworkOnly?")]
+    [InlineData("PlayerId?")]
+    public void A_nullable_can_be_a_member_of_a_value_and_no_field_of_a_component(string type)
+    {
+        Assert.Empty(ValueErrors(type));
+        Assert.NotEmpty(NetworkErrors(type));
+        Assert.NotEmpty(SaveErrors(type));
+    }
+
+    [Fact]
+    public void The_error_of_a_nullable_names_the_type_inside()
+        => AssertUnsupported(ValueErrors("Plain?"), "Mod.Plain");
 
     [Theory]
     [InlineData("NativeList<int>")]
