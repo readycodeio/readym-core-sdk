@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.Loader;
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,8 @@ using ReadyM.SDK.Events;
 using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Events;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Tests.ExternalMod;
+using ReadyM.SDK.Tests.Rpc;
 using Xunit;
 
 namespace ReadyM.SDK.Tests.Events;
@@ -36,8 +39,6 @@ public class NetworkedEventRegistryTests
 
     private struct Knock : INetworkedEvent
     {
-        public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
-
         public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }
@@ -45,7 +46,11 @@ public class NetworkedEventRegistryTests
 
     private sealed class Contract : INetworkedEventContract<Knock>
     {
-        public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
+        public Type EventType => typeof(Knock);
+
+        public string ContractSet => TestContracts.HandwrittenSet;
+
+        public RelayMessageCode CodeInSet => RelayMessageCode.MinAnyCustomEvent;
 
         public EventScope Scope => EventScope.Server;
 
@@ -125,6 +130,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton(new Ran(_ran));
+        container.RegisterSingleton(TestContracts.OfHandwrittenEvent());
 
         // The container owns the relay, so disposing the container disposes it
         var relay = new FakeRelay();
@@ -207,6 +213,25 @@ public class NetworkedEventRegistryTests
         container.Resolve<ServerNetworkedEventCoordinator<Knock>>().Raise(default, PlayerId.Server);
 
         Assert.Equal(["Owner", "Rules"], _ran);
+    }
+
+    /// <summary>A client raises an event by its type, and each load context's copy of an event is a type of its own.</summary>
+    [Fact]
+    public void Every_load_contexts_copy_of_an_event_is_registered_with_the_same_code()
+    {
+        var reloaded = new AssemblyLoadContext(nameof(NetworkedEventRegistryTests), isCollectible: true);
+        var original = typeof(ShoutEvent).Assembly;
+        var copy = reloaded.LoadFromAssemblyPath(original.Location);
+        using var container = new Container();
+        container.Init();
+
+        _registry.DeclareGenerated([original, copy]);
+        _registry.RegisterContracts(container);
+
+        var shouts = container.ResolveAll<INetworkedEventContract>().Where(contract => contract.EventType.Name == nameof(ShoutEvent)).ToList();
+        Assert.Equal([original, copy], shouts.Select(contract => contract.EventType.Assembly));
+        Assert.All(shouts, contract => Assert.Equal((NetworkedEventManifest.Id, NetworkedEventManifest.ShoutEventCode), (contract.ContractSet, contract.CodeInSet)));
+        reloaded.Unload();
     }
 
     /// <summary>

@@ -75,16 +75,15 @@ public class ClientToClientsTests(ITestOutputHelper output)
         Assert.Contains("ScaleBossHpCode", manifest);
     }
 
-    /// <summary>The server's names and the peer-to-peer ones are separate blocks, each with its own size and offset.</summary>
+    /// <summary>The server's names and the peer-to-peer ones are separate blocks, each with its own size. Where they start is the host's, so nothing in the manifest can be set.</summary>
     [Fact]
-    public void Each_block_carries_its_own_count_and_offset()
+    public void Each_block_carries_its_own_count_and_nothing_that_can_be_set()
     {
         var manifest = Manifest();
 
         Assert.Contains("public const ushort TotalEventCount = 2;", manifest);
-        Assert.Contains("public static ushort Offset { get; set; }", manifest);
         Assert.Contains("public const ushort TotalClientEventCount = 1;", manifest);
-        Assert.Contains("public static ushort ClientOffset { get; set; }", manifest);
+        Assert.DoesNotContain("set;", manifest);
     }
 
     // -- the client class --------------------------------------------------------------------------
@@ -107,7 +106,7 @@ public class ClientToClientsTests(ITestOutputHelper output)
 
         Assert.Contains("RelayMessage.ByRelayMode(", generated);
         Assert.Contains("(byte)2", generated);
-        Assert.Contains("ServerRpcManifest.ChatMessageCode + global::Mod.Common.ServerRpcManifest.ClientOffset", generated);
+        Assert.Contains("ServerRpcManifest.ChatMessageCode + BetweenClientsRpcOffset", generated);
     }
 
     /// <summary>The local player is the sender the message carries, so there is nothing to send without one.</summary>

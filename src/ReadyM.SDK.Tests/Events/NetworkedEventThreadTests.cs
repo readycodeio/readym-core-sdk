@@ -18,6 +18,7 @@ using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Events;
 using ReadyM.SDK.TestHarness;
 using Xunit;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Events;
 
@@ -64,7 +65,8 @@ public class NetworkedEventThreadTests : IDisposable
             new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()),
             new StubInternedStrings(),
             new FakeNetworkedEntities(),
-            new FailOnErrorLogger()));
+            new FailOnErrorLogger(),
+            TestContracts.OfHandwrittenEvent()));
     }
 
     public void Dispose()
@@ -75,9 +77,11 @@ public class NetworkedEventThreadTests : IDisposable
         _archetypes.Dispose();
     }
 
-    private INetworkedEvents Client()
+    private INetworkedEvents Client() => Client(new PingContract());
+
+    private INetworkedEvents Client(params INetworkedEventContract[] declared)
         => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), _archetypes,
-            new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
+            new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger(), declared, TestContracts.OfHandwrittenEvent());
 
     private IServerNetworkedEvents Server()
         => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
@@ -158,6 +162,15 @@ public class NetworkedEventThreadTests : IDisposable
         Assert.Empty(_ran);
     }
 
+    [Fact]
+    public void A_client_raise_of_an_event_no_assembly_declares_throws_naming_it()
+    {
+        var thrown = Assert.Throws<InvalidOperationException>(() => Client(declared: []).Raise(new Ping()));
+
+        Assert.Contains("Ping", thrown.Message);
+        Assert.Equal(0, _relay.Sent);
+    }
+
     /// <summary>It names the event and the thread it came from, and says what to do about it.</summary>
     private static void AssertRefused(Exception? thrown)
     {
@@ -171,8 +184,6 @@ public class NetworkedEventThreadTests : IDisposable
 
     private struct Ping : INetworkedEvent
     {
-        public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
-
         public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }
@@ -180,7 +191,11 @@ public class NetworkedEventThreadTests : IDisposable
 
     private sealed class PingContract : INetworkedEventContract<Ping>
     {
-        public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
+        public Type EventType => typeof(Ping);
+
+        public string ContractSet => TestContracts.HandwrittenSet;
+
+        public RelayMessageCode CodeInSet => (RelayMessageCode)ushort.MaxValue;
 
         public EventScope Scope => EventScope.Server;
 

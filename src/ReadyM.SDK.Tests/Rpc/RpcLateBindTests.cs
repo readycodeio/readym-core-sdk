@@ -7,6 +7,7 @@ using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
+using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Rpc;
 
@@ -23,7 +24,8 @@ public class RpcLateBindTests : ClientSdkTest
         Container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         Container.RegisterSingleton<ReceiveSystem>();
         Container.RegisterSingleton(new Dependency("wired"));
-        RpcBase.Register<Handlers>(Container);
+        Container.RegisterSingleton(TestContracts.OfExternalMod());
+        RpcBase.Register<Handlers>(Container, ServerRpcManifest.Id);
     }
 
     [Fact]
@@ -50,7 +52,7 @@ public class RpcLateBindTests : ClientSdkTest
     [Fact]
     public void Registered_twice_it_is_one_instance_late_bound()
     {
-        RpcBase.Register<Handlers>(Container);
+        RpcBase.Register<Handlers>(Container, ServerRpcManifest.Id);
 
         Assert.Same(Container.Resolve<Handlers>(), Container.Resolve<Handlers>());
         AssertLateBound(Container.Resolve<Handlers>());
@@ -71,6 +73,16 @@ public class RpcLateBindTests : ClientSdkTest
         Assert.Equal(1, handlers.Started);
     }
 
+    [Fact]
+    public void Built_before_the_codes_are_handed_out_it_throws_naming_its_set()
+    {
+        Container.RegisterSingleton(new RpcContractRegistry(new FailOnErrorLogger()), replace: true);
+
+        var thrown = Assert.ThrowsAny<Exception>(() => Container.Resolve<Handlers>());
+
+        Assert.Contains($"set {ServerRpcManifest.Id} has no codes yet", thrown.ToString());
+    }
+
     // Late-bound means every member LateBind sets is the container's own singleton
     private void AssertLateBound(Handlers handlers)
     {
@@ -79,6 +91,11 @@ public class RpcLateBindTests : ClientSdkTest
         Assert.Same(Container.Resolve<INetworkedEntityManager>(), handlers.BoundNetworkedEntities);
         Assert.Same(Api, handlers.Entities);
         Assert.Same(Container.Resolve<ILogger>(), handlers.Logger);
+
+        var contracts = Container.Resolve<RpcContractRegistry>();
+        Assert.Equal(
+            (contracts.GetOffset(RpcContractKind.ServerRpc, ServerRpcManifest.Id), contracts.GetOffset(RpcContractKind.BetweenClientsRpc, ServerRpcManifest.Id)),
+            handlers.Offsets);
     }
 
     private sealed record Dependency(string Value);
@@ -95,6 +112,8 @@ public class RpcLateBindTests : ClientSdkTest
         public IInternedStringIndex BoundInternedStrings => SerializationContext.InternedStrings;
 
         public INetworkedEntityManager? BoundNetworkedEntities => SerializationContext.Entities;
+
+        public (ushort, ushort) Offsets => (ServerRpcOffset, BetweenClientsRpcOffset);
 
         public int Started { get; private set; }
 

@@ -286,7 +286,7 @@ namespace {{ns}};
 /// <summary>
 /// Single source of truth for server RPC code assignment in this mod.
 /// Referenced by both the server handler and client event generators.
-/// The host sets both offsets once at mod startup, before any InitRpc() runs, from the one code space.
+/// The host gives the set its offsets in the one code space, by its Id.
 /// </summary>
 [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
 public static class {{ManifestClassName}}
@@ -300,12 +300,8 @@ public static class {{ManifestClassName}}
     /// <summary>How many codes this set's server RPCs take.</summary>
     public const ushort TotalEventCount = {{serverNames.Count}};
 
-    public static ushort Offset { get; set; }
-
     /// <summary>How many codes this set's client-to-clients RPCs take, numbered after every server-directed code.</summary>
     public const ushort TotalClientEventCount = {{clientNames.Count}};
-
-    public static ushort ClientOffset { get; set; }
 
 """);
 

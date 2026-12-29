@@ -16,6 +16,7 @@ using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using ReadyM.SDK.Tests.ExternalMod;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Mods;
 
@@ -183,15 +184,16 @@ public class ThrowingModClientTests : ClientSdkTest
         Container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         Container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
         Container.RegisterSingleton<ReceiveSystem>();
-        RpcBase.Register<ClientBell>(Container);
+        Container.RegisterSingleton(TestContracts.OfExternalMod());
+        RpcBase.Register<ClientBell>(Container, ServerRpcManifest.Id);
         var frames = new SystemRoot(Store);
         frames.Add(Container.Resolve<ReceiveSystem>());
         var bell = Container.Resolve<ClientBell>();
         bell.OnScopeStart();
-        const RelayMessageCode ring = ServerRpcManifest.RingCode;
+        var ring = TestContracts.ExternalModRpc(ServerRpcManifest.RingCode);
 
-        relay.Deliver(ring + ServerRpcManifest.Offset, Times(0));
-        relay.Deliver(ring + ServerRpcManifest.Offset, Times(3));
+        relay.Deliver(ring, Times(0));
+        relay.Deliver(ring, Times(3));
         frames.Update(default);
 
         Assert.Equal(3, bell.Rung);

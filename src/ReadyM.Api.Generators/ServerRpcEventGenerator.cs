@@ -26,6 +26,10 @@ internal class ServerRpcEventGenerator : IIncrementalGenerator
     private const string PlayerIdFqn = "global::ReadyM.Api.Idents.PlayerId";
     private const string SenderParameterName = "sender";
 
+    // What the base class's LateBind sets
+    private const string ServerOffset = "ServerRpcOffset";
+    private const string ClientOffset = "BetweenClientsRpcOffset";
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var eventClasses = context.SyntaxProvider
@@ -161,8 +165,6 @@ partial class {{className}}{{baseList}}
         var fromClients = new StringBuilder();
         var initCalls = new StringBuilder();
         var deinitCalls = new StringBuilder();
-        var serverOffset = $"{manifestFqn}.Offset";
-        var clientOffset = $"{manifestFqn}.ClientOffset";
 
         foreach (var rpc in rpcs)
         {
@@ -171,31 +173,31 @@ partial class {{className}}{{baseList}}
             // c->cs: the client both sends and receives, and the relay decides who else hears it.
             if (rpc.PeerToPeer is not null)
             {
-                EmitRelaySender(sb, rpc.PeerToPeer, side, codeRef, clientOffset, ServerRpcModel.RelayModeOf(rpc.PeerToPeer));
+                EmitRelaySender(sb, rpc.PeerToPeer, side, codeRef, ClientOffset, ServerRpcModel.RelayModeOf(rpc.PeerToPeer));
                 EmitReceive(sb, buffers, disposeBuffers, fromClients, rpc.PeerToPeer, side, codeRef, classSymbol, withSender: true);
 
-                Register(initCalls, deinitCalls, codeRef, clientOffset, "Client", "OnClientEvent");
+                Register(initCalls, deinitCalls, codeRef, ClientOffset, "Client", "OnClientEvent");
 
                 continue;
             }
 
             // c->s: emit the sender.
             if (rpc.Request is not null)
-                EmitServerSender(sb, rpc.Request, side, codeRef, serverOffset);
+                EmitServerSender(sb, rpc.Request, side, codeRef, ServerOffset);
 
             // s->c: client receives, so emit the handler stub, dispatch branch and (de)registration.
             if (rpc.Response is not null)
             {
                 EmitReceive(sb, buffers, disposeBuffers, fromServer, rpc.Response, side, codeRef, classSymbol, withSender: false);
 
-                Register(initCalls, deinitCalls, codeRef, serverOffset, "Server", "OnServerEvent");
+                Register(initCalls, deinitCalls, codeRef, ServerOffset, "Server", "OnServerEvent");
             }
         }
 
         sb.AppendLine($$"""
     private void OnServerEvent(ServerEventHeader __header, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(__header.EventCode - {{serverOffset}}))
+        switch ((RelayMessageCode)(__header.EventCode - {{ServerOffset}}))
         {
         {{fromServer}}
             default:
@@ -211,7 +213,7 @@ partial class {{className}}{{baseList}}
 
     private void OnClientEvent(CustomRelayEventHeader __header, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(__header.EventCode - {{clientOffset}}))
+        switch ((RelayMessageCode)(__header.EventCode - {{ClientOffset}}))
         {
         {{fromClients}}
             default:
@@ -238,7 +240,7 @@ partial class {{className}}{{baseList}}
 {{buffers}}
 """);
 
-        RpcRegistrationEmitter.Emit(sb, classSymbol, RpcBaseFqn);
+        RpcRegistrationEmitter.Emit(sb, classSymbol, RpcBaseFqn, manifestFqn);
 
         sb.AppendLine("""
 }

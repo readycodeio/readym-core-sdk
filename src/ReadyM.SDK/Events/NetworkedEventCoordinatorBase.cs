@@ -1,12 +1,18 @@
+using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Events;
 
 /// <summary>Runs every mod's handlers for one event, one stage at a time.</summary>
-internal abstract class NetworkedEventCoordinatorBase<T>(IEnumerable<INetworkedEventHandlers<T>> handlers)
+internal abstract class NetworkedEventCoordinatorBase<T>(
+    INetworkedEventContract<T> contract, IEnumerable<INetworkedEventHandlers<T>> handlers, RpcContractRegistry rpcContracts)
     where T : struct, INetworkedEvent
 {
     private readonly IReadOnlyList<INetworkedEventHandlers<T>> _handlers = SortByAfter([.. handlers]);
+
+    /// <summary>The event's code on the wire.</summary>
+    protected RelayMessageCode Code { get; } = contract.CodeInSet + rpcContracts.GetOffset(RpcContractKind.NetworkedEvent, contract.ContractSet);
 
     /// <summary>
     /// Runs one stage across every mod. Validate and Filter stop at the first cancellation, and do not start at

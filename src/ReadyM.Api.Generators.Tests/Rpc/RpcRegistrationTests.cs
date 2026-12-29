@@ -101,7 +101,7 @@ public class RpcRegistrationTests(ITestOutputHelper output)
                 """, AsAClientMod));
 
     private static string Registration(string handlersBase) =>
-        $"=> {handlersBase}.Register<global::Mod.Rpc>(services);";
+        $"=> {handlersBase}.Register<global::Mod.Rpc>(services, global::Mod.Common.ServerRpcManifest.Id);";
 
     private string Run(IIncrementalGenerator generator, string source, string[] without)
     {

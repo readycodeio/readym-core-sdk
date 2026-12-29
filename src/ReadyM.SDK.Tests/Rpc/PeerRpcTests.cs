@@ -31,8 +31,8 @@ public sealed class PeerRpcTests : IDisposable
 
     public PeerRpcTests()
     {
-        _sender.LateBind(_fromSender, new StubInternedStrings(), _world.Networked, _world.Api, _world.Log, _world.Ecs);
-        _receiver.LateBind(_toReceiver, new StubInternedStrings(), _world.Networked, _world.Api, _world.Log, _world.Ecs);
+        _sender.LateBind(_fromSender, new StubInternedStrings(), _world.Networked, _world.Api, _world.Log, _world.Ecs, TestContracts.OfExternalMod(), ServerRpcManifest.Id);
+        _receiver.LateBind(_toReceiver, new StubInternedStrings(), _world.Networked, _world.Api, _world.Log, _world.Ecs, TestContracts.OfExternalMod(), ServerRpcManifest.Id);
         _receiver.OnScopeStart();
     }
 

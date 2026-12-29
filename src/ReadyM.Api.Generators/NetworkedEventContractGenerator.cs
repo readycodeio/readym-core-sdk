@@ -216,10 +216,6 @@ namespace {{ns}};
 
 public partial struct {{name}} : {{NetworkedEventInterface}}
 {
-    /// <summary>This event's code on the wire, once the host has placed its mod's block.</summary>
-    public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
-        => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
-
     /// <summary>Writes this event's members, in the order they are declared.</summary>
     public void WriteNetwork(NetDataWriter writer, in {{SerializationHelper.NetworkContext}} context)
     {
@@ -288,8 +284,11 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
 [{{EditorBrowsable}}]
 public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
 {
-    public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
-        => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
+    public global::System.Type EventType => typeof({{type}});
+
+    public string ContractSet => {{ManifestClassName}}.Id;
+
+    public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode CodeInSet => {{ManifestClassName}}.{{name}}Code;
 
     public {{AttributesNamespace}}.EventScope Scope => {{AttributesNamespace}}.EventScope.{{declared.Scope}};
 
@@ -626,9 +625,6 @@ public static class {{ManifestClassName}}
 
     /// <summary>How many codes this set takes.</summary>
     public const ushort TotalEventCount = {{events.Count}};
-
-    /// <summary>Set once at mod startup, before any event is raised or received.</summary>
-    public static ushort Offset { get; set; }
 
 """);
 

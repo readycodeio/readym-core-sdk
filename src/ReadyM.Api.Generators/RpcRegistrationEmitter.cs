@@ -11,7 +11,8 @@ namespace ReadyM.Api.Generators;
 internal static class RpcRegistrationEmitter
 {
     /// <param name="handlersBase">The handler base, which registers the class and late-binds what it left out.</param>
-    public static void Emit(StringBuilder sb, INamedTypeSymbol classSymbol, string handlersBase)
+    /// <param name="manifest">The manifest of the contract set the class implements.</param>
+    public static void Emit(StringBuilder sb, INamedTypeSymbol classSymbol, string handlersBase, string manifest)
     {
         var name = classSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
@@ -21,7 +22,7 @@ internal static class RpcRegistrationEmitter
     internal static class Registration
     {
         public static void Register({{ArchetypeNames.DependencyContainer}} services)
-            => {{handlersBase}}.Register<{{name}}>(services);
+            => {{handlersBase}}.Register<{{name}}>(services, {{manifest}}.Id);
     }
 """);
     }

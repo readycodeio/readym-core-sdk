@@ -19,6 +19,7 @@ using ReadyM.SDK.Client.Relay.Utilities;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Tests.Rpc;
 using RelayMode = ReadyM.Api.Multiplayer.Protocol.Enums.RelayMode;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -333,7 +334,7 @@ public class RelayClientReceiveTests : IDisposable
         var handlers = new HitHandlers();
         using var coordinator = new ClientNetworkedEventCoordinator<Hit>(
             new HitContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()),
-            new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors, _ecs);
+            new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors, _ecs, TestContracts.OfHandwrittenEvent());
         coordinator.OnScopeStart();
 
         AssertGivenBackOnce(() =>
@@ -365,8 +366,6 @@ public class RelayClientReceiveTests : IDisposable
     {
         public int Damage;
 
-        public readonly RelayMessageCode Code => default;
-
         public readonly void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Damage);
     }
 
@@ -393,7 +392,11 @@ public class RelayClientReceiveTests : IDisposable
     // The event names no entity, so nothing asks for a reader of them
     private sealed class HitContract(RelayMessageCode code) : INetworkedEventContract<Hit>
     {
-        public RelayMessageCode Code => code;
+        public Type EventType => typeof(Hit);
+
+        public string ContractSet => TestContracts.HandwrittenSet;
+
+        public RelayMessageCode CodeInSet => code;
 
         public EventScope Scope => EventScope.Global;
 

@@ -2,9 +2,11 @@
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Rpc;
 
@@ -31,7 +33,9 @@ public sealed class ServerRpcLateBindTests : IDisposable
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         _container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
 
-        ServerRpcHandlersBase.Register<Handlers>(_container);
+        _container.RegisterSingleton(TestContracts.OfExternalMod());
+
+        ServerRpcHandlersBase.Register<Handlers>(_container, ServerRpcManifest.Id);
     }
 
     public void Dispose() => _container.Dispose();
@@ -43,7 +47,7 @@ public sealed class ServerRpcLateBindTests : IDisposable
     [Fact]
     public void Registered_twice_it_is_one_instance_late_bound()
     {
-        ServerRpcHandlersBase.Register<Handlers>(_container);
+        ServerRpcHandlersBase.Register<Handlers>(_container, ServerRpcManifest.Id);
 
         Assert.Same(_container.Resolve<Handlers>(), _container.Resolve<Handlers>());
         AssertLateBound(_container.Resolve<Handlers>());
@@ -91,6 +95,7 @@ public sealed class ServerRpcLateBindTests : IDisposable
         Assert.Same(_container.Resolve<INetworkedEntityManager>(), handlers.BoundNetworkedEntities);
         Assert.Same(_container.Resolve<IEntityApi>(), handlers.Entities);
         Assert.Same(_container.Resolve<ILogger>(), handlers.Logger);
+        Assert.Equal(_container.Resolve<RpcContractRegistry>().GetOffset(RpcContractKind.ServerRpc, ServerRpcManifest.Id), handlers.Offset);
     }
 
     private sealed class Container : DependencyContainerBase;
@@ -105,6 +110,8 @@ public sealed class ServerRpcLateBindTests : IDisposable
         public IInternedStringIndex BoundInternedStrings => SerializationContext.InternedStrings;
 
         public INetworkedEntityManager? BoundNetworkedEntities => SerializationContext.Entities;
+
+        public ushort Offset => ServerRpcOffset;
 
         public int Started { get; private set; }
 

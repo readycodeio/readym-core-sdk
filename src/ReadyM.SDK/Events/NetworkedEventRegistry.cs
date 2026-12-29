@@ -22,7 +22,7 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
     public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent
         => _contracts[typeof(T)] = new ContractEntry
         {
-            Event = typeof(T),
+            Contract = contract,
             RegisterCoordinator = (container, registration) => registration.Register(container, contract),
         };
 
@@ -64,8 +64,18 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
             entry.Register(container);
 
         // An event declared in an assembly loaded into two contexts gets one coordinator, not one per copy
-        foreach (var copies in _contracts.Values.GroupBy(entry => Identity(entry.Event)))
+        foreach (var copies in _contracts.Values.GroupBy(entry => Identity(entry.Contract.EventType)))
             CopyHandledHere(copies, handlers).RegisterCoordinator(container, registration);
+    }
+
+    /// <summary>
+    /// Registers what every declared event is numbered as. Every copy of an event, since code in either load context may
+    /// raise its own.
+    /// </summary>
+    public void RegisterContracts(IDependencyContainer container)
+    {
+        foreach (var entry in _contracts.Values)
+            container.RegisterSingleton(entry.Contract);
     }
 
     private bool DeclareGenerated(Assembly assembly)
@@ -94,7 +104,7 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
         var all = copies.ToList();
 
         foreach (var copy in all)
-            if (handlers.Any(entry => entry.Event == copy.Event))
+            if (handlers.Any(entry => entry.Event == copy.Contract.EventType))
                 return copy;
 
         return all[0];
@@ -105,7 +115,7 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
 
     private struct ContractEntry
     {
-        public Type Event;
+        public INetworkedEventContract Contract;
         public Action<IDependencyContainer, INetworkedEventCoordinatorRegistration> RegisterCoordinator;
     }
 

@@ -9,6 +9,7 @@ using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Attributes;
 
@@ -27,8 +28,9 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
     ILogger logger,
-    PendingActionScheduler<CommandBufferSynced> ecsScheduler)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
+    PendingActionScheduler<CommandBufferSynced> ecsScheduler,
+    RpcContractRegistry rpcContracts)
+    : NetworkedEventCoordinatorBase<T>(contract, handlers, rpcContracts), IHostedService
     where T : struct, INetworkedEvent
 {
     private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);
@@ -39,13 +41,13 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     public void OnScopeStart()
     {
         _onMessageReceived = OnMessageReceived;
-        relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived, takesOwnership: true);
+        relay.AddServerRpcMessageHandler(Code, _onMessageReceived, takesOwnership: true);
     }
 
     public void Dispose()
     {
         if (_onMessageReceived is { } handler)
-            relay.RemoveServerRpcMessageHandler(contract.Code, handler);
+            relay.RemoveServerRpcMessageHandler(Code, handler);
 
         _onMessageReceived = null;
     }
@@ -84,7 +86,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
 
     private void OnRefusalReceived(ref T networkEvent, NetDataReader reader, PlayerId origin)
     {
-        predictedRaises.RollBackRefused(contract.Code);
+        predictedRaises.RollBackRefused(Code);
 
         var cancellation = EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in _context));
         RunStage(Stage.Rejected, ref networkEvent, new EventContext(origin, origin == relay.PlayerId, cancellation, DimensionId.Invalid));

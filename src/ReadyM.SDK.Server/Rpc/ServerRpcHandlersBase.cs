@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Entities;
 
@@ -11,7 +12,7 @@ namespace ReadyM.Relay.Server.Sdk.Rpc;
 
 /// <exclude />
 /// <remarks>
-/// DI hands a handler class out with Rpc, SerializationContext, Entities and Logger set by LateBind; they
+/// DI hands a handler class out with Rpc, SerializationContext, Entities, Logger and its codes' offset set by LateBind; they
 /// are not set inside the class's own constructor, and a class built with new has none of them.
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -22,6 +23,10 @@ public abstract class ServerRpcHandlersBase : IHostedService
     /// <summary>What RPC parameters are written and read with.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     protected NetworkSerializationContext SerializationContext;
+
+    /// <summary>What the codes of the class's contract set are moved by on the wire.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected ushort ServerRpcOffset { get; private set; }
 
     /// <summary>Where entity parameters are looked up when a message arrives.</summary>
     internal IEntityApi Entities { get; private set; } = null!;
@@ -36,20 +41,25 @@ public abstract class ServerRpcHandlersBase : IHostedService
         IInternedStringIndex internedStrings,
         INetworkedEntityManager networkedEntities,
         IEntityApi entities,
-        ILogger logger)
+        ILogger logger,
+        RpcContractRegistry rpcContracts,
+        string contractSet)
     {
         Rpc = rpc;
         SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
+        ServerRpcOffset = rpcContracts.GetOffset(RpcContractKind.ServerRpc, contractSet);
     }
 
     /// <summary>Registers a handler class as a singleton DI builds and late-binds before handing it out.</summary>
+    /// <param name="contractSet">The Id of the contract set the class implements, from its generated manifest.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static void Register<THandlers>(IDependencyContainer services) where THandlers : ServerRpcHandlersBase
-        => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
+    public static void Register<THandlers>(IDependencyContainer services, string contractSet) where THandlers : ServerRpcHandlersBase
+        => services.RegisterLateBound<THandlers>((handlers, r) => handlers.LateBind(
             r.Resolve<RpcApi>(), r.Resolve<IInternedStringIndex>(),
-            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>()));
+            r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
+            r.Resolve<RpcContractRegistry>(), contractSet));
 
     protected abstract void InitRpc();
     protected abstract void DeInitRpc();

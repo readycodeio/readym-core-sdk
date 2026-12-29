@@ -13,6 +13,7 @@ using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using ReadyM.SDK.Tests.ExternalMod;
 using ReadyM.SDK.Tests.Generated;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Mods;
 
@@ -111,9 +112,9 @@ public sealed class ThrowingModServerTests : IDisposable
     {
         using var rpc = _rpc.CreateRpcApi();
         var bell = new ServerBell();
-        bell.LateBind(rpc, new StubInternedStrings(), new FakeNetworkedEntities(), _world.CreateEntityApi(), _log);
+        bell.LateBind(rpc, new StubInternedStrings(), new FakeNetworkedEntities(), _world.CreateEntityApi(), _log, TestContracts.OfExternalMod(), ServerRpcManifest.Id);
         bell.OnScopeStart();
-        var ring = ServerRpcManifest.RingCode + ServerRpcManifest.Offset;
+        var ring = TestContracts.ExternalModRpc(ServerRpcManifest.RingCode);
 
         foreach (var times in new[] { 0, 3 })
         {
@@ -140,7 +141,7 @@ public sealed class ThrowingModServerTests : IDisposable
             new ShoutEventContract(), [new ShoutEventHandlers(new ShoutBreaker(), listener, _log)], rpc,
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()), new ServerNetworkedEventPolicy(scopes), scopes,
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger()).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
+            new FakeNetworkedEntities(), new FailOnErrorLogger(), TestContracts.OfExternalMod()).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
 
         return listener;
     }

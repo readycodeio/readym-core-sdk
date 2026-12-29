@@ -811,14 +811,18 @@ public class NetworkedEventTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The code comes from the manifest the mod's Common project generated, shifted by the block the host
-    /// gave that mod, so two mods loaded together never collide.
+    /// The code comes from the manifest the mod's Common project generated, with the set it is numbered in, so the host
+    /// can move it by the block it gave that set and two mods loaded together never collide.
     /// </summary>
     [Fact]
-    public void The_contract_carries_the_events_code()
-        => Assert.Contains(
-            "        => NetworkedEventManifest.HitEventCode + NetworkedEventManifest.Offset;",
-            Generated(RunCommon()));
+    public void The_contract_carries_the_events_set_and_its_code_in_it()
+    {
+        var common = Generated(RunCommon());
+
+        Assert.Contains("public global::System.Type EventType => typeof(global::Other.Common.HitEvent);", common);
+        Assert.Contains("public string ContractSet => NetworkedEventManifest.Id;", common);
+        Assert.Contains("RelayMessageCode CodeInSet => NetworkedEventManifest.HitEventCode;", common);
+    }
 
     [Fact]
     public void The_contract_carries_the_scope_the_event_was_declared_with()
