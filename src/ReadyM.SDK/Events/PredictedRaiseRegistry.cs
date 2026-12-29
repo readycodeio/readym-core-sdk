@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 
 namespace ReadyM.SDK.Events;
@@ -6,12 +7,14 @@ namespace ReadyM.SDK.Events;
 /// The raises this client predicted and is waiting on the server for. A prediction is rolled back when the server
 /// refuses the event, or when it times out.
 /// </summary>
-internal sealed class PredictedRaiseRegistry(GuessedValueRegistry guessedValues)
+internal sealed class PredictedRaiseRegistry(GuessedValueRegistry guessedValues, ILogger logger)
 {
     /// <summary>How long a prediction stands unanswered, in seconds.</summary>
     public const double Timeout = 0.5;
 
     private readonly GuessedValueRegistry _guessedValues = guessedValues;
+
+    private readonly ILogger _logger = logger;
 
     private readonly List<PredictedRaise> _pending = [];
 
@@ -71,7 +74,17 @@ internal sealed class PredictedRaiseRegistry(GuessedValueRegistry guessedValues)
             _customRollback = null;
 
             restore?.Invoke();
-            custom?.Invoke();
+
+            try
+            {
+                custom?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                registry._logger.LogError(ex,
+                    "Rollback {Handler}.{Method} of mod '{Mod}' threw for the refused or unanswered event {Code}, the guessed values are rolled back all the same",
+                    custom?.Method.DeclaringType?.FullName, custom?.Method.Name, custom?.Method.DeclaringType?.Assembly.GetName().Name, Code);
+            }
         }
     }
 }

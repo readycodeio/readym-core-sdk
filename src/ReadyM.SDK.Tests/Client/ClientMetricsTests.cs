@@ -3,6 +3,7 @@ using System.Text.Json;
 using ReadyM.Api.Multiplayer.Metrics;
 using ReadyM.SDK.Client.Metrics;
 using ReadyM.SDK.Services;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Client;
@@ -354,7 +355,7 @@ public class ClientMetricsTests
     [Fact]
     public void Service_timings_list_each_mod_with_its_services_the_costliest_first()
     {
-        var timings = new ServiceTimings(_clock);
+        var timings = new ServiceTimings(new FailOnErrorLogger(), _clock);
         IUpdatingService[] services = [new CostingService(_clock, 1), new BusyService(_clock.Spend, 2), new IdleService(), new BusyService(_clock.Spend, 5)];
 
         for (var frame = 0; frame < 4; frame++)
@@ -376,7 +377,7 @@ public class ClientMetricsTests
     [Fact]
     public void Service_timings_keep_the_longest_single_update_apart_from_the_mean()
     {
-        var timings = new ServiceTimings(_clock);
+        var timings = new ServiceTimings(new FailOnErrorLogger(), _clock);
         var hitching = new HitchingService(_clock, hitchOnUpdate: 3, hitchMs: 12);
         IUpdatingService[] services = [hitching];
 
@@ -392,7 +393,7 @@ public class ClientMetricsTests
     [Fact]
     public void Service_timings_start_over_once_taken()
     {
-        var timings = new ServiceTimings(_clock);
+        var timings = new ServiceTimings(new FailOnErrorLogger(), _clock);
         IUpdatingService[] services = [new HitchingService(_clock, hitchOnUpdate: 1, hitchMs: 8)];
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));
         Assert.Equal(8.0, Assert.Single(Assert.Single(timings.Take(updates: 1)).Services).MaxMs, 9);
@@ -407,7 +408,7 @@ public class ClientMetricsTests
     [Fact]
     public void A_service_switched_off_is_neither_updated_nor_listed()
     {
-        var timings = new ServiceTimings(_clock);
+        var timings = new ServiceTimings(new FailOnErrorLogger(), _clock);
         var off = new BusyService(_clock.Spend, 2);
         off.Switch.Set(false);
         var on = new BusyService(_clock.Spend, 1);
@@ -423,7 +424,7 @@ public class ClientMetricsTests
     [Fact]
     public void Service_timings_nobody_wants_any_more_forget_the_part_window_they_held()
     {
-        var timings = new ServiceTimings(_clock) { Wanted = true };
+        var timings = new ServiceTimings(new FailOnErrorLogger(), _clock) { Wanted = true };
         IUpdatingService[] services = [new BusyService(_clock.Spend, 1)];
 
         timings.UpdateTimed(services, new UpdateTime(0.25f, 0));

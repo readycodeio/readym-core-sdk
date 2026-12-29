@@ -54,7 +54,7 @@ public class ModSeederRegistryTests
         registry.SeedCell(default, Scope);
 
         Assert.Equal(["seeded cell Meadow"], journal.Entries);
-        Assert.Equal([$"Cell seeder {typeof(Rockfall).FullName} failed"], errors.Logged);
+        Assert.StartsWith($"Cell seeder {typeof(Rockfall).FullName}.Seed of mod 'ReadyM.SDK.Tests' threw", Assert.Single(errors.Logged));
     }
 
     [Fact]

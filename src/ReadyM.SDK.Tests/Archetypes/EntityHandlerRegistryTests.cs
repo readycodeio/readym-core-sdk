@@ -1,7 +1,9 @@
-﻿using ReadyM.Api.DI;
+﻿using Microsoft.Extensions.Logging;
+using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 using ReadyM.SDK.Tests.Client.Fixtures;
 
@@ -89,6 +91,7 @@ public class EntityHandlerRegistryTests : ClientSdkTest
     {
         var container = new Container();
         container.Init();
+        container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton<Log>();
         container.RegisterSingleton<EntityHandlerRegistry>();
         register(container);
@@ -147,7 +150,7 @@ public class EntityHandlerRegistryTests : ClientSdkTest
         var log = new Log();
 
         var thrown = Assert.Throws<InvalidOperationException>(() => new EntityHandlerRegistry(
-            [new Created("one", declaredByShape: true, log), new Created("two", declaredByShape: true, log)], [], []));
+            [new Created("one", declaredByShape: true, log), new Created("two", declaredByShape: true, log)], [], [], new FailOnErrorLogger()));
 
         Assert.Contains(nameof(StampedComponent), thrown.Message);
     }
@@ -157,7 +160,7 @@ public class EntityHandlerRegistryTests : ClientSdkTest
     {
         var log = new Log();
         var registry = new EntityHandlerRegistry(
-            [new Created("watcher", declaredByShape: false, log), new Created("shape", declaredByShape: true, log)], [], []);
+            [new Created("watcher", declaredByShape: false, log), new Created("shape", declaredByShape: true, log)], [], [], new FailOnErrorLogger());
 
         registry.RunCreateHandlers(Stamped());
 
@@ -169,7 +172,7 @@ public class EntityHandlerRegistryTests : ClientSdkTest
     {
         var log = new Log();
         var registry = new EntityHandlerRegistry(
-            [], [new Deleted("shape", declaredByShape: true, log), new Deleted("watcher", declaredByShape: false, log)], []);
+            [], [new Deleted("shape", declaredByShape: true, log), new Deleted("watcher", declaredByShape: false, log)], [], new FailOnErrorLogger());
 
         registry.Deleting(Stamped());
 
@@ -180,7 +183,7 @@ public class EntityHandlerRegistryTests : ClientSdkTest
     public void Native_inits_run_before_the_create_handlers()
     {
         var log = new Log();
-        var registry = new EntityHandlerRegistry([new Created("shape", declaredByShape: true, log)], [], [new Native(log)]);
+        var registry = new EntityHandlerRegistry([new Created("shape", declaredByShape: true, log)], [], [new Native(log)], new FailOnErrorLogger());
 
         registry.Created(Stamped(), StampedAccessors.Components);
 

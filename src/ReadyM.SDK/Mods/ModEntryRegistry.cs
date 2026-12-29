@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Mods;
@@ -17,9 +18,22 @@ public static class ModEntryRegistry
         if (type is null)
             return null;
 
-        var entry = (IModEntry)Activator.CreateInstance(type, nonPublic: true)!;
+        var entry = Create(type);
         entry.SetModDirectory(modDirectory);
         return entry;
+    }
+
+    private static IModEntry Create(Type type)
+    {
+        try
+        {
+            return (IModEntry)Activator.CreateInstance(type, nonPublic: true)!;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is { } thrown)
+        {
+            ExceptionDispatchInfo.Capture(thrown).Throw();
+            throw;
+        }
     }
 
     /// <summary>The assembly's types, those that load when some do not.</summary>

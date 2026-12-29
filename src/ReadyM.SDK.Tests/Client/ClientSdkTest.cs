@@ -33,7 +33,7 @@ public abstract class ClientSdkTest : IDisposable
 
     private readonly ReadyM.Api.ECS.Worlds.ArchetypeRegistry _archetypes;
 
-    protected ClientSdkTest()
+    protected ClientSdkTest(ILogger? logger = null)
     {
         _container = new TestContainer();
         _container.Init();
@@ -41,7 +41,7 @@ public abstract class ClientSdkTest : IDisposable
         // Init wires ILogger<> to Logger<>, which needs a factory to come from. A game supplies a
         // real one; nothing here reads the output, so a null one keeps the graph resolvable.
         _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
-        _container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
+        _container.RegisterSingleton(logger ?? new FailOnErrorLogger());
 
         // The test assembly's entity handlers, native inits and services, and what runs them, as the client's scan and
         // RegisterSdk register them; this harness builds the graph by hand

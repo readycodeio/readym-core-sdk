@@ -171,7 +171,7 @@ partial class {{className}}{{baseList}}
             {
                 var requestParams = BuildPayloadParams(request);
                 EmitReceiveHandlerStub(sb, eventName, requestParams);
-                EmitDispatchCase(dispatchCases, className, eventName, codeRef, requestParams);
+                EmitDispatchCase(dispatchCases, classSymbol, eventName, codeRef, requestParams);
 
                 if (initCalls.Length > 0) initCalls.AppendLine();
                 initCalls.Append($"""
@@ -257,15 +257,17 @@ partial class {{className}}{{baseList}}
     }
 
     private static void EmitDispatchCase(
-        StringBuilder dispatchCases, string className, string eventName, string codeRef, List<PayloadParam> payloadParams)
+        StringBuilder dispatchCases, INamedTypeSymbol classSymbol, string eventName, string codeRef, List<PayloadParam> payloadParams)
     {
         dispatchCases.AppendLine($$"""
             case {{codeRef}}:
             {
 """);
 
+        var handler = $"{classSymbol.Name}.On{eventName}";
+
         foreach (var p in payloadParams)
-            dispatchCases.AppendLine(DeserializeStatement(p, $"{className}.On{eventName}"));
+            dispatchCases.AppendLine(DeserializeStatement(p, handler));
 
         // The relay hands the sender's dimension over with the message; the handler receives it in its context.
         var contextArg = $"new {RpcContextFqn}(header.Sender, dimension)";
@@ -274,7 +276,14 @@ partial class {{className}}{{baseList}}
             : contextArg;
 
         dispatchCases.AppendLine($$"""
-                On{{eventName}}({{dispatchArgs}});
+                try
+                {
+                    On{{eventName}}({{dispatchArgs}});
+                }
+                catch (Exception __exception)
+                {
+                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from player {Sender}, this message is skipped", "{{handler}}", "{{classSymbol.ContainingAssembly.Name}}", "{{eventName}}", header.Sender);
+                }
                 break;
             }
 """);

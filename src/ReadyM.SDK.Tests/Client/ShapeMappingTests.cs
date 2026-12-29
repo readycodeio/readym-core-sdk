@@ -31,10 +31,10 @@ public class ShapeMappingTests : ClientSdkTest
         public void Register(IShapeMappingRegistry registry) => register(registry);
     }
 
-    private ShapeMappingRegistry _mappings = new([]);
+    private ShapeMappingRegistry _mappings = new([], new FailOnErrorLogger());
 
     private void Register(Action<IShapeMappingRegistry> register)
-        => _mappings = new ShapeMappingRegistry([new Registration(register)]);
+        => _mappings = new ShapeMappingRegistry([new Registration(register)], new FailOnErrorLogger());
 
     private void Mapped()
         => Register(registry => registry.For<Telemetry, Dial>()
@@ -359,7 +359,7 @@ public class ShapeMappingTests : ClientSdkTest
     [Fact]
     public void Nothing_registers_once_the_registry_is_built()
     {
-        IShapeMappingRegistry registry = new ShapeMappingRegistry([]);
+        IShapeMappingRegistry registry = new ShapeMappingRegistry([], new FailOnErrorLogger());
 
         Assert.Throws<InvalidOperationException>(() => registry.For<Telemetry, Dial>());
     }
@@ -376,7 +376,7 @@ public class ShapeMappingTests : ClientSdkTest
                 telemetry = registry.For<Telemetry, Panel>();
                 roster = registry.For<Roster, Squad>();
             })
-        ]);
+        ], new FailOnErrorLogger());
 
         Assert.Throws<InvalidOperationException>(
             () => telemetry!.Map(Telemetry.Field.Ticks, (ref int ticks, Panel panel) => ticks = panel.Ticks));
@@ -404,7 +404,7 @@ public class ShapeMappingTests : ClientSdkTest
                     () => building.FindPush<int, Squad>(Roster.Field.Members.Value));
                 ran = true;
             })
-        ]);
+        ], new FailOnErrorLogger());
 
         Assert.True(ran);
     }

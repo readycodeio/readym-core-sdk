@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Mapping.Data;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
@@ -13,7 +14,7 @@ namespace ReadyM.SDK.Events;
 /// A guessed field never goes to the server: every write here clears its dirty bit, and while a guess stands the
 /// field is cleared again before each delta is sent. ECS thread only.
 /// </remarks>
-internal sealed class GuessedValueRegistry(PredictionDeltaHooks deltaHooks)
+internal sealed class GuessedValueRegistry(PredictionDeltaHooks deltaHooks, ILogger logger)
 {
     private readonly Dictionary<(Type Component, int Field), object> _fields = [];
 
@@ -33,6 +34,12 @@ internal sealed class GuessedValueRegistry(PredictionDeltaHooks deltaHooks)
         try
         {
             prediction();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex,
+                "Prediction {Handler}.{Method} of mod '{Mod}' threw, what it guessed before that stands until the server answers",
+                prediction.Method.DeclaringType?.FullName, prediction.Method.Name, prediction.Method.DeclaringType?.Assembly.GetName().Name);
         }
         finally
         {

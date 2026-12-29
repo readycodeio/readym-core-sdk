@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.Metrics;
 
 namespace ReadyM.SDK.Services;
@@ -9,7 +10,7 @@ namespace ReadyM.SDK.Services;
 /// </summary>
 /// <remarks>ONE THREAD, the one that runs the updates.</remarks>
 /// <param name="time">The clock the updates are timed on: the system's, or a test's.</param>
-internal sealed class ServiceTimings(TimeProvider? time = null)
+internal sealed class ServiceTimings(ILogger logger, TimeProvider? time = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly UpdateTimings _timings = new();
@@ -47,7 +48,17 @@ internal sealed class ServiceTimings(TimeProvider? time = null)
                 continue;
 
             var started = _time.GetTimestamp();
-            service.Update(in moment);
+
+            try
+            {
+                service.Update(in moment);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
+                    service.GetType().Name, service.GetType().Assembly.GetName().Name);
+            }
+
             _timings.Add(i, (_time.GetTimestamp() - started) * Stopwatch.Frequency / _time.TimestampFrequency);
         }
     }

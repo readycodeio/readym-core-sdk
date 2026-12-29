@@ -30,8 +30,8 @@ internal static class ClientWorld
     /// <summary>An entity api whose creates are dispatched, with no handlers to run.</summary>
     public static ClientEntityApi Api(EntityStore world, ArchetypeRegistry archetypes)
     {
-        var api = new ClientEntityApi(world, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([]));
-        new ClientEntityLifecycle(api, world, new EntityHandlerRegistry([], [], [])).Start();
+        var api = new ClientEntityApi(world, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([], new FailOnErrorLogger()));
+        new ClientEntityLifecycle(api, world, new EntityHandlerRegistry([], [], [], new FailOnErrorLogger())).Start();
         return api;
     }
 }

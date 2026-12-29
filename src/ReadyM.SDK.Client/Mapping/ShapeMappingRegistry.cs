@@ -1,4 +1,5 @@
-﻿using ReadyM.SDK.Archetypes;
+﻿using Microsoft.Extensions.Logging;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Access;
 
 namespace ReadyM.SDK.Client.Mapping;
@@ -11,10 +12,21 @@ internal sealed class ShapeMappingRegistry : IShapeMappingRegistry
 
     private bool _sealed;
 
-    public ShapeMappingRegistry(IEnumerable<IShapeMappingRegistration> registrations)
+    public ShapeMappingRegistry(IEnumerable<IShapeMappingRegistration> registrations, ILogger logger)
     {
         foreach (var registration in registrations)
-            registration.Register(this);
+        {
+            try
+            {
+                registration.Register(this);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "Mapping registration {Handler}.Register of mod '{Mod}' threw, the mappings it had left are missing",
+                    registration.GetType().FullName, registration.GetType().Assembly.GetName().Name);
+            }
+        }
 
         _sealed = true;
     }

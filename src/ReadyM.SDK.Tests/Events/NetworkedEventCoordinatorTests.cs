@@ -192,7 +192,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     }
 
     private (ClientNetworkedEventCoordinator<Blow> Coordinator, FakeRpcClient Relay) OnClient(params Handlers[] mods)
-        => OnClient(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), mods);
+        => OnClient(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), mods);
 
     /// <summary>What the server sends: the header, then the event.</summary>
     private static NetDataWriter Arriving(bool refused, PlayerId origin, int damage, params object[] refusal)
@@ -472,7 +472,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_client_with_no_handlers_still_takes_its_guess_back_on_a_refusal()
     {
-        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks()));
+        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger());
         var (_, relay) = OnClient(predictions);
 
         predictions.StartRaise(Wire, 0).Predicting(() => _ran.Add("guess")).Rollback(() => _ran.Add("undo"));
