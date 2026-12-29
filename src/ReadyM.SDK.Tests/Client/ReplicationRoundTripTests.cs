@@ -45,7 +45,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>());
 
         var received = default(TelemetryComponent);
-        Assert.True(received.TryReadNetwork(new NetDataReader(sent), in Context));
+        received.ReadNetwork(new NetDataReader(sent), in Context);
 
         Assert.Equal(11, received.Ticks);
         Assert.Equal(2.5f, received.Load);
@@ -61,7 +61,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         rig.Load = 1f;
 
         var received = default(TelemetryComponent);
-        Assert.True(received.TryReadNetwork(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context));
+        received.ReadNetwork(new NetDataReader(Snapshot(EntityHandle.Of(rig).GetComponent<TelemetryComponent>())), in Context);
 
         // Moved apart from the sender, so a delta that carried everything would overwrite it and
         // a delta that carried only the change would leave it alone.
@@ -97,6 +97,18 @@ public class ReplicationRoundTripTests : ClientSdkTest
     /// memory it does not own.
     /// </summary>
     [Fact]
+    public void Reading_a_broken_message_throws_and_leaves_the_component_as_it_was()
+    {
+        var component = new TelemetryComponent();
+        var before = Snapshot(component);
+
+        var error = Assert.Throws<InvalidDataException>(() => component.ReadNetwork(new NetDataReader(before[..^1]), in Context));
+
+        Assert.Contains(nameof(TelemetryComponent), error.Message);
+        Assert.Equal(before, Snapshot(component));
+    }
+
+    [Fact]
     public void A_native_collection_crosses_intact()
     {
         var rig = Entities.Create<Rig>();
@@ -107,7 +119,7 @@ public class ReplicationRoundTripTests : ClientSdkTest
         var sent = Snapshot(EntityHandle.Of(rig).GetComponent<RosterComponent>());
 
         var received = default(RosterComponent);
-        Assert.True(received.TryReadNetwork(new NetDataReader(sent), in Context));
+        received.ReadNetwork(new NetDataReader(sent), in Context);
 
         Assert.Equal(2, received.MembersCount);
         Assert.Equal(3, received.GetMembers(0));
