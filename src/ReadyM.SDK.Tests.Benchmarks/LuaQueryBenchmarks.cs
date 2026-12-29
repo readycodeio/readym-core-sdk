@@ -90,7 +90,7 @@ public class LuaQueryBenchmarks
     public double CSharpIdentities()
     {
         var sum = 0.0;
-        using var walk = _sdk.Query<Hero>().Identities();
+        using var walk = _sdk.Query<Hero>().Entities().GetEnumerator();
         while (walk.MoveNext())
             sum += walk.Current.Endurance;
         return sum;
@@ -211,7 +211,7 @@ public sealed class HeroQueries(IEntities entities)
     internal static Func<object?, object?, object?> Boxed(IEntities entities)
     {
         var found = new List<object>();
-        using (var walk = entities.Query<Hero>().Identities())
+        using (var walk = entities.Query<Hero>().Entities().GetEnumerator())
             while (walk.MoveNext())
                 found.Add(walk.Current);
         var next = 0;
