@@ -189,6 +189,31 @@ public sealed class RpcArgumentTests : IDisposable
         Assert.Same(kept[4], kept[5]);
     }
 
+    /// <summary>
+    /// What the message, its reader and the way to the handler allocate is the same without a collection, given as many bytes.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Collections_received_again_allocate_nothing(bool toServer)
+    {
+        const int count = 50;
+        _world.SendNumbers(toServer, count);
+        var numbers = _world.Sent(toServer);
+        _world.SendPlain(toServer);
+        var plain = _world.Sent(toServer);
+        var padded = new byte[numbers.Arguments.Length];
+        plain.Arguments.CopyTo(padded, 0);
+
+        var withCollections = _world.AllocatedReceiving(toServer, numbers.Code, numbers.Arguments);
+        var without = _world.AllocatedReceiving(toServer, plain.Code, padded);
+
+        Assert.Equal(without, withCollections);
+        // Last items 49 and 49, the value 1 of key 1 in both dictionaries, and 42 after them; then 42 alone
+        Assert.Equal(World.Receptions * (49 + 1 + 49 + 1 + 42 + 42), _world.Received(toServer).Sum);
+        Assert.Empty(_world.Log.Entries);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -523,6 +548,65 @@ public sealed class RpcArgumentTests : IDisposable
 
             if (carry)
                 Carry(toServer);
+        }
+
+        private const int WarmUp = 10;
+        private const int Measured = 100;
+
+        /// <summary>How often <see cref="AllocatedReceiving"/> delivers its message.</summary>
+        public const int Receptions = WarmUp + Measured;
+
+        /// <summary>What this thread allocates for receiving the same message again and again, after the first few times.</summary>
+        public long AllocatedReceiving(bool toServer, RelayMessageCode code, byte[] arguments)
+        {
+            var body = new NetDataWriter();
+            body.Put(arguments);
+            var reader = new NetDataReader(arguments);
+            var before = 0L;
+            for (var i = 0; i < Receptions; i++)
+            {
+                if (i == WarmUp)
+                    before = GC.GetAllocatedBytesForCurrentThread();
+
+                if (toServer)
+                {
+                    _toClient.Deliver(code, Me, body, DimensionId.Main);
+                }
+                else
+                {
+                    reader.SetPosition(0);
+                    _toServer.Deliver(code, reader);
+                }
+            }
+
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+
+        public void SendPlain(bool toServer)
+        {
+            if (toServer)
+                Client.SendPlain(42);
+            else
+                Server.SendPlain(Me, 42);
+        }
+
+        /// <summary>Four collections that count up from 0.</summary>
+        public void SendNumbers(bool toServer, int count)
+        {
+            using var nativeList = new NativeList<int>(count, AllocatorKind.Default);
+            using var nativeMap = new NativeDictionary<int, float, IntHash>(count, AllocatorKind.Default);
+            var list = Enumerable.Range(0, count).ToList();
+            var map = list.ToDictionary(number => number);
+            foreach (var number in list)
+            {
+                nativeList.Add(number);
+                nativeMap.Add(number, number);
+            }
+
+            if (toServer)
+                Client.SendNumbers(nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 42);
+            else
+                Server.SendNumbers(Me, nativeList.AsReadOnly(), nativeMap.AsReadOnly(), list, map, 42);
         }
 
         public void SendIds(bool toServer, Address ids, bool carry = true)

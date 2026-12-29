@@ -17,16 +17,13 @@ public sealed class ReceivedArguments
     /// <summary>The managed collections themselves, which a handler must not keep.</summary>
     public List<object> Collections { get; } = [];
 
-    /// <summary>Whether the handlers copy what they get, which a test that counts allocations turns off.</summary>
-    public bool Record { get; set; } = true;
+    /// <summary>What the handlers that must not allocate were called with, added up.</summary>
+    public int Sum { get; set; }
 
     public void Add(params object?[] arguments) => Calls.Add(arguments);
 
     public void AddLists(NativeList<int>.ReadOnly numbers, IReadOnlyList<string> words, IReadOnlyList<Parcel> parcels, int after)
     {
-        if (!Record)
-            return;
-
         Collections.AddRange([words, parcels]);
         var copied = new List<int>();
         for (var i = 0; i < numbers.Count; i++)
@@ -36,15 +33,17 @@ public sealed class ReceivedArguments
 
     public void AddMaps(NativeDictionary<int, float, IntHash>.ReadOnly scores, IReadOnlyDictionary<string, Vector3> places, int after)
     {
-        if (!Record)
-            return;
-
         Collections.Add(places);
         var copied = new Dictionary<int, float>();
         foreach (var score in scores)
             copied.Add(score.Key, score.Value);
         Add(copied, places.ToDictionary(), after);
     }
+
+    public void SumNumbers(
+        NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
+        => Sum += nativeList[nativeList.Count - 1] + (int)nativeMap[1] + list[^1] + map[1] + after;
 
     public void AddCouriers(Courier courier, Courier? other, int after)
         => Add(courier.IsValid ? EntityHandle.Of(courier).Id : null, other is { } present ? EntityHandle.Of(present).Id : null, after);
@@ -71,6 +70,12 @@ public sealed partial class ClientArguments : RpcBase
 
     partial void OnMaps(NativeDictionary<int, float, IntHash>.ReadOnly scores, IReadOnlyDictionary<string, Vector3> places, int after)
         => Received.AddMaps(scores, places, after);
+
+    partial void OnNumbers(NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
+        => Received.SumNumbers(nativeList, nativeMap, list, map, after);
+
+    partial void OnPlain(int after) => Received.Sum += after;
 
     partial void OnCouriers(Courier courier, Courier? other, int after) => Received.AddCouriers(courier, other, after);
 
@@ -105,6 +110,12 @@ public sealed partial class ServerArguments : ServerRpcHandlersBase
     partial void OnMaps(RpcContext context, NativeDictionary<int, float, IntHash>.ReadOnly scores,
         IReadOnlyDictionary<string, Vector3> places, int after)
         => Received.AddMaps(scores, places, after);
+
+    partial void OnNumbers(RpcContext context, NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after)
+        => Received.SumNumbers(nativeList, nativeMap, list, map, after);
+
+    partial void OnPlain(RpcContext context, int after) => Received.Sum += after;
 
     partial void OnCouriers(RpcContext context, Courier courier, Courier? other, int after) => Received.AddCouriers(courier, other, after);
 

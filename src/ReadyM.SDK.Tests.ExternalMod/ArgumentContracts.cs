@@ -96,6 +96,16 @@ public static partial class ArgumentRpcContracts
     public static partial void Maps(
         NativeDictionary<int, float, IntHash>.ReadOnly scores, IReadOnlyDictionary<string, Vector3> places, int after);
 
+    /// <summary>Every kind of collection, of items that are no objects.</summary>
+    [ClientToServer, ServerToClient]
+    public static partial void Numbers(
+        NativeList<int>.ReadOnly nativeList, NativeDictionary<int, float, IntHash>.ReadOnly nativeMap,
+        IReadOnlyList<int> list, IReadOnlyDictionary<int, int> map, int after);
+
+    /// <summary>What an RPC costs without a collection.</summary>
+    [ClientToServer, ServerToClient]
+    public static partial void Plain(int after);
+
     [ClientToServer, ServerToClient]
     public static partial void Couriers(Courier courier, Courier? other, int after);
 
