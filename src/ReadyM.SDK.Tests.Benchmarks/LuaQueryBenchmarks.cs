@@ -16,6 +16,8 @@ public class LuaQueryBenchmarks
     [Params(20_000)]
     public int Entities { get; set; }
 
+    private Func<double> _direct = null!, _snapshot = null!, _dynamicSum = null!, _pair = null!;
+    private Func<LuaTable> _retain = null!, _retainSnapshot = null!;
     private const string Row = "ReadyM.SDK.Tests.Benchmarks.HeroRow";
 
     private FakeRelay _relay = null!;
@@ -25,6 +27,7 @@ public class LuaQueryBenchmarks
     private Func<HeroRow, double> _typedFor = null!, _typedWhile = null!, _untypedSum = null!;
     private Func<HeroQueries, double> _view = null!, _viewUntypedSum = null!;
     private HeroQueries _queries = null!;
+    private LuaModQueries _mod = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -50,10 +53,49 @@ public class LuaQueryBenchmarks
         _view = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n : double = 0.0; for hero in entities:Query() do n = n + hero.Endurance end return n end");
         _viewUntypedSum = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n = 0.0; for hero in entities:Query() do n = n + hero.Endurance end return n end");
 
+        _mod = new LuaModQueries(_sdk);
+        const string sumCode = "function() : double local n : double = 0.0 for hero in entities.Query[Hero]() do n = n + hero.Endurance end return n end";
+        _direct = _mod.Compile<Func<double>>(sumCode);
+        _snapshot = _mod.Compile<Func<double>>(sumCode, snapshot: true);
+        _dynamicSum = _mod.Compile<Func<double>>(sumCode.Replace("local n : double", "local n"));
+        _pair = _mod.Compile<Func<double>>("""
+            function() : double
+                local n : double = 0.0
+                for hero, stamina in entities.Query[Hero, Stamina]() do n = n + stamina.Endurance end
+                return n
+            end
+            """);
+        const string retain = """
+            function() : Neo.IronLua.LuaTable
+                local saved = {}
+                local n : int = 0
+                for hero in entities.Query[Hero]() do
+                    if hero.Endurance == 0 then
+                        n = n + 1
+                        saved[n] = hero
+                    end
+                end
+                return saved
+            end
+            """;
+        _retain = _mod.Compile<Func<LuaTable>>(retain);
+        _retainSnapshot = _mod.Compile<Func<LuaTable>>(retain, snapshot: true);
+        var kept = CSharpRetain();
+        foreach (var table in new[] { _retain(), _retainSnapshot() })
+        {
+            if (table.Length != kept.Count)
+                throw new InvalidOperationException($"Saved {table.Length} instead of {kept.Count} entities");
+            for (var i = 0; i < kept.Count; i++)
+                if (!kept[i].Equals(ReadyM.SDK.Lua.LuaValues.Unwrap(table[i + 1])))
+                    throw new InvalidOperationException($"Wrong entity at {i}");
+        }
+
         // Every arm sums the same entities, or the numbers compare nothing
         var expected = CSharp();
         foreach (var (name, arm) in new (string, Func<double>)[]
                  {
+                     (nameof(CSharpPair), CSharpPair), (nameof(ModDirect), ModDirect), (nameof(ModSnapshot), ModSnapshot),
+                     (nameof(ModUntypedSum), ModUntypedSum), (nameof(ModPair), ModPair),
                      (nameof(CSharpIdentities), CSharpIdentities), (nameof(CSharpRow), CSharpRow), (nameof(LuaToday), LuaToday),
                      (nameof(LuaTodayTypedSum), LuaTodayTypedSum), (nameof(LuaCursorFor), LuaCursorFor), (nameof(LuaEnumerable), LuaEnumerable),
                      (nameof(LuaEnumerableTypedSum), LuaEnumerableTypedSum), (nameof(LuaTypedFor), LuaTypedFor), (nameof(LuaTypedWhile), LuaTypedWhile),
@@ -72,7 +114,11 @@ public class LuaQueryBenchmarks
     private static Func<object, double> Untyped(string body) => Compile<Func<object, double>>($"function(next) : double {body} end");
 
     [GlobalCleanup]
-    public void Cleanup() => _relay.Dispose();
+    public void Cleanup()
+    {
+        _mod.Dispose();
+        _relay.Dispose();
+    }
 
     [Benchmark(Baseline = true, Description = "C# foreach, chunk view")]
     public double CSharp()
@@ -137,6 +183,32 @@ public class LuaQueryBenchmarks
 
     [Benchmark(Description = "Lua, the SDK's own query, sum not typed")]
     public double LuaViewUntypedSum() => _viewUntypedSum(_queries);
+
+    [Benchmark]
+    public double CSharpPair()
+    {
+        var sum = 0.0;
+        foreach (var (_, stamina) in _sdk.Query<Hero, Stamina>())
+            sum += stamina.Endurance;
+        return sum;
+    }
+
+    [Benchmark] public double ModDirect() => _direct();
+    [Benchmark] public double ModSnapshot() => _snapshot();
+    [Benchmark] public double ModUntypedSum() => _dynamicSum();
+    [Benchmark] public double ModPair() => _pair();
+    [Benchmark] public LuaTable ModRetain() => _retain();
+    [Benchmark] public LuaTable ModRetainSnapshot() => _retainSnapshot();
+
+    [Benchmark]
+    public List<Hero> CSharpRetain()
+    {
+        var kept = new List<Hero>();
+        foreach (var hero in _sdk.Query<Hero>())
+            if (hero.Endurance == 0)
+                kept.Add(hero.Keep());
+        return kept;
+    }
 }
 
 /// <summary>One field set from another on every entity of a query, as a mod that restores health each frame does.</summary>
@@ -149,9 +221,11 @@ public class LuaWriteBenchmarks
 
     private FakeRelay _relay = null!;
     private IEntities _sdk = null!;
+    private Action _direct = null!, _snapshot = null!;
     private Action<object> _today = null!;
     private Action<HeroQueries> _view = null!;
     private HeroQueries _queries = null!;
+    private LuaModQueries _mod = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -165,7 +239,11 @@ public class LuaWriteBenchmarks
         _today = Compile<Action<object>>("function(next) : void for hero in next do hero.Endurance = hero.Pace end end");
         _view = Compile<Action<HeroQueries>>("function(entities : ReadyM.SDK.Tests.Benchmarks.HeroQueries) : void for hero in entities:Query() do hero.Endurance = hero.Pace end end");
 
-        foreach (var (name, arm) in new (string, Action)[] { (nameof(CSharp), CSharp), (nameof(LuaToday), LuaToday), (nameof(LuaView), LuaView) })
+        _mod = new LuaModQueries(_sdk);
+        const string write = "function() : void for hero in entities.Query[Hero]() do hero.Endurance = hero.Pace end end";
+        _direct = _mod.Compile<Action>(write);
+        _snapshot = _mod.Compile<Action>(write, snapshot: true);
+        foreach (var (name, arm) in new (string, Action)[] { (nameof(ModDirect), ModDirect), (nameof(ModSnapshot), ModSnapshot), (nameof(CSharp), CSharp), (nameof(LuaToday), LuaToday), (nameof(LuaView), LuaView) })
         {
             foreach (var hero in _sdk.Query<Hero>())
                 hero.Endurance = 0;
@@ -183,7 +261,11 @@ public class LuaWriteBenchmarks
     }
 
     [GlobalCleanup]
-    public void Cleanup() => _relay.Dispose();
+    public void Cleanup()
+    {
+        _mod.Dispose();
+        _relay.Dispose();
+    }
 
     [Benchmark(Baseline = true, Description = "C# foreach, chunk view")]
     public void CSharp()
@@ -197,6 +279,9 @@ public class LuaWriteBenchmarks
 
     [Benchmark(Description = "Lua, the SDK's own query")]
     public void LuaView() => _view(_queries);
+
+    [Benchmark] public void ModDirect() => _direct();
+    [Benchmark] public void ModSnapshot() => _snapshot();
 }
 
 /// <summary>Returns a typed query directly to isolate iteration from generic method selection.</summary>
