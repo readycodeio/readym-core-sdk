@@ -52,7 +52,7 @@ internal sealed class LuaTypeTable : LuaTable
         var methods = Type.GetMethods(shared).Where(method => method.Name == name).ToList();
         return methods.Count == 0
             ? throw Missing(name)
-            : new Func<object?[], object?>(arguments => LuaCall.ToLua(LuaCall.Invoke($"{Type.Name}.{name}", methods, null, arguments)));
+            : new LuaBoundMethod(Type, name, [], methods);
     }
 
     protected override bool OnNewIndex(object key, object value)

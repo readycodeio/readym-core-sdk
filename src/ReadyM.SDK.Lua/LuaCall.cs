@@ -4,53 +4,54 @@ using Neo.IronLua;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>
-/// A script's call of a C# method, chosen among its overloads as C# would. The types at the start of the arguments are its
-/// type arguments, unless an overload takes them as they are; one left out is taken from an argument of that type.
+/// Resolves SDK overloads after bracket syntax supplies the explicit generic arguments.
 /// </summary>
 internal static class LuaCall
 {
-    /// <param name="self">The object an extension method is called on.</param>
-    /// <returns>The method's result, unless it has none, then its out parameters, all as C# gave them.</returns>
-    /// <exception cref="ArgumentException">No overload takes the arguments.</exception>
-    public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments, object? self = null)
-        => TryInvoke(overloads, instance, arguments, self, out var results, out var refusal)
-            ? results
-            : throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
-
-    /// <returns>False when no overload takes the arguments, with why if one nearly did. What the method throws is thrown.</returns>
-    public static bool TryInvoke(IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments, object? self, out object?[] results, out string? refusal)
+    public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
+        object? self = null, Type[]? types = null, bool readOutputs = false)
     {
-        (results, refusal) = ([], null);
-        var leading = arguments.TakeWhile(one => LuaValues.Unwrap(one) is Type).Select(one => (Type)LuaValues.Unwrap(one)!).ToArray();
+        string? refusal = null;
         Match? best = null;
         foreach (var overload in overloads)
         {
-            // Taken as they are first: a method that wants a type gets it
-            foreach (var count in leading.Length == 0 ? [0] : new[] { 0, leading.Length })
+            if (!readOutputs && overload.GetParameters().Any(p => p.ParameterType.IsByRef && !p.IsIn))
             {
-                var found = Matches(overload, leading[..count], self is null ? arguments[count..] : [self, .. arguments[count..]], ref refusal);
-                if (found is not null && (best is null || found.Distance < best.Distance))
-                    best = found;
+                refusal ??= "pass a writable local with ref";
+                continue;
             }
+
+            var found = Matches(overload, types ?? [], self is null ? arguments : [self, .. arguments], ref refusal);
+            if (found is not null && (best is null || found.Distance < best.Distance))
+                best = found;
         }
 
         if (best is null)
-            return false;
+            throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
 
         var result = best.Method is ConstructorInfo constructor
             ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, best.Arguments, null)
             : best.Method.Invoke(best.Method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, best.Arguments, null);
         var outs = best.Method.GetParameters().Where(parameter => parameter.IsOut).Select(parameter => best.Arguments[parameter.Position]);
-        results = best.Method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
-        return true;
+        return best.Method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
     }
 
-    /// <summary>
-    /// What a script gets of the results: the one there is as itself, since foreach would otherwise go over the results and not
-    /// over the list that is the first of them.
-    /// </summary>
+    /// <summary>Return a single collection directly so a for loop iterates its elements.</summary>
     public static object? ToLua(IReadOnlyList<object?> results)
         => results is [var only] ? LuaValues.ToLua(only) : new LuaResult([.. results.Select(LuaValues.ToLua)]);
+
+    /// <summary>Keep CLR signatures intact so ReadyLua can bind writable arguments.</summary>
+    public static ILuaMethod Resolve(string name, object? target, IReadOnlyList<MethodInfo> overloads, Type[] types)
+    {
+        var methods = overloads.Where(method => method.GetGenericArguments().Length == types.Length)
+            .Select(method => types.Length == 0 ? method : method.MakeGenericMethod(types)).ToArray();
+        return methods.Length switch
+        {
+            0 => throw new ArgumentException($"{name} has no overload taking {types.Length} type arguments"),
+            1 => new LuaMethod(target, methods[0]),
+            _ => new LuaOverloadedMethod(target, methods),
+        };
+    }
 
     private static Match? Matches(MethodBase overload, Type[] types, object?[] arguments, ref string? refusal)
     {
@@ -77,7 +78,7 @@ internal static class LuaCall
                 var of = given.FindIndex(parameter => LuaValues.Bare(parameter.ParameterType) == all[i]);
                 if (of < 0 || of >= arguments.Length || LuaValues.Unwrap(arguments[of]) is not { } value)
                 {
-                    refusal ??= $"it needs {all.Length} type{(all.Length == 1 ? "" : "s")} first, as in ({string.Join(", ", all.Select(one => one.Name))})";
+                    refusal ??= $"supply type arguments in [{string.Join(", ", all.Select(one => one.Name))}]";
                     return null;
                 }
 

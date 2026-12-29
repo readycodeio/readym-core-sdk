@@ -33,7 +33,7 @@ internal static class LuaValues
         LuaTypeTable type => type.Type,
         LuaDeclared { Type: { } type } => type,
         LuaResult results => Unwrap(results[0]),
-        _ => value,
+        _ => Neo.IronLua.Lua.RtConvertValue(value, typeof(object)),
     };
 
     /// <summary>A value a script passes, as the type a parameter or a member has.</summary>

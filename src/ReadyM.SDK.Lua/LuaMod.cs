@@ -112,7 +112,7 @@ public sealed class LuaMod : IDisposable
         var entities = Started(_entities);
         return typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base)
             ? new LuaObject(new LuaEntityCalls(entities))
-            : LuaValues.ToLua(LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!], Started(_services), [type])[0]);
+            : LuaValues.ToLua(LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!], Started(_services), [], types: [type])[0]);
     }
 
     internal void Print(LogLevel level, object?[] values)

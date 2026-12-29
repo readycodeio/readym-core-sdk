@@ -39,7 +39,7 @@ internal sealed class LuaGlobals : LuaGlobal
 
         var walk = ((IEnumerable)list).GetEnumerator();
         var at = 0;
-        return new LuaResult(new Func<object, object, LuaResult>((_, _) => walk.MoveNext() ? new LuaResult(++at, walk.Current) : new LuaResult([null])), list, 0);
+        return new LuaResult(new Func<object, object, LuaResult>((_, _) => walk.MoveNext() ? new LuaResult(at++, walk.Current) : new LuaResult([null])), list, -1);
     }
 
     private static LuaTable Table(object? value, string function) => value as LuaTable

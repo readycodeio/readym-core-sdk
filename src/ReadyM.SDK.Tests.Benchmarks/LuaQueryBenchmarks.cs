@@ -21,8 +21,8 @@ public class LuaQueryBenchmarks
     private FakeRelay _relay = null!;
     private IEntities _sdk = null!;
     private HeroRow _rows = null!;
-    private Func<object, double> _boxed = null!, _boxedTypedSum = null!, _cursorFor = null!, _cursorForeach = null!, _cursorForeachTypedSum = null!;
-    private Func<HeroRow, double> _typedForeach = null!, _typedWhile = null!, _untypedSum = null!;
+    private Func<object, double> _boxed = null!, _boxedTypedSum = null!;
+    private Func<HeroRow, double> _typedFor = null!, _typedWhile = null!, _untypedSum = null!;
     private Func<HeroQueries, double> _view = null!, _viewUntypedSum = null!;
     private HeroQueries _queries = null!;
 
@@ -41,25 +41,22 @@ public class LuaQueryBenchmarks
 
         _boxed = Untyped("local n = 0.0; for hero in next do n = n + hero.Endurance end return n");
         _boxedTypedSum = Untyped("local n : double = 0.0; for hero in next do n = n + hero.Endurance end return n");
-        _cursorFor = _boxed;
-        _cursorForeach = Untyped("local n = 0.0; foreach hero in next do n = n + hero.Endurance end return n");
-        _cursorForeachTypedSum = Untyped("local n : double = 0.0; foreach hero in next do n = n + hero.Endurance end return n");
-        _typedForeach = Compile<Func<HeroRow, double>>($"function(rows : {Row}) : double local n : double = 0.0; foreach hero : {Row} in rows do n = n + hero.Endurance end return n end");
+        _typedFor = Compile<Func<HeroRow, double>>($"function(rows : {Row}) : double local n : double = 0.0; for hero : {Row} in rows do n = n + hero.Endurance end return n end");
         _typedWhile = Compile<Func<HeroRow, double>>($"function(rows : {Row}) : double local n : double = 0.0; rows:GetEnumerator(); while rows:MoveNext() do n = n + rows.Endurance end rows:Dispose(); return n end");
 
-        _untypedSum = Compile<Func<HeroRow, double>>($"function(rows : {Row}) : double local n = 0.0; foreach hero in rows do n = n + hero.Endurance end return n end");
+        _untypedSum = Compile<Func<HeroRow, double>>($"function(rows : {Row}) : double local n = 0.0; for hero in rows do n = n + hero.Endurance end return n end");
         const string heroes = "ReadyM.SDK.Tests.Benchmarks.HeroQueries";
         _queries = new HeroQueries(_sdk);
-        _view = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n : double = 0.0; foreach hero in entities:Query() do n = n + hero.Endurance end return n end");
-        _viewUntypedSum = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n = 0.0; foreach hero in entities:Query() do n = n + hero.Endurance end return n end");
+        _view = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n : double = 0.0; for hero in entities:Query() do n = n + hero.Endurance end return n end");
+        _viewUntypedSum = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n = 0.0; for hero in entities:Query() do n = n + hero.Endurance end return n end");
 
         // Every arm sums the same entities, or the numbers compare nothing
         var expected = CSharp();
         foreach (var (name, arm) in new (string, Func<double>)[]
                  {
                      (nameof(CSharpIdentities), CSharpIdentities), (nameof(CSharpRow), CSharpRow), (nameof(LuaToday), LuaToday),
-                     (nameof(LuaTodayTypedSum), LuaTodayTypedSum), (nameof(LuaCursorFor), LuaCursorFor), (nameof(LuaCursorForeach), LuaCursorForeach),
-                     (nameof(LuaCursorForeachTypedSum), LuaCursorForeachTypedSum), (nameof(LuaTypedForeach), LuaTypedForeach), (nameof(LuaTypedWhile), LuaTypedWhile),
+                     (nameof(LuaTodayTypedSum), LuaTodayTypedSum), (nameof(LuaCursorFor), LuaCursorFor), (nameof(LuaEnumerable), LuaEnumerable),
+                     (nameof(LuaEnumerableTypedSum), LuaEnumerableTypedSum), (nameof(LuaTypedFor), LuaTypedFor), (nameof(LuaTypedWhile), LuaTypedWhile),
                      (nameof(LuaUntypedSum), LuaUntypedSum), (nameof(LuaView), LuaView), (nameof(LuaViewUntypedSum), LuaViewUntypedSum),
                  })
             if (arm() is var sum && sum != expected)
@@ -105,28 +102,28 @@ public class LuaQueryBenchmarks
         return sum;
     }
 
-    /// <summary>What readym.entities.query does now: every entity boxed into a list, given by a function.</summary>
+    /// <summary>Iterate over boxed entity handles through a Lua iterator function.</summary>
     [Benchmark(Description = "Lua today")]
     public double LuaToday() => _boxed(HeroQueries.Boxed(_sdk));
 
     [Benchmark(Description = "Lua today, typed sum")]
     public double LuaTodayTypedSum() => _boxedTypedSum(HeroQueries.Boxed(_sdk));
 
-    [Benchmark(Description = "Lua, row object, for")]
+    [Benchmark(Description = "Lua, row iterator function")]
     public double LuaCursorFor()
     {
         using var rows = _rows.GetEnumerator();
-        return _cursorFor(new Func<object?, object?, object?>((_, _) => rows.MoveNext() ? rows : null));
+        return _boxed(new Func<object?, object?, object?>((_, _) => rows.MoveNext() ? rows : null));
     }
 
-    [Benchmark(Description = "Lua, row object, foreach")]
-    public double LuaCursorForeach() => _cursorForeach(_rows);
+    [Benchmark(Description = "Lua, enumerable rows")]
+    public double LuaEnumerable() => _boxed(_rows);
 
-    [Benchmark(Description = "Lua, row object, foreach, typed sum")]
-    public double LuaCursorForeachTypedSum() => _cursorForeachTypedSum(_rows);
+    [Benchmark(Description = "Lua, enumerable rows, typed sum")]
+    public double LuaEnumerableTypedSum() => _boxedTypedSum(_rows);
 
-    [Benchmark(Description = "Lua, row and sum typed, foreach")]
-    public double LuaTypedForeach() => _typedForeach(_rows);
+    [Benchmark(Description = "Lua, row and sum typed, for")]
+    public double LuaTypedFor() => _typedFor(_rows);
 
     [Benchmark(Description = "Lua, all typed, calls direct")]
     public double LuaTypedWhile() => _typedWhile(_rows);
@@ -166,7 +163,7 @@ public class LuaWriteBenchmarks
             _sdk.Create<Hero>().Pace = i % 7 + 1;
 
         _today = Compile<Action<object>>("function(next) : void for hero in next do hero.Endurance = hero.Pace end end");
-        _view = Compile<Action<HeroQueries>>("function(entities : ReadyM.SDK.Tests.Benchmarks.HeroQueries) : void foreach hero in entities:Query() do hero.Endurance = hero.Pace end end");
+        _view = Compile<Action<HeroQueries>>("function(entities : ReadyM.SDK.Tests.Benchmarks.HeroQueries) : void for hero in entities:Query() do hero.Endurance = hero.Pace end end");
 
         foreach (var (name, arm) in new (string, Action)[] { (nameof(CSharp), CSharp), (nameof(LuaToday), LuaToday), (nameof(LuaView), LuaView) })
         {
@@ -202,12 +199,12 @@ public class LuaWriteBenchmarks
     public void LuaView() => _view(_queries);
 }
 
-/// <summary>Stands in for entities:Query[Hero](), which ReadyLua cannot call yet.</summary>
+/// <summary>Returns a typed query directly to isolate iteration from generic method selection.</summary>
 public sealed class HeroQueries(IEntities entities)
 {
     public EntityQuery<Hero> Query() => entities.Query<Hero>();
 
-    /// <summary>What readym.entities.query gives a script now: every entity boxed into a list, handed out by a function.</summary>
+    /// <summary>Materialize entity handles for the iterator function.</summary>
     internal static Func<object?, object?, object?> Boxed(IEntities entities)
     {
         var found = new List<object>();

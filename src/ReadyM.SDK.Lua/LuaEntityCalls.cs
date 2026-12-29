@@ -1,4 +1,3 @@
-using System.Collections;
 using Neo.IronLua;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
@@ -18,25 +17,16 @@ internal sealed class LuaEntityCalls(ILuaEntities entities)
         => shapes.Length > 0 && shapes.All(shape => shape.IsAssignableTo(typeof(IArchetypeQueryable)))
             ? new LuaQuery(entities, shapes, null, null)
             : throw new ArgumentException($"Query takes shapes, got ({string.Join(", ", shapes.Select(shape => shape.Name))})");
-
-    /// <summary>The scope of that kind the entity is in, or nil. In C# its type comes last too, but as a type argument.</summary>
-    public object? GetScope(IArchetypeQueryable entity, Type scope)
-        => LuaMembers.Of(Entities.GetType()).Call(Entities, "GetScope", [entity.GetType(), scope, entity]);
 }
 
 /// <summary>A query a script loops over. It runs when a loop starts, so one kept is run again by the next loop.</summary>
-internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable, IEnumerable
+internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable
 {
     private IEnumerator<object?[]>? _walk;
 
     public LuaQuery InScope(Scope within) => Narrowed(within, null);
 
     public LuaQuery InDimension(DimensionId inside) => Narrowed(null, inside);
-
-    // foreach takes this one and not the table's own
-    IEnumerator IEnumerable.GetEnumerator() => shapes.Count == 1
-        ? Found().Select(found => found[0]).GetEnumerator()
-        : throw new NotSupportedException("A query over several shapes gives one variable for each, which foreach does not take yet: write for a, b in ... do");
 
     /// <summary>What Lua's for calls for each turn, with nil for the last value the first time.</summary>
     protected override LuaResult OnCall(object[] args)

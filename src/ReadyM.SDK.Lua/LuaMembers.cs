@@ -7,10 +7,8 @@ using ReadyM.SDK.Archetypes;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>
-/// What a C# type's members are to a script. The first of these that has the name wins:
-/// Find for its TryFind, which gives the value or nil; its own field, property, method or event; one that another assembly
-/// adds to it, such as a field of a mixin that extends a shape; Items for ItemsCount and GetItems, and Attribute for
-/// TryGetAttributeValue, as one list or dictionary. A name none of them has is an error.
+/// Look up declared members first, then extensions and generated list or dictionary accessors.
+/// For example, Items groups ItemsCount and GetItems. An unknown name is an error.
 /// </summary>
 internal sealed class LuaMembers
 {
@@ -66,8 +64,8 @@ internal sealed class LuaMembers
             return LuaValues.ToLua(LuaCall.Invoke(name, [getter], null, [target])[0]);
         if (List(target, name) is { } list)
             return list;
-        if (Methods(name).Count > 0 || AddedMethods(name).Count > 0 || Methods("Try" + name).Count > 0)
-            return Function(target, name);
+        if (Methods(name).Count > 0 || AddedMethods(name).Count > 0)
+            return new LuaBoundMethod(target, name, []);
 
         throw Missing(name);
     }
@@ -98,42 +96,37 @@ internal sealed class LuaMembers
         LuaValues.Set(target, member, value);
     }
 
-    /// <summary>The method's results as a script takes them: a list, the value found or nil, or each result and out parameter.</summary>
-    public object? Call(object target, string name, object?[] arguments)
+    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, bool readOutputs = false)
     {
-        // Where C# has both, as with As and TryAs, a script gets the one that says no with nil and not with an error
-        var tries = Methods("Try" + name);
-        if (tries.Count > 0 && LuaCall.TryInvoke(tries, target, arguments, null, out var tried, out _))
-            return Found(tried);
+        if (target is LuaEntityCalls entities && name == nameof(LuaEntityCalls.Query))
+        {
+            if (arguments.Length != 0)
+                throw new ArgumentException("Use entities.Query[Shape]()");
+            return entities.Query(types ?? []);
+        }
 
         if (Methods(name) is { Count: > 0 } own)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments));
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, readOutputs: readOutputs));
         if (AddedMethods(name) is { Count: > 0 } added)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target));
-        if (tries.Count > 0)
-            return Found(LuaCall.Invoke(Shown(name), tries, target, arguments));
-        if (AddedMethods("Try" + name) is { Count: > 0 } addedTries)
-            return Found(LuaCall.Invoke(Shown(name), addedTries, null, arguments, target));
-
-        // A function the object holds in a field
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types, readOutputs));
+        if (types is { Length: > 0 })
+            throw Missing(name);
         var held = Get(target, name);
         return Neo.IronLua.Lua.RtInvokeable(held)
             ? Neo.IronLua.Lua.RtInvoke(held, arguments)
             : throw new InvalidOperationException($"{Shown(name)} is no method");
     }
 
-    /// <summary>A method as a value. Called with the object first, as Lua's colon does, or without it.</summary>
-    private Func<object?[], object?> Function(object target, string name) => arguments
-        => Call(target, name, arguments is [LuaObject self, ..] && self.Value.Equals(target) ? arguments[1..] : arguments);
+    public ILuaMethod ResolveMethod(object target, string name, Type[] types)
+        => Methods(name) is { Count: > 0 } own
+            ? LuaCall.Resolve(Shown(name), target, own, types)
+            : throw Missing(name);
 
     /// <summary>The members to choose from in a message, without what the compiler writes.</summary>
     public IEnumerable<string> Names => Type.GetMembers(Own).Where(member => member is not MethodInfo { IsSpecialName: true }).Select(member => member.Name)
         .Concat(Added.Values.SelectMany(methods => methods).Where(Fits).Select(method => method.Name.StartsWith("get_", StringComparison.Ordinal) ? method.Name[4..] : method.Name))
-        .SelectMany(name => name.StartsWith("Try", StringComparison.Ordinal) && name.Length > 3 ? new[] { name[3..] } : name.EndsWith("Count", StringComparison.Ordinal) && name.Length > 5 ? [name, name[..^5]] : [name])
+        .SelectMany(name => name.EndsWith("Count", StringComparison.Ordinal) && name.Length > 5 ? new[] { name, name[..^5] } : [name])
         .Where(name => name is not ("GetType" or "Equals" or "GetHashCode" or "ToString" or ".ctor") && !name.StartsWith("set_", StringComparison.Ordinal));
-
-    // One without an out parameter only says whether it did it
-    private static object? Found(object?[] results) => results is [var done] ? done : results is [false, ..] ? null : LuaCall.ToLua(results[1..]);
 
     private LuaTable? List(object target, string name)
     {

@@ -22,13 +22,12 @@ internal interface ILuaItems
 }
 
 /// <summary>
-/// A list of C#'s in a script: it counts from 1, and is a view, so what is written to it is written to what it is of.
+/// A list of C#'s in a script: it counts from 0, and is a view, so what is written to it is written to what it is of.
 /// </summary>
-internal sealed class LuaList(ILuaItems items) : LuaTable, IEnumerable
+internal sealed class LuaList(ILuaItems items) : LuaTable, ILuaEnumerable
 {
     public ILuaItems Items => items;
 
-    // foreach takes this one and not the table's, which gives pairs of a key and a value
     IEnumerator IEnumerable.GetEnumerator()
     {
         for (var i = 0; i < items.Count; i++)
@@ -50,7 +49,7 @@ internal sealed class LuaList(ILuaItems items) : LuaTable, IEnumerable
             _ => throw new MissingMemberException($"{items.Name} is a list, which has no {name}{LuaNames.Closest(name, ["Add", "Insert", "RemoveAt", "Contains"])}"),
         },
         // Past either end there is nothing, as in a table
-        _ => At(key) is var at && at >= 1 && at <= items.Count ? LuaValues.ToLua(items[(int)at - 1]) : null,
+        _ => At(key) is var at && at >= 0 && at < items.Count ? LuaValues.ToLua(items[(int)at]) : null,
     };
 
     protected override bool OnNewIndex(object key, object value)
@@ -62,11 +61,11 @@ internal sealed class LuaList(ILuaItems items) : LuaTable, IEnumerable
         return true;
     }
 
-    private int Index(long at, int last) => at >= 1 && at <= last
-        ? (int)at - 1
+    private int Index(long at, int count) => at >= 0 && at < count
+        ? (int)at
         : throw new ArgumentOutOfRangeException(null, $"{items.Name} has {items.Count} items, and {at} is not one of them");
 
-    private long At(object key) => key is double or float or int or long or byte or short or ushort or uint or sbyte && Convert.ToDouble(key) % 1 == 0
+    private long At(object key) => LuaValues.Unwrap(key) is double or float or int or long or byte or short or ushort or uint or sbyte && Convert.ToDouble(key) % 1 == 0
         ? Convert.ToInt64(key)
         : throw new ArgumentException($"{items.Name} is a list, which {LuaValues.Shown(key)} is no index of");
 }
@@ -133,7 +132,7 @@ internal sealed class LuaDictionary(LuaMembers members, object shape, string nam
     protected override int OnLen() => (int)members.Get(shape, name + "Count")!;
 
     protected override object? OnIndex(object key)
-        => members.Call(shape, $"TryGet{name}Value", [key]) is LuaResult { Values: [true, var value] } ? value : null;
+        => members.Call(shape, $"TryGet{name}Value", [key], readOutputs: true) is LuaResult { Values: [true, var value] } ? value : null;
 
     // nil takes the key away, as in a table
     protected override bool OnNewIndex(object key, object? value)

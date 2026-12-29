@@ -58,6 +58,8 @@ internal sealed class LuaTypes
 
     private static IEnumerable<Type> Shown(Assembly assembly) => assembly.GetExportedTypes()
         .Where(type => type is { IsNested: false, IsGenericTypeDefinition: false } && !type.IsSubclassOf(typeof(Attribute))
+            // Extension containers contribute members through LuaMembers, not a second global name.
+            && !type.IsDefined(typeof(System.Runtime.CompilerServices.ExtensionAttribute))
             && type.GetCustomAttribute<EditorBrowsableAttribute>()?.State != EditorBrowsableState.Never);
 
     private static string NameOf(Type type)
