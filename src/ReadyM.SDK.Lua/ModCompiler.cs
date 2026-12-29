@@ -30,7 +30,7 @@ public static class ModCompiler
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true,
                 optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
 
-        var runtime = new SdkRuntimeOption(side);
+        var runtime = new SdkRuntimeOption(side, Path.GetFileNameWithoutExtension(path));
         var driver = CSharpGeneratorDriver.Create(OfTheSdk<GeneratorAttribute, IIncrementalGenerator>().Select(one => one.AsSourceGenerator()),
                 parseOptions: options, optionsProvider: runtime)
             .RunGeneratorsAndUpdateCompilation(compilation, out var completed, out _);
@@ -107,19 +107,25 @@ public static class ModCompiler
         return [.. files.Values];
     }
 
-    /// <summary>The one build property the generators read: which side the assembly is for.</summary>
-    private sealed class SdkRuntimeOption(string side) : AnalyzerConfigOptionsProvider
+    /// <summary>Build properties for the SDK generators, including the managed server companion assembly.</summary>
+    private sealed class SdkRuntimeOption(string side, string assemblyName) : AnalyzerConfigOptionsProvider
     {
-        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(side);
+        public override AnalyzerConfigOptions GlobalOptions { get; } = new Options(side, assemblyName);
 
         public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
 
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
 
-        private sealed class Options(string side) : AnalyzerConfigOptions
+        private sealed class Options(string side, string assemblyName) : AnalyzerConfigOptions
         {
             public override bool TryGetValue(string key, out string value)
             {
+                // The Lua loader emits X.Server.dll alongside X.Common.dll.
+                if (key == "build_property.SdkServerCompanion" && side == "Common" && assemblyName.EndsWith(".Common", StringComparison.Ordinal))
+                {
+                    value = assemblyName[..^".Common".Length] + ".Server";
+                    return true;
+                }
                 value = side;
                 return key == "build_property.SdkRuntime";
             }
