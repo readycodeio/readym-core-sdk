@@ -25,8 +25,6 @@ public interface ILuaEntities
 internal static class LuaGenerics
 {
     private static readonly ConcurrentDictionary<Type, Func<object, object?>> Casts = new();
-    private static readonly ConcurrentDictionary<Type, Action<INetworkedEvents, LuaTable>> Raises = new();
-
     private static readonly ConcurrentDictionary<Type, Func<ILuaEntities, Scope?, DimensionId?, List<object>>> Queries = new();
 
     public static List<object> Query(ILuaEntities entities, Type type, Scope? scope, DimensionId? dimension)
@@ -35,9 +33,6 @@ internal static class LuaGenerics
     /// <summary>The entity as another shape, or nil when it is not one.</summary>
     public static object? As(object shape, Type type)
         => Casts.GetOrAdd(type, static to => Bind<Func<object, object?>>(nameof(AsShape), to))(shape);
-
-    public static void Raise(INetworkedEvents events, Type type, LuaTable values)
-        => Raises.GetOrAdd(type, static to => Bind<Action<INetworkedEvents, LuaTable>>(nameof(RaiseEvent), to))(events, values);
 
     /// <summary>The mod's handlers for one event, in the container.</summary>
     public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type networkEvent, LuaMod mod)
@@ -54,10 +49,8 @@ internal static class LuaGenerics
         => typeof(LuaGenerics).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(types).CreateDelegate<T>();
 
     private static object? AsShape<T>(object shape) where T : struct, IArchetypeQueryable
-        => shape is IArchetypeQueryable entity && entity.Handle.TryAs(out T found) ? found : null;
-
-    private static void RaiseEvent<T>(INetworkedEvents events, LuaTable values) where T : struct, INetworkedEvent
-        => events.Raise((T)LuaValues.FromTable(values, typeof(T)));
+        => shape is EntityHandle handle ? handle.TryAs(out T direct) ? direct : null
+            : shape is IArchetypeQueryable entity && entity.Handle.TryAs(out T found) ? found : null;
 
     private static List<object> QueryShape<T>(ILuaEntities entities, Scope? scope, DimensionId? dimension) where T : struct, IArchetypeQueryable
         => entities.Query<T>(scope, dimension);

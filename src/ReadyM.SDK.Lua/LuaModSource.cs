@@ -11,9 +11,16 @@ internal static class LuaModSource
         var source = Header(ns);
         foreach (var declared in types)
         {
+            if (declared is LuaEnum enumeration)
+            {
+                source.AppendLine($"public enum {declared.Name} {{ {string.Join(", ", enumeration.Values)} }}");
+                continue;
+            }
+
+            var reject = declared is LuaEvent { Reject: { } reason } ? $", Reject = typeof({Name(ns, reason)})" : "";
             var (attribute, kind, partial, members) = declared switch
             {
-                LuaEvent e => ($"[NetworkedEvent(EventScope.{e.Scope}, Policy.{e.Policy})]", "partial struct", "", e.Members),
+                LuaEvent e => ($"[NetworkedEvent(EventScope.{e.Scope}, Policy.{e.Policy}{reject})]", "partial struct", "", e.Members),
                 LuaShape s => ($"[Archetype(Networked = {(s.Networked ? "true" : "false")})]", "readonly partial struct", "partial ", s.Members),
                 _ => throw new InvalidOperationException($"{declared.GetType().Name} has no C# form"),
             };

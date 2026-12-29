@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Neo.IronLua;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Attributes;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Services;
@@ -34,10 +35,12 @@ public sealed class LuaMod : IDisposable
     internal LuaMod(string id, string folder, LuaTypes types, ILogger logger)
     {
         Id = id;
-        _folder = folder;
+        _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
         _environment["readym"] = Api();
+        _environment["NetworkedEvent"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("NetworkedEvent", LuaReading.Event(name, options)));
+        _environment["Enum"] = new Func<string, LuaTable, LuaEnum>((name, values) => Declare("Enum", new LuaEnum(name, values)));
     }
 
     public string Id { get; }
@@ -143,9 +146,11 @@ public sealed class LuaMod : IDisposable
         if (type == typeof(IServices))
             return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
         var entities = Started(_entities);
-        return typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base)
-            ? new LuaObject(new LuaEntityCalls(entities))
-            : LuaValues.ToLua(LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!], Started(_services), [], types: [type])[0]);
+        if (typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base))
+            return new LuaObject(new LuaEntityCalls(entities), this);
+        var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
+            Started(_services), [], types: [type])[0];
+        return instance is null ? null : new LuaObject(instance, this);
     }
 
     internal void Print(LogLevel level, object?[] values)
@@ -184,22 +189,16 @@ public sealed class LuaMod : IDisposable
     private string PathOf(string name)
     {
         var path = Path.GetFullPath(Path.Combine(_folder, name.Replace('.', '/') + ".lua"));
-        return path.StartsWith(Path.GetFullPath(_folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+        return path.StartsWith(_folder + Path.DirectorySeparatorChar, StringComparison.Ordinal)
             ? path
             : throw new ArgumentException($"{name} is outside the mod's folder");
     }
 
-    // FixMe(2026-12-23-lua-parity-services): events, updates and subscriptions as the mod's first form had them. Services
-    // and events:On take their place, and the declarations go with 2026-12-23-lua-parity-declarations.
     private LuaTable Api()
     {
         var api = new LuaTable();
         api["event"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("event", LuaReading.Event(name, options)));
         api["shape"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("shape", LuaReading.Shape(name, options)));
-        api["on"] = new Action<object, string, object>(On);
-        api["raise"] = new Action<object, LuaTable?>((declared, values) =>
-            LuaGenerics.Raise(Started(_services).Resolve<INetworkedEvents>(), LuaReading.TypeOf(declared, "raise"), values ?? new LuaTable()));
-        api["subscribe"] = new Func<object, object, Action>(Subscribe);
         return api;
     }
 
@@ -207,7 +206,7 @@ public sealed class LuaMod : IDisposable
     /// Adds a function to a C# event. One that throws is logged with the mod's name, and the handlers after it still run.
     /// </summary>
     /// <returns>A function that takes it off again.</returns>
-    private Action Subscribe(object target, object function)
+    internal Action Subscribe(object target, object function)
     {
         if (LuaValues.Unwrap(target) is not LuaEventOf { Target: var instance, Raised: var raised })
             throw new ArgumentException($"subscribe takes a C# object's event, such as events.OnPlayerConnected, got {LuaValues.Shown(target)}");
@@ -227,9 +226,7 @@ public sealed class LuaMod : IDisposable
             }
         }));
         raised.AddEventHandler(instance, handler);
-        Action stop = () => raised.RemoveEventHandler(instance, handler);
-        _subscriptions.Add(stop);
-        return stop;
+        return Track(() => raised.RemoveEventHandler(instance, handler));
     }
 
     /// <summary>Runs a piece of Lua with the mod's globals.</summary>
@@ -244,16 +241,60 @@ public sealed class LuaMod : IDisposable
         if (!_declaring)
             throw new InvalidOperationException($"readym.{what} declares {declared.Name}, which only common.lua and the files it requires can.");
 
+        if (!Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier(declared.Name) || Declared.Any(other => other.Name == declared.Name))
+            throw new ArgumentException($"Invalid or duplicate declaration {declared.Name}");
         Declared.Add(declared);
         return declared;
     }
 
-    private void On(object networkEvent, string stage, object function)
+    private Action Track(Action detach)
     {
-        Started(_services);
-        var type = LuaReading.TypeOf(networkEvent, "on");
+        void Stop()
+        {
+            if (_subscriptions.Remove(Stop))
+                detach();
+        }
+        _subscriptions.Add(Stop);
+        return Stop;
+    }
+
+    internal LuaSelection? Subscription(object target, string name)
+    {
+        if (target is INetworkedEvents && name == "On")
+            return new LuaSelection(value => new Func<object, object, LuaTable?, Action>(
+                (stage, function, options) => On(value, stage, function, options)));
+        if (target is LuaEntityCalls && name is "OnCreated" or "OnDeleted")
+            return new LuaSelection(value => new Func<object, Action>(function =>
+            {
+                var type = LuaReading.TypeOf(value, name);
+                if (!typeof(IArchetypeQueryable).IsAssignableFrom(type) || !type.IsValueType)
+                    throw new ArgumentException($"{name} takes an entity shape");
+                CheckFunction(function);
+                return Track(Started(_services).Resolve<EntityHandlerRegistry>().Watch(name == "OnCreated", handle =>
+                {
+                    if (LuaGenerics.As(handle, type) is { } shape)
+                        LuaDelegates.Invoke(function, shape);
+                }));
+            }));
+        return null;
+    }
+
+    private static void CheckFunction(object function)
+    {
+        if (!Neo.IronLua.Lua.RtInvokeable(function))
+            throw new ArgumentException("Expected a handler function");
+    }
+
+    private Action On(object networkEvent, object stage, object function, LuaTable? options)
+    {
+        var type = LuaReading.TypeOf(networkEvent, "On");
         if (!_handlers.TryGetValue(type, out var handlers))
             throw new ArgumentException($"{type.Name} is no networked event");
-        handlers.Add(LuaReading.Named<Stage>(stage, "on: stage"), function);
+        if (LuaValues.Unwrap(stage) is not Stage whenToRun || !Enum.IsDefined(whenToRun))
+            throw new ArgumentException("On takes a Stage value");
+        CheckFunction(function);
+        if (options?["After"] is not (null or string))
+            throw new ArgumentException("After takes a mod id");
+        return Track(handlers.Add(whenToRun, function, options?["After"] as string));
     }
 }

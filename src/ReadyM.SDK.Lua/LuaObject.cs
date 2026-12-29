@@ -15,8 +15,10 @@ namespace ReadyM.SDK.Lua;
 /// </remarks>
 // FixMe(2026-12-23-lua-parity-fast): stands in for what ReadyLua is asked for, so that the agreed syntax runs on it as it
 // is. A script gets the C# value itself once ReadyLua binds it by these rules.
-internal sealed class LuaObject(object value) : IDynamicMetaObjectProvider, ILuaMethodProvider, ILuaValueProxy, ILuaEnumerable, IEquatable<LuaObject>
+internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMetaObjectProvider, ILuaMethodProvider, ILuaValueProxy, ILuaEnumerable, IEquatable<LuaObject>
 {
+    internal LuaMod? Owner => owner;
+
     // Reflection can mutate a boxed receiver. Give every call its own copy of a value.
     public object Value => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
 
@@ -66,7 +68,11 @@ internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
 
     private static Expression Object(DynamicMetaObject one) => Expression.Convert(one.Expression, typeof(object));
 
-    private static object? Get(object self, string name) => Members(self, name, out var target).Get(target, name);
+    private static object? Get(object self, string name)
+    {
+        var wrapper = (LuaObject)self;
+        return wrapper.Owner?.Subscription(wrapper.Value, name) ?? Members(self, name, out var target).Get(target, name);
+    }
 
     private static object? Set(object self, string name, object? value)
     {
@@ -74,7 +80,13 @@ internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
         return value;
     }
 
-    private static object? Call(object self, string name, object?[] arguments) => Members(self, name, out var target).Call(target, name, arguments);
+    private static object? Call(object self, string name, object?[] arguments)
+    {
+        var members = Members(self, name, out var target);
+        if (((LuaObject)self).Owner is { } mod && arguments is [var function] && members.Event(name) is { } raised)
+            return mod.Subscribe(new LuaEventOf(target, raised), function!);
+        return members.Call(target, name, arguments);
+    }
 
     private static object? Operate(object self, ExpressionType operation, object? other) => LuaOperators.Apply(operation, ((LuaObject)self).Value, other);
 

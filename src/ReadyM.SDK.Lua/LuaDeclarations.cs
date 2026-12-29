@@ -4,13 +4,29 @@ using ReadyM.SDK.Attributes;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>A type a script declares. The C# type exists once the mod is built, before the game calls the script.</summary>
-public abstract class LuaDeclared(string name)
+public abstract class LuaDeclared(string name) : LuaTable
 {
     public string Name { get; } = name;
 
     internal Type? Type { get; set; }
 
     public override string ToString() => Name;
+
+    protected override object OnIndex(object key) => LuaTypeTable.Of(LuaReading.TypeOf(this, Name))[key];
+
+    protected override LuaResult OnCall(object[] args)
+    {
+        if (args is not [LuaTable members] || this is LuaEnum)
+            throw new ArgumentException($"{Name} takes a table of fields");
+        return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, LuaReading.TypeOf(this, Name))));
+    }
+}
+
+public sealed class LuaEnum(string name, LuaTable values) : LuaDeclared(name)
+{
+    internal string[] Values { get; } = [.. values.ArrayList.Select(value =>
+        value is string member && Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier(member)
+            ? member : throw new ArgumentException($"Invalid name in {name}"))];
 }
 
 /// <summary>A networked event.</summary>
@@ -18,6 +34,8 @@ public sealed class LuaEvent : LuaDeclared
 {
     internal LuaEvent(string name, EventScope scope, Policy policy, IReadOnlyList<LuaMember> members) : base(name)
         => (Scope, Policy, Members) = (scope, policy, members);
+
+    internal object? Reject { get; init; }
 
     internal EventScope Scope { get; }
 
@@ -53,15 +71,23 @@ internal static class LuaReading
     {
         var roles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var role in new[] { "subject", "target", "area", "cell" })
-            if (options[role] is string member)
+            if ((options[char.ToUpperInvariant(role[0]) + role[1..]] ?? options[role]) is string member)
                 roles[member] = char.ToUpperInvariant(role[0]) + role[1..];
 
         var members = Members(name, options, roles);
         if (roles.Keys.FirstOrDefault(role => members.All(member => member.Name != role)) is { } unknown)
             throw new ArgumentException($"event {name}: {unknown} is not one of its fields");
 
-        return new LuaEvent(name, Named<EventScope>(options["scope"], $"event {name}: scope"),
-            Named<Policy>(options["policy"], $"event {name}: policy"), members);
+        return new LuaEvent(name, Named<EventScope>(options["Scope"] ?? options["scope"], $"event {name}: scope"),
+            Named<Policy>(options["Policy"] ?? options["policy"], $"event {name}: policy"), members)
+        {
+            Reject = options["Reject"] switch
+            {
+                null => null,
+                LuaDeclared declared => declared,
+                var value => TypeOf(value, $"{name}.Reject"),
+            },
+        };
     }
 
     public static LuaShape Shape(string name, LuaTable options)
@@ -69,7 +95,7 @@ internal static class LuaReading
 
     /// <summary>The members in name order: a Lua table has none of its own, and both sides must write the same bytes.</summary>
     private static List<LuaMember> Members(string name, LuaTable options, Dictionary<string, string> roles)
-        => (options["fields"] as LuaTable ?? new LuaTable()).Members
+        => ((options["Fields"] ?? options["fields"]) as LuaTable ?? new LuaTable()).Members
             .OrderBy(field => field.Key, StringComparer.Ordinal)
             .Select(field => new LuaMember(
                 field.Key,
@@ -78,7 +104,7 @@ internal static class LuaReading
             .ToList();
 
     public static T Named<T>(object? value, string what) where T : struct, Enum
-        => value is string text && Enum.TryParse<T>(text.Replace("_", ""), ignoreCase: true, out var parsed)
+        => LuaValues.Unwrap(value) is T direct ? direct : value is string text && Enum.TryParse<T>(text.Replace("_", ""), ignoreCase: true, out var parsed)
             ? parsed
             : throw new ArgumentException($"{what} is one of {string.Join(", ", Enum.GetNames<T>())}, got {value ?? "nil"}");
 

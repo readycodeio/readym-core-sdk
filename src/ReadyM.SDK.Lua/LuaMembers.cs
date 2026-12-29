@@ -36,6 +36,8 @@ internal sealed class LuaMembers
     /// <summary>Whether the type itself has it, by its C# name.</summary>
     public bool HasOwn(string name) => Value(name) is not null || Methods(name).Count > 0;
 
+    internal EventInfo? Event(string name) => Value(name) as EventInfo;
+
     public static LuaMembers Of(Type type) => All.GetOrAdd(type, one => new LuaMembers(one));
 
     /// <summary>What the assembly's static classes add to other types. A type looked at before is looked at again.</summary>
