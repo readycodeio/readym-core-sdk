@@ -390,7 +390,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
         Assert.Contains("Load.WriteNetwork(writer, in context);", generated);
         Assert.Contains("if (!readLoad.TryReadNetwork(reader, in context))", generated);
         Assert.Contains("given.WriteNetwork(writer, in context);", generated);
-        Assert.Contains("return reason.TryReadNetwork(reader, in context) ? reason : null;", generated);
+        Assert.Contains("if (reason.TryReadNetwork(reader, in context))", generated);
         Assert.Contains("writer.Put(By);", generated);
         Assert.Contains("var readBy = reader.Get<global::ReadyM.Api.Idents.PlayerId>();", generated);
     }

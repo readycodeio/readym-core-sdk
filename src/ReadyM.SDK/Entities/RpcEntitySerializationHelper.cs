@@ -4,6 +4,7 @@ using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Values;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Entities;
@@ -74,6 +75,14 @@ public static class RpcEntitySerializationHelper
         shape = null;
         return false;
     }
+
+    /// <summary>Logs an event that is dropped because the message ends inside a member, or holds what the member cannot be.</summary>
+    public static void LogBrokenMember(in NetworkSerializationContext context, string networkEvent, string member)
+        => context.Logger.LogError("Dropped {Event}: the message is cut short or broken at its {Member}", networkEvent, member);
+
+    /// <summary>Logs a refusal that arrives without its reason because of that.</summary>
+    public static void LogBrokenReason(in NetworkSerializationContext context, string networkEvent)
+        => context.Logger.LogError("{Event} was refused, but the message is cut short or broken at the reason", networkEvent);
 
     /// <summary>The network id a parameter was sent as, or null when it was sent as null.</summary>
     private static NetworkId? ReadId(NetDataReader reader)

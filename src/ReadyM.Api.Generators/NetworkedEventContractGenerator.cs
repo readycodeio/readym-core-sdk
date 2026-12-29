@@ -407,18 +407,26 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
             }
             else if (SerializationHelper.IsVectorLike(member.Type))
             {
-                sb.AppendLine($"""
-        var {Local(member)} = default({memberType});
-        if (!{VectorSerialization}.TryReadNetwork(ref {Local(member)}, reader, in context))
+                sb.AppendLine($$"""
+        var {{Local(member)}} = default({{memberType}});
+        if (!{{VectorSerialization}}.TryReadNetwork(ref {{Local(member)}}, reader, in context))
+        {
+            {{RpcEntityParams.EntitySerialization}}.LogBrokenMember(in context, "{{declared.Symbol.Name}}", "{{member.Name}}");
             return false;
+        }
+
 """);
             }
             else if (SerializationHelper.IsINetworkSerializable(member.Type))
             {
-                sb.AppendLine($"""
-        var {Local(member)} = default({memberType});
-        if (!{Local(member)}.TryReadNetwork(reader, in context))
+                sb.AppendLine($$"""
+        var {{Local(member)}} = default({{memberType}});
+        if (!{{Local(member)}}.TryReadNetwork(reader, in context))
+        {
+            {{RpcEntityParams.EntitySerialization}}.LogBrokenMember(in context, "{{declared.Symbol.Name}}", "{{member.Name}}");
             return false;
+        }
+
 """);
             }
             else
@@ -511,7 +519,11 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
             return null;
 
         var reason = default({{named}});
-        return reason.TryReadNetwork(reader, in context) ? reason : null;
+        if (reason.TryReadNetwork(reader, in context))
+            return reason;
+
+        {{RpcEntityParams.EntitySerialization}}.LogBrokenReason(in context, "{{declared.Symbol.Name}}");
+        return null;
     }
 """);
             }

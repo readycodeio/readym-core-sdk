@@ -1,16 +1,9 @@
 using System.Numerics;
 using System.Reflection;
 using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
-using ReadyM.Api.DI;
-using ReadyM.Api.ECS.Registry;
-using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
-using ReadyM.Api.Multiplayer.ECS.Components;
-using ReadyM.Api.Multiplayer.ECS.Managers;
-using ReadyM.Api.Multiplayer.ECS.Systems;
 using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
@@ -19,12 +12,9 @@ using ReadyM.Native.Container;
 using ReadyM.Native.LowLevel;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Entities;
-using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
-using ReadyM.SDK.Tests.Client;
 using ReadyM.SDK.Tests.ExternalMod;
 
 namespace ReadyM.SDK.Tests.Rpc;
@@ -448,61 +438,30 @@ public sealed class RpcArgumentTests : IDisposable
     {
         public static readonly PlayerId Me = new(1);
 
-        private readonly TestContainer _container = new();
-        private readonly ArchetypeRegistry _archetypes;
+        private readonly SharedWorld _shared = new();
         private readonly FakeRpcClient _toServer = new();
         private readonly FakeRpcRelay _toClient = new();
         private readonly RpcApi _rpc;
-        private readonly SystemRoot _frames;
 
         public World()
         {
-            var store = new EntityStore();
-            _archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
-            _archetypes.SetThread(Thread.CurrentThread);
-
-            _container.Init();
-            _container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
-            _container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
-            _container.RegisterSingleton(store);
-            _container.RegisterSingleton(_archetypes);
-            _container.RegisterSingleton<IArchetypeNames>(_archetypes);
-            _container.RegisterSingleton<IPlayerIdProvider>(new LocalPlayer());
-            _container.RegisterSingleton<INetworkedEntityManager, NetworkedEntityManager>();
-            GeneratedShapes.RegisterEntityHandlersFixMe(_container, typeof(RpcArgumentTests).Assembly);
-            GeneratedShapes.RegisterServicesFixMe(_container, typeof(RpcArgumentTests).Assembly);
-            _container.RegisterSingleton<EntityHandlerRegistry>();
-            _container.RegisterSingleton<ClientEntityLifecycle>();
-            _container.RegisterSingleton<ShapeMappingRegistry>();
-            _container.RegisterSingleton<ClientEntityApi>();
-            _container.RegisterMapping<IEntityApi, ClientEntityApi>();
-            _container.RegisterSingleton<IEntities, ClientEntities>();
-            _container.StartEntityLifecycle();
-            Entities = _container.Resolve<IEntities>();
-
-            var networked = _container.Resolve<INetworkedEntityManager>();
-            var api = _container.Resolve<IEntityApi>();
-            var receive = new ReceiveSystem(Log);
-            _frames = new SystemRoot(store);
-            _frames.Add(receive);
-            Client.LateBind(_toServer, new StubInternedStrings(), networked, api, Log, receive.Scheduler);
+            Client.LateBind(_toServer, new StubInternedStrings(), _shared.Networked, _shared.Api, Log, _shared.Ecs);
             Client.OnScopeStart();
 
             _rpc = _toClient.CreateRpcApi(Log);
-            Server.LateBind(_rpc, new StubInternedStrings(), networked, api, Log);
+            Server.LateBind(_rpc, new StubInternedStrings(), _shared.Networked, _shared.Api, Log);
             Server.OnScopeStart();
         }
 
         public void Dispose()
         {
             _rpc.Dispose();
-            _container.Dispose();
-            _archetypes.Dispose();
+            _shared.Dispose();
         }
 
-        public LevelLogger Log { get; } = new();
+        public LevelLogger Log => _shared.Log;
 
-        public IEntities Entities { get; }
+        public IEntities Entities => _shared.Entities;
 
         public ClientArguments Client { get; } = new();
 
@@ -512,8 +471,7 @@ public sealed class RpcArgumentTests : IDisposable
 
         public T Spawn<T>() where T : struct, IArchetype => Entities.Create<T>();
 
-        public NetworkId NetIdOf<T>(in T shape) where T : struct, IArchetypeQueryable
-            => EntityHandle.Of(shape).GetComponent<MetadataComponent>().NetId;
+        public NetworkId NetIdOf<T>(in T shape) where T : struct, IArchetypeQueryable => _shared.NetIdOf(shape);
 
         /// <summary>The code and the arguments of the last message sent.</summary>
         public (RelayMessageCode Code, byte[] Arguments) Sent(bool toServer)
@@ -540,7 +498,7 @@ public sealed class RpcArgumentTests : IDisposable
 
             var message = ReceivedMessage.Of(arguments);
             _toServer.Deliver(code, message);
-            _frames.Update(default);
+            _shared.Tick();
             Assert.True(message.IsNull, "the message was not given back");
         }
 
@@ -658,24 +616,5 @@ public sealed class RpcArgumentTests : IDisposable
             writer.Put(42);
             Deliver(toServer, code + ServerRpcManifest.Offset, writer.CopyData());
         }
-
-        private sealed class LocalPlayer : IPlayerIdProvider
-        {
-            public PlayerId? PlayerId { get; } = new(7);
-        }
-
-        private sealed class TestContainer : DependencyContainerBase;
-    }
-
-    private sealed class LevelLogger : ILogger
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Entries.Add((logLevel, formatter(state, exception)));
     }
 }

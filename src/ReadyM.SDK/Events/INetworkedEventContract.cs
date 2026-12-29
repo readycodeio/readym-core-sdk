@@ -34,12 +34,12 @@ public interface INetworkedEventContract<T> where T : struct, INetworkedEvent
     /// <summary>The one player a <see cref="Attributes.EventScope.Single"/> event goes to.</summary>
     PlayerId Target(in T networkEvent);
 
-    /// <summary>Reads the event, failing if it names an entity this end does not have.</summary>
+    /// <summary>Reads the event. False, with the reason logged, when it is broken or names an entity this end does not have.</summary>
     bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out T networkEvent);
 
     /// <summary>Writes a refusal's reason, of the type the declaration named, or its absence.</summary>
     void WriteReason(NetDataWriter writer, in NetworkSerializationContext context, object? reason);
 
-    /// <summary>Reads that reason back, or null where the refusal carried none.</summary>
+    /// <summary>Reads that reason back, or null where the refusal carried none, or, logged, a broken one.</summary>
     object? ReadReason(NetDataReader reader, in NetworkSerializationContext context);
 }
