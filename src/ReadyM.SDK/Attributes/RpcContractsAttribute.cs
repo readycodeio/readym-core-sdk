@@ -8,5 +8,13 @@ namespace ReadyM.SDK.Attributes;
 /// * <see cref="ServerToClientAttribute"/>
 /// * <see cref="ClientToClientsAttribute"/>
 /// </summary>
+/// <remarks>
+/// A parameter is a primitive, a string, an enum, a vector, an id, a struct that implements <c>INetworkSerializable</c>, or a
+/// networked archetype or mixin, for which <see cref="RpcInvalidArgAttribute"/> says what happens when its entity is not here.
+/// <br/>
+/// A collection is <c>IReadOnlyList&lt;T&gt;</c>, <c>IReadOnlyDictionary&lt;K, V&gt;</c>, <c>NativeList&lt;T&gt;.ReadOnly</c> or
+/// <c>NativeDictionary&lt;K, V, H&gt;.ReadOnly</c>. The handler gets it only for the duration of the call: the same memory is
+/// filled again by the next message, so copy a collection to keep it.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class RpcContractsAttribute : Attribute;

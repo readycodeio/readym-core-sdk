@@ -124,7 +124,7 @@ public class ClientToClientsTests(ITestOutputHelper output)
         Assert.Contains("var sender = header.Sender;", generated);
         var sender = generated.IndexOf("var sender = header.Sender;", StringComparison.Ordinal);
         var gameThread = generated.IndexOf("RunOnGameThread(() =>", sender, StringComparison.Ordinal);
-        var read = generated.IndexOf("var text = reader.GetString();", sender, StringComparison.Ordinal);
+        var read = generated.IndexOf("__ok &= reader.TryReadString(out text);", sender, StringComparison.Ordinal);
         var handler = generated.IndexOf("OnChatMessage(sender, text);", sender, StringComparison.Ordinal);
         Assert.True(gameThread >= 0 && read > gameThread && handler > read, "the text is read on the game thread, before the handler");
     }

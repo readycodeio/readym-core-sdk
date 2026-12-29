@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace ReadyM.Api.Generators.Derive.CSharp;
 
-internal class CSharpMethodState(CSharpClassState classState)
+internal class CSharpMethodState(CSharpClassState classState, string varPrefix = "")
 {
     public readonly CSharpClassState ClassState = classState;
     public CSharpModuleState ModuleState => ClassState.ModuleState;
@@ -19,6 +19,6 @@ internal class CSharpMethodState(CSharpClassState classState)
         }
 
         _varCounters[name] = index + 1;
-        return name + index;
+        return varPrefix + name + index;
     }
 }

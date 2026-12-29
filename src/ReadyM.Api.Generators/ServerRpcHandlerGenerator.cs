@@ -6,6 +6,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Derive.CSharp.RpcParameters;
 
 namespace ReadyM.Api.Generators;
 
@@ -140,7 +141,10 @@ using System;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.Protocol;
+using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
+using ReadyM.Api.Multiplayer.Serialization;
+using ReadyM.Native.Serialization;
 using ReadyM.Relay;
 
 namespace {{ns}};
@@ -150,6 +154,9 @@ partial class {{className}}{{baseList}}
 
 """);
 
+        var side = new RpcSide(className, "global::ReadyM.SDK.Server.Entities.ServerRpcShapeSerializationHelper", "break;");
+        var buffers = new StringBuilder();
+        var disposeBuffers = new StringBuilder();
         var dispatchCases = new StringBuilder();
         var initCalls = new StringBuilder();
         var deinitCalls = new StringBuilder();
@@ -161,17 +168,15 @@ partial class {{className}}{{baseList}}
 
             // s->c: emit the sender.
             if (response is not null)
-            {
-                var responseParams = BuildPayloadParams(response);
-                EmitSender(sb, eventName, codeRefWithOffset, responseParams);
-            }
+                EmitSender(sb, response, side, codeRefWithOffset);
 
             // c->s: server receives, so emit the handler stub, dispatch case and (de)registration.
             if (request is not null)
             {
-                var requestParams = BuildPayloadParams(request);
-                EmitReceiveHandlerStub(sb, eventName, requestParams);
-                EmitDispatchCase(dispatchCases, classSymbol, eventName, codeRef, requestParams);
+                EmitReceiveHandlerStub(sb, request);
+                EmitDispatchCase(dispatchCases, request, side, codeRef, classSymbol);
+                RpcPayloadEmitter.EmitBuffers(buffers, request, side);
+                RpcPayloadEmitter.EmitDisposeBuffers(disposeBuffers, request, side);
 
                 if (initCalls.Length > 0) initCalls.AppendLine();
                 initCalls.Append($"""
@@ -203,7 +208,10 @@ partial class {{className}}{{baseList}}
     protected override void DeInitRpc()
     {
 {{deinitCalls}}
+{{disposeBuffers}}
     }
+
+{{buffers}}
 """);
 
         RpcRegistrationEmitter.Emit(sb, classSymbol, BaseFqn);
@@ -217,199 +225,67 @@ partial class {{className}}{{baseList}}
             sb.ToString());
     }
 
-    private static void EmitSender(StringBuilder sb, string eventName, string codeRef, List<PayloadParam> payloadParams)
+    private static void EmitSender(StringBuilder sb, IMethodSymbol method, RpcSide side, string codeRef)
     {
-        var payloadParamList = FormatParamList(payloadParams);
-        var sendParamList = payloadParams.Count > 0
-            ? $"{PlayerIdFqn} recipient, {payloadParamList}"
+        var sendParamList = method.Parameters.Length > 0
+            ? $"{PlayerIdFqn} recipient, {RpcPayloadEmitter.ParameterList(method)}"
             : $"{PlayerIdFqn} recipient";
 
         sb.AppendLine($$"""
-    public void Send{{eventName}}({{sendParamList}})
+    public void Send{{method.Name}}({{sendParamList}})
     {
-        var writer = new NetDataWriter();
-        global::ReadyM.Api.Serialization.VarUShortExtensions.PutVarUShort(writer, (ushort)({{codeRef}}));
+        var __writer = new NetDataWriter();
+        global::ReadyM.Api.Serialization.VarUShortExtensions.PutVarUShort(__writer, (ushort)({{codeRef}}));
 """);
 
-        foreach (var p in payloadParams)
-            sb.AppendLine(SerializeStatement(p));
+        RpcPayloadEmitter.EmitWrite(sb, method, side);
 
         sb.AppendLine("""
-        Rpc.SendToOne(recipient, writer, DeliveryMethod.ReliableOrdered);
+        Rpc.SendToOne(recipient, __writer, DeliveryMethod.ReliableOrdered);
     }
 
 """);
     }
 
-    private static void EmitReceiveHandlerStub(
-        StringBuilder sb, string eventName, List<PayloadParam> payloadParams)
+    private static void EmitReceiveHandlerStub(StringBuilder sb, IMethodSymbol method)
     {
-        var payloadParamList = FormatParamList(payloadParams);
-        var stubParams = payloadParams.Count > 0
-            ? $"{RpcContextFqn} context, {payloadParamList}"
+        var stubParams = method.Parameters.Length > 0
+            ? $"{RpcContextFqn} context, {RpcPayloadEmitter.ParameterList(method)}"
             : $"{RpcContextFqn} context";
 
         // Unimplemented partial stubs are dropped, so a class may implement any subset.
         sb.AppendLine($"""
-    partial void On{eventName}({stubParams});
+    partial void On{method.Name}({stubParams});
 
 """);
     }
 
     private static void EmitDispatchCase(
-        StringBuilder dispatchCases, INamedTypeSymbol classSymbol, string eventName, string codeRef, List<PayloadParam> payloadParams)
+        StringBuilder dispatchCases, IMethodSymbol method, RpcSide side, string codeRef, INamedTypeSymbol classSymbol)
     {
         dispatchCases.AppendLine($$"""
             case {{codeRef}}:
             {
 """);
 
-        var handler = $"{classSymbol.Name}.On{eventName}";
-
-        foreach (var p in payloadParams)
-            dispatchCases.AppendLine(DeserializeStatement(p, handler));
+        // The server handles a message on the thread the world is updated on, so an entity is looked up as it is read.
+        var mod = classSymbol.ContainingAssembly.Name;
+        RpcPayloadEmitter.EmitRead(dispatchCases, method, side, "                ", mod, ("player {Sender}", ", header.Sender"));
 
         // The relay hands the sender's dimension over with the message; the handler receives it in its context.
-        var contextArg = $"new {RpcContextFqn}(header.Sender, dimension)";
-        var dispatchArgs = payloadParams.Count > 0
-            ? $"{contextArg}, {string.Join(", ", payloadParams.Select(p => p.Name))}"
-            : contextArg;
+        var dispatchArgs = string.Join(", ", new[] { $"new {RpcContextFqn}(header.Sender, dimension)" }.Concat(RpcPayloadEmitter.Arguments(method, side)));
 
         dispatchCases.AppendLine($$"""
                 try
                 {
-                    On{{eventName}}({{dispatchArgs}});
+                    On{{method.Name}}({{dispatchArgs}});
                 }
                 catch (Exception __exception)
                 {
-                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from player {Sender}, this message is skipped", "{{handler}}", "{{classSymbol.ContainingAssembly.Name}}", "{{eventName}}", header.Sender);
+                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from player {Sender}, this message is skipped", "{{side.ClassName}}.On{{method.Name}}", "{{mod}}", "{{method.Name}}", header.Sender);
                 }
                 break;
             }
 """);
-    }
-
-    private static string SerializeStatement(PayloadParam p)
-    {
-        if (p.IsEntity)
-        {
-            var write = p.IsOptional ? "WriteOptional" : "Write";
-
-            return $"""
-        {RpcEntityParams.EntitySerialization}.{write}(writer, {p.Name}, "{p.Name}");
-""";
-        }
-
-        if (p.IsSerializablePrimitive)
-        {
-            return $"""
-        writer.Put({p.Name});
-""";
-        }
-
-        if (p.IsNetworkSerializable)
-        {
-            return $"""
-        {p.Name}.WriteNetwork(writer, in SerializationContext);
-""";
-        }
-
-        if (p.IsNetSerializable)
-        {
-            return $"""
-        {p.Name}.Serialize(writer);
-""";
-        }
-
-        return $"""
-        Serializer.SerializeObject(writer, {p.Name});
-""";
-    }
-
-    /// <summary>
-    /// Reads one parameter. The server handles a message on the thread the world is updated on, so an entity is looked
-    /// up as it is read, and the handler is skipped when it is not found.
-    /// </summary>
-    private static string DeserializeStatement(PayloadParam p, string handler)
-    {
-        var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (p.IsEntity)
-        {
-            var read = p.IsOptional ? "TryReadOptional" : "TryRead";
-
-            return $"""
-                if (!{RpcEntityParams.ServerEntitySerialization}.{read}(this, reader, out {typeFqn} {p.Name}, "{handler}", "{p.Name}"))
-                    break;
-""";
-        }
-
-        if (p.IsSerializablePrimitive)
-        {
-            var getter = SerializationHelper.GetDeserializationMethod(p.Type.SpecialType);
-            return $"""
-                var {p.Name} = reader.{getter}();
-""";
-        }
-
-        if (p.IsNetworkSerializable)
-        {
-            return $$"""
-                var {{p.Name}} = new {{typeFqn}}();
-                if (!{{p.Name}}.TryReadNetwork(reader, in SerializationContext))
-                {
-                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, "Skipped {Handler}: the message is broken at {Parameter}", "{{handler}}", "{{p.Name}}");
-                    break;
-                }
-""";
-        }
-
-        if (p.IsNetSerializable)
-        {
-            return $"""
-                var {p.Name} = new {typeFqn}();
-                {p.Name}.Deserialize(reader);
-""";
-        }
-
-        return $"""
-                var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);
-""";
-    }
-
-    private static string FormatParamList(List<PayloadParam> payloadParams) =>
-        string.Join(", ", payloadParams.Select(p =>
-            $"{p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}"));
-
-    private static List<PayloadParam> BuildPayloadParams(IMethodSymbol method) =>
-        method.Parameters
-            .Select(p => new PayloadParam(
-                p.Type,
-                p.Name,
-                SerializationHelper.IsSerializablePrimitive(p.Type.SpecialType),
-                SerializationHelper.IsINetworkSerializable(p.Type),
-                SerializationHelper.IsINetSerializable(p.Type),
-                RpcEntityParams.IsShape(p.Type, out _, out var optional),
-                optional))
-            .ToList();
-
-    private sealed class PayloadParam(
-        ITypeSymbol type, string name, bool isSerializablePrimitive, bool isNetworkSerializable, bool isNetSerializable,
-        bool isEntity, bool isOptional)
-    {
-        public ITypeSymbol Type { get; } = type;
-        public string Name { get; } = name;
-        public bool IsSerializablePrimitive { get; } = isSerializablePrimitive;
-
-        /// <summary>A value, which writes and reads itself with the handler class's context.</summary>
-        public bool IsNetworkSerializable { get; } = isNetworkSerializable;
-
-        /// <summary>An id, which needs no context.</summary>
-        public bool IsNetSerializable { get; } = isNetSerializable;
-
-        /// <summary>A shape, which travels as its entity's network id.</summary>
-        public bool IsEntity { get; } = isEntity;
-
-        /// <summary>A nullable shape, which may be sent as null.</summary>
-        public bool IsOptional { get; } = isOptional;
     }
 }

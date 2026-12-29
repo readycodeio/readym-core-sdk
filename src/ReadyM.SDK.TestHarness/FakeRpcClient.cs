@@ -13,14 +13,20 @@ internal sealed class FakeRpcClient : IRpcClient
 
     public PlayerId? PlayerId { get; set; } = new(1);
 
-    public int Sent { get; private set; }
+    public int Sent => Messages.Count;
+
+    /// <summary>Every message sent, in order.</summary>
+    public List<RelayMessage> Messages { get; } = [];
 
     public int Subscriptions => _serverHandlers.Count;
 
     public void Deliver(RelayMessageCode code, NetDataWriter body)
-        => _serverHandlers[code](new ServerEventHeader(code, default), new NetDataReader(body.Data, 0, body.Length));
+        => Deliver(code, new NetDataReader(body.Data, 0, body.Length));
 
-    public void SendMessage(RelayMessage message) => Sent++;
+    public void Deliver(RelayMessageCode code, NetDataReader message)
+        => _serverHandlers[code](new ServerEventHeader(code, default), message);
+
+    public void SendMessage(RelayMessage message) => Messages.Add(message);
 
     public void AddServerRpcMessageHandler(RelayMessageCode code, Action<ServerEventHeader, NetDataReader> handler, bool takesOwnership)
         => _serverHandlers[code] = handler;

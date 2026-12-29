@@ -6,6 +6,7 @@ using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Derive.CSharp.RpcParameters;
 
 namespace ReadyM.Api.Generators;
 
@@ -143,6 +144,8 @@ using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Extensions;
+using ReadyM.Api.Multiplayer.Serialization;
+using ReadyM.Native.Serialization;
 
 namespace {{ns}};
 
@@ -151,6 +154,9 @@ partial class {{className}}{{baseList}}
 
 """);
 
+        var side = new RpcSide(className, "global::ReadyM.SDK.Entities.RpcShapeSerializationHelper", "return;");
+        var buffers = new StringBuilder();
+        var disposeBuffers = new StringBuilder();
         var fromServer = new StringBuilder();
         var fromClients = new StringBuilder();
         var initCalls = new StringBuilder();
@@ -165,14 +171,8 @@ partial class {{className}}{{baseList}}
             // c->cs: the client both sends and receives, and the relay decides who else hears it.
             if (rpc.PeerToPeer is not null)
             {
-                var peerParams = BuildPayloadParams(rpc.PeerToPeer);
-
-                EmitRelaySender(
-                    sb, rpc.Name, codeRef, clientOffset,
-                    ServerRpcModel.RelayModeOf(rpc.PeerToPeer), peerParams);
-
-                EmitReceiveHandlerStub(sb, rpc.Name, peerParams, withSender: true);
-                EmitDispatchBranch(fromClients, classSymbol, rpc.Name, codeRef, peerParams, withSender: true);
+                EmitRelaySender(sb, rpc.PeerToPeer, side, codeRef, clientOffset, ServerRpcModel.RelayModeOf(rpc.PeerToPeer));
+                EmitReceive(sb, buffers, disposeBuffers, fromClients, rpc.PeerToPeer, side, codeRef, classSymbol, withSender: true);
 
                 Register(initCalls, deinitCalls, codeRef, clientOffset, "Client", "OnClientEvent");
 
@@ -181,15 +181,12 @@ partial class {{className}}{{baseList}}
 
             // c->s: emit the sender.
             if (rpc.Request is not null)
-                EmitServerSender(sb, rpc.Name, codeRef, serverOffset, BuildPayloadParams(rpc.Request));
+                EmitServerSender(sb, rpc.Request, side, codeRef, serverOffset);
 
             // s->c: client receives, so emit the handler stub, dispatch branch and (de)registration.
             if (rpc.Response is not null)
             {
-                var responseParams = BuildPayloadParams(rpc.Response);
-
-                EmitReceiveHandlerStub(sb, rpc.Name, responseParams, withSender: false);
-                EmitDispatchBranch(fromServer, classSymbol, rpc.Name, codeRef, responseParams, withSender: false);
+                EmitReceive(sb, buffers, disposeBuffers, fromServer, rpc.Response, side, codeRef, classSymbol, withSender: false);
 
                 Register(initCalls, deinitCalls, codeRef, serverOffset, "Server", "OnServerEvent");
             }
@@ -235,7 +232,10 @@ partial class {{className}}{{baseList}}
     protected override void DeInitRpc()
     {
 {{deinitCalls}}
+{{disposeBuffers}}
     }
+
+{{buffers}}
 """);
 
         RpcRegistrationEmitter.Emit(sb, classSymbol, RpcBaseFqn);
@@ -268,10 +268,9 @@ partial class {{className}}{{baseList}}
 """);
     }
 
-    private static void EmitServerSender(
-        StringBuilder sb, string eventName, string codeRef, string offsetRef, List<PayloadParam> payloadParams)
+    private static void EmitServerSender(StringBuilder sb, IMethodSymbol method, RpcSide side, string codeRef, string offsetRef)
         => EmitSender(
-            sb, eventName, payloadParams,
+            sb, method, side,
             $"RelayMessage.ToServer({codeRef} + {offsetRef}, DeliveryMethod.ReliableOrdered)",
             guardOnPlayerId: false);
 
@@ -280,14 +279,9 @@ partial class {{className}}{{baseList}}
     /// nothing to send before the relay has given this client an id.
     /// </summary>
     private static void EmitRelaySender(
-        StringBuilder sb,
-        string eventName,
-        string codeRef,
-        string offsetRef,
-        byte relayMode,
-        List<PayloadParam> payloadParams)
+        StringBuilder sb, IMethodSymbol method, RpcSide side, string codeRef, string offsetRef, byte relayMode)
         => EmitSender(
-            sb, eventName, payloadParams,
+            sb, method, side,
             $"RelayMessage.ByRelayMode({codeRef} + {offsetRef}, RelayClient.PlayerId.Value, (byte){relayMode}, DeliveryMethod.ReliableOrdered)",
             guardOnPlayerId: true);
 
@@ -295,17 +289,10 @@ partial class {{className}}{{baseList}}
     /// The locals carry a prefix nobody would write, since every other name in here comes from the
     /// contract and a payload called "writer" would otherwise shadow the one being written to.
     /// </summary>
-    private static void EmitSender(
-        StringBuilder sb,
-        string eventName,
-        List<PayloadParam> payloadParams,
-        string buildMessage,
-        bool guardOnPlayerId)
+    private static void EmitSender(StringBuilder sb, IMethodSymbol method, RpcSide side, string buildMessage, bool guardOnPlayerId)
     {
-        var parameters = FormatParamList(payloadParams);
-
         sb.AppendLine($$"""
-    public void Send{{eventName}}({{parameters}})
+    public void Send{{method.Name}}({{RpcPayloadEmitter.ParameterList(method)}})
     {
 """);
 
@@ -323,8 +310,7 @@ partial class {{className}}{{baseList}}
         var __writer = __rpc.Writer;
 """);
 
-        foreach (var p in payloadParams)
-            sb.AppendLine(SerializeStatement(p));
+        RpcPayloadEmitter.EmitWrite(sb, method, side);
 
         sb.AppendLine("""
         RelayClient.SendMessage(__rpc);
@@ -333,32 +319,48 @@ partial class {{className}}{{baseList}}
 """);
     }
 
-    private static void EmitReceiveHandlerStub(
-        StringBuilder sb, string eventName, List<PayloadParam> payloadParams, bool withSender)
+    private static void EmitReceive(
+        StringBuilder sb,
+        StringBuilder buffers,
+        StringBuilder disposeBuffers,
+        StringBuilder dispatchBranches,
+        IMethodSymbol method,
+        RpcSide side,
+        string codeRef,
+        INamedTypeSymbol classSymbol,
+        bool withSender)
     {
-        var payloadParamList = FormatParamList(payloadParams);
+        EmitReceiveHandlerStub(sb, method, withSender);
+        EmitDispatchBranch(dispatchBranches, method, side, codeRef, classSymbol, withSender);
+        RpcPayloadEmitter.EmitBuffers(buffers, method, side);
+        RpcPayloadEmitter.EmitDisposeBuffers(disposeBuffers, method, side);
+    }
+
+    private static void EmitReceiveHandlerStub(StringBuilder sb, IMethodSymbol method, bool withSender)
+    {
+        var payloadParamList = RpcPayloadEmitter.ParameterList(method);
 
         // A server RPC needs no sender: it is always the server. A peer-to-peer one is handed the
         // player it came from, which is the one thing the receiver cannot work out for itself.
         var stubParams = withSender
-            ? payloadParams.Count > 0
+            ? method.Parameters.Length > 0
                 ? $"{PlayerIdFqn} {SenderParameterName}, {payloadParamList}"
                 : $"{PlayerIdFqn} {SenderParameterName}"
             : payloadParamList;
 
         // Unimplemented stubs drop, so a class may implement any subset.
         sb.AppendLine($"""
-    partial void On{eventName}({stubParams});
+    partial void On{method.Name}({stubParams});
 
 """);
     }
 
     private static void EmitDispatchBranch(
         StringBuilder dispatchBranches,
-        INamedTypeSymbol classSymbol,
-        string eventName,
+        IMethodSymbol method,
+        RpcSide side,
         string codeRef,
-        List<PayloadParam> payloadParams,
+        INamedTypeSymbol classSymbol,
         bool withSender)
     {
         dispatchBranches.AppendLine($$"""
@@ -373,11 +375,11 @@ partial class {{className}}{{baseList}}
                 var {SenderParameterName} = header.Sender;
 """);
 
-        var handler = $"{classSymbol.Name}.On{eventName}";
+        var mod = classSymbol.ContainingAssembly.Name;
         var from = withSender ? "player {Sender}" : "the server";
         var fromArg = withSender ? $", {SenderParameterName}" : "";
-        var names = payloadParams.Select(p => p.Name);
-        var dispatchArgs = string.Join(", ", withSender ? new[] { SenderParameterName }.Concat(names) : names);
+        var arguments = RpcPayloadEmitter.Arguments(method, side);
+        var dispatchArgs = string.Join(", ", withSender ? new[] { SenderParameterName }.Concat(arguments) : arguments);
 
         // Read on the game thread too, where the world an entity is looked up in is not changing under the lookup. The
         // game thread is handed the reader itself, and releases it.
@@ -388,17 +390,16 @@ partial class {{className}}{{baseList}}
                     {
 """);
 
-        foreach (var p in payloadParams)
-            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, handler) : DeserializeStatement(p, handler));
+        RpcPayloadEmitter.EmitRead(dispatchBranches, method, side, "                        ", mod, (from, fromArg));
 
         dispatchBranches.AppendLine($$"""
                         try
                         {
-                            On{{eventName}}({{dispatchArgs}});
+                            On{{method.Name}}({{dispatchArgs}});
                         }
                         catch (Exception __exception)
                         {
-                            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from {{from}}, this message is skipped", "{{handler}}", "{{classSymbol.ContainingAssembly.Name}}", "{{eventName}}"{{fromArg}});
+                            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from {{from}}, this message is skipped", "{{side.ClassName}}.On{{method.Name}}", "{{mod}}", "{{method.Name}}"{{fromArg}});
                         }
                     }
                     finally
@@ -411,132 +412,11 @@ partial class {{className}}{{baseList}}
 """);
     }
 
-    /// <summary>Reads an entity parameter, and skips the handler when the entity it names is not found.</summary>
-    private static string ReadEntityStatement(PayloadParam p, string handler)
-    {
-        var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var read = p.IsOptional ? "TryReadOptional" : "TryRead";
-
-        return $"""
-                        if (!{RpcEntityParams.EntitySerialization}.{read}(this, reader, out {typeFqn} {p.Name}, "{handler}", "{p.Name}")) return;
-""";
-    }
-
-    private static string SerializeStatement(PayloadParam p)
-    {
-        if (p.IsEntity)
-        {
-            var write = p.IsOptional ? "WriteOptional" : "Write";
-
-            return $"""
-        {RpcEntityParams.EntitySerialization}.{write}(__writer, {p.Name}, "{p.Name}");
-""";
-        }
-
-        if (p.IsSerializablePrimitive)
-        {
-            return $"""
-        __writer.Put({p.Name});
-""";
-        }
-
-        if (p.IsNetworkSerializable)
-        {
-            return $"""
-        {p.Name}.WriteNetwork(__writer, in SerializationContext);
-""";
-        }
-
-        if (p.IsNetSerializable)
-        {
-            return $"""
-        {p.Name}.Serialize(__writer);
-""";
-        }
-
-        return $"""
-        Serializer.SerializeObject(__writer, {p.Name});
-""";
-    }
-
-    private static string DeserializeStatement(PayloadParam p, string handler)
-    {
-        var typeFqn = p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (p.IsSerializablePrimitive)
-        {
-            var getter = SerializationHelper.GetDeserializationMethod(p.Type.SpecialType);
-            return $"""
-                        var {p.Name} = reader.{getter}();
-""";
-        }
-
-        if (p.IsNetworkSerializable)
-        {
-            return $$"""
-                        var {{p.Name}} = new {{typeFqn}}();
-                        if (!{{p.Name}}.TryReadNetwork(reader, in SerializationContext))
-                        {
-                            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, "Skipped {Handler}: the message is broken at {Parameter}", "{{handler}}", "{{p.Name}}");
-                            return;
-                        }
-""";
-        }
-
-        if (p.IsNetSerializable)
-        {
-            return $"""
-                        var {p.Name} = new {typeFqn}();
-                        {p.Name}.Deserialize(reader);
-""";
-        }
-
-        return $"""
-                        var {p.Name} = Serializer.DeserializeObject<{typeFqn}>(reader);
-""";
-    }
-
-    private static string FormatParamList(List<PayloadParam> payloadParams) =>
-        string.Join(", ", payloadParams.Select(p =>
-            $"{p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}"));
-
-    private static List<PayloadParam> BuildPayloadParams(IMethodSymbol method) =>
-        method.Parameters
-            .Select(p => new PayloadParam(
-                p.Type,
-                p.Name,
-                SerializationHelper.IsSerializablePrimitive(p.Type.SpecialType),
-                SerializationHelper.IsINetworkSerializable(p.Type),
-                SerializationHelper.IsINetSerializable(p.Type),
-                RpcEntityParams.IsShape(p.Type, out _, out var optional),
-                optional))
-            .ToList();
-
     private sealed class Rpc(string name, IMethodSymbol? request, IMethodSymbol? response, IMethodSymbol? peerToPeer)
     {
         public string Name { get; } = name;
         public IMethodSymbol? Request { get; } = request;
         public IMethodSymbol? Response { get; } = response;
         public IMethodSymbol? PeerToPeer { get; } = peerToPeer;
-    }
-
-    private sealed class PayloadParam(
-        ITypeSymbol type, string name, bool isSerializablePrimitive, bool isNetworkSerializable, bool isNetSerializable,
-        bool isEntity, bool isOptional)
-    {
-        public ITypeSymbol Type { get; } = type;
-        public string Name { get; } = name;
-        public bool IsSerializablePrimitive { get; } = isSerializablePrimitive;
-
-        /// <summary>A value, which writes and reads itself with the handler class's context.</summary>
-        public bool IsNetworkSerializable { get; } = isNetworkSerializable;
-
-        /// <summary>An id, which needs no context.</summary>
-        public bool IsNetSerializable { get; } = isNetSerializable;
-
-        /// <summary>A shape, which travels as its entity's network id.</summary>
-        public bool IsEntity { get; } = isEntity;
-
-        /// <summary>A nullable shape, which may be sent as null.</summary>
-        public bool IsOptional { get; } = isOptional;
     }
 }

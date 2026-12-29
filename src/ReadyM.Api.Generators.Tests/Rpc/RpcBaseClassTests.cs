@@ -139,9 +139,9 @@ public class RpcBaseClassTests(ITestOutputHelper output)
 
     // -- what a parameter is sent with -------------------------------------------------------------
 
-    /// <summary>A value gets the context of the class it is sent from; an id is written as it is.</summary>
+    /// <summary>A value and an id are written and read alike, with the context of the class they are sent from.</summary>
     [Fact]
-    public void A_value_parameter_is_given_the_context_on_both_sides_and_an_id_is_not()
+    public void A_value_and_an_id_are_given_the_context_on_both_sides()
     {
         const string contracts = """
             using LiteNetLib.Utils;
@@ -168,15 +168,15 @@ public class RpcBaseClassTests(ITestOutputHelper output)
 
         var client = Run(new ServerRpcEventGenerator(), Baseless, Client, contracts);
         Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", client);
-        Assert.Contains("whose.Serialize(__writer);", client);
-        Assert.Contains("if (!load.TryReadNetwork(reader, in SerializationContext))", client);
-        Assert.Contains("whose.Deserialize(reader);", client);
+        Assert.Contains("whose.WriteNetwork(__writer, in SerializationContext);", client);
+        Assert.Contains("__ok &= load.TryReadNetwork(reader, in SerializationContext);", client);
+        Assert.Contains("__ok &= whose.TryReadNetwork(reader, in SerializationContext);", client);
 
         var server = Run(new ServerRpcHandlerGenerator(), Baseless, Server, contracts);
-        Assert.Contains("load.WriteNetwork(writer, in SerializationContext);", server);
-        Assert.Contains("whose.Serialize(writer);", server);
-        Assert.Contains("if (!load.TryReadNetwork(reader, in SerializationContext))", server);
-        Assert.Contains("whose.Deserialize(reader);", server);
+        Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", server);
+        Assert.Contains("whose.WriteNetwork(__writer, in SerializationContext);", server);
+        Assert.Contains("__ok &= load.TryReadNetwork(reader, in SerializationContext);", server);
+        Assert.Contains("__ok &= whose.TryReadNetwork(reader, in SerializationContext);", server);
     }
 
     private string Run(IIncrementalGenerator generator, string source, string[] without, string contractsSource = Contracts)

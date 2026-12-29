@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using Microsoft.CodeAnalysis;
 using ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
+using ReadyM.Api.Generators.Derive.CSharp.RpcParameters;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization.Common;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
@@ -9,9 +10,10 @@ using ReadyM.Api.Generators.Derive.CSharp.Serialization.Save;
 namespace ReadyM.Api.Generators.Derive.CSharp;
 
 /// <summary>
-/// The impls each generator picks from, over three separate jobs. <see cref="ICSharpFieldTypeSupportImpl"/> decides how a field
+/// The impls each generator picks from, over four separate jobs. <see cref="ICSharpFieldTypeSupportImpl"/> decides how a field
 /// behaves in a component, <see cref="ICSharpTypeSerializationImpl"/> what kind of type a value is and what it is made of, and
-/// <see cref="ICSharpSerializationCodec"/> the lines that write and read it. None of them answers a question of another.
+/// <see cref="ICSharpSerializationCodec"/> the lines that write and read it. <see cref="ICSharpRpcParameterImpl"/> decides how an
+/// RPC hands a parameter to its handler. None of them answers a question of another.
 /// </summary>
 /// <remarks>
 /// A visitor is built over exactly the impls its side needs: the common ones plus its own. Whether a side can write a type is
@@ -71,6 +73,16 @@ internal class CSharpFieldSupportRegistry
         new SaveSerializableSerializationImpl(),
     ];
 
+    private static readonly ICSharpRpcParameterImpl[] RpcParameterImpls =
+    [
+        new ShapeRpcParameterImpl(),
+        new NativeListRpcParameterImpl(),
+        new NativeDictionaryRpcParameterImpl(),
+        new ReadOnlyListRpcParameterImpl(),
+        new ReadOnlyDictionaryRpcParameterImpl(),
+        new ValueRpcParameterImpl(),
+    ];
+
     internal static readonly ICSharpSerializationCodec NetDataCodec = new NetDataSerializationCodec();
     internal static readonly ICSharpSerializationCodec InternedNetDataCodec = new InternedNetDataSerializationCodec(NetDataCodec);
     internal static readonly ICSharpSerializationCodec SaveCodec = new SaveSerializationCodec();
@@ -108,5 +120,10 @@ internal class CSharpFieldSupportRegistry
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> SaveDeserializeVisitor = new(
         SaveSerializationImpls,
         new FallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitorBase<ICSharpRpcParameterImpl> RpcParameterVisitor = new(
+        RpcParameterImpls,
+        new ValueRpcParameterImpl()
     );
 }
