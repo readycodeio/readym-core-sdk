@@ -8,27 +8,40 @@ internal static class LuaModSource
 {
     public static string Types(string ns, IEnumerable<LuaDeclared> types)
     {
-        var source = Header(ns);
+        var source = Header(ns).AppendLine("using ReadyM.Api.Multiplayer.Generators;");
         foreach (var declared in types)
         {
             if (declared is LuaEnum enumeration)
             {
-                source.AppendLine($"public enum {declared.Name} {{ {string.Join(", ", enumeration.Values)} }}");
+                source.AppendLine($"public enum {declared.Name} {{ {string.Join(", ", enumeration.Names)} }}");
                 continue;
             }
 
-            var reject = declared is LuaEvent { Reject: { } reason } ? $", Reject = typeof({Name(ns, reason)})" : "";
-            var (attribute, kind, partial, members) = declared switch
+            if (declared is LuaShape shape)
             {
-                LuaEvent e => ($"[NetworkedEvent(EventScope.{e.Scope}, Policy.{e.Policy}{reject})]", "partial struct", "", e.Members),
-                LuaShape s => ($"[Archetype(Networked = {(s.Networked ? "true" : "false")})]", "readonly partial struct", "partial ", s.Members),
-                _ => throw new InvalidOperationException($"{declared.GetType().Name} has no C# form"),
-            };
-            source.AppendLine(attribute);
-            source.AppendLine($"public {kind} {declared.Name}");
+                LuaShapeSource.Write(source, ns, shape);
+                continue;
+            }
+
+            if (declared is LuaStruct data)
+            {
+                source.AppendLine("[DeriveINetworkSerializable]");
+                source.AppendLine($"public partial struct {data.Name} : global::ReadyM.Api.Multiplayer.Serialization.INetworkSerializable");
+                source.AppendLine("{");
+                foreach (var member in data.Fields)
+                    source.AppendLine($"    public {Name(ns, member.Type)} {member.Name};");
+                source.AppendLine("}");
+                continue;
+            }
+
+            if (declared is not LuaEvent e)
+                throw new InvalidOperationException($"{declared.GetType().Name} has no C# form");
+            var reject = e.Reject is { } reason ? $", Reject = typeof({Name(ns, reason)})" : "";
+            source.AppendLine($"[NetworkedEvent(EventScope.{e.Scope}, Policy.{e.Policy}{reject})]");
+            source.AppendLine($"public partial struct {declared.Name}");
             source.AppendLine("{");
-            foreach (var member in members)
-                source.AppendLine($"    {(member.Role is null ? "" : $"[{member.Role}] ")}public {partial}{Name(ns, member.Type)} {member.Name} {{ get; set; }}");
+            foreach (var member in e.Fields)
+                source.AppendLine($"    {(member.Role is null ? "" : $"[{member.Role}] ")}public {Name(ns, member.Type)} {member.Name} {{ get; set; }}");
             source.AppendLine("}");
         }
 
@@ -103,7 +116,23 @@ internal static class LuaModSource
 
     private static string Quoted(string text) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, quote: true);
 
-    private static string Name(string ns, object type) => type is LuaDeclared declared ? $"global::{ns}.{declared.Name}" : Name((Type)type);
+    internal static string Name(string ns, object type) => type switch
+    {
+        LuaDeclared declared => $"global::{ns}.{declared.Name}",
+        LuaContainer { Key: { } key } map => $"global::ReadyM.Native.Container.NativeDictionary<{Name(ns, key)}, {Name(ns, map.Element)}, global::ReadyM.Native.Container.{Hash(key)}>",
+        LuaContainer list => $"global::ReadyM.Native.Container.NativeList<{Name(ns, list.Element)}>",
+        _ => Name((Type)type),
+    };
+
+    private static string Hash(object key) => key switch
+    {
+        Type t when t == typeof(int) => "IntHash",
+        Type t when t == typeof(uint) => "UIntHash",
+        Type t when t == typeof(byte) => "ByteHash",
+        Type t when t == typeof(ReadyM.Native.Container.NativeString64) => "NativeStringHash64",
+        Type t when t == typeof(ReadyM.Native.Container.NativeString256) => "NativeStringHash256",
+        _ => throw new ArgumentException($"No native dictionary hash for {key}"),
+    };
 
     private static string Name(Type type) => Nullable.GetUnderlyingType(type) is { } inner
         ? Name(inner) + "?"

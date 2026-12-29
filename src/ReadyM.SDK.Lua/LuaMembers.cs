@@ -16,6 +16,28 @@ internal sealed class LuaMembers
 
     private static readonly ConcurrentDictionary<Type, LuaMembers> All = new();
 
+    private static readonly ConcurrentDictionary<Type, LuaShape> Shapes = new();
+
+    internal static Action Bind(LuaShape shape)
+    {
+        var type = shape.Type!;
+        var hooks = new List<(FieldInfo Field, Delegate Handler)>();
+        foreach (var name in new[] { "OnCreated", "OnDeleted" })
+        {
+            if (type.GetField("Lua" + name, BindingFlags.NonPublic | BindingFlags.Static) is { } field)
+                hooks.Add((field, LuaDelegates.Create(field.FieldType, shape.Members[name])));
+        }
+        Shapes[type] = shape;
+        foreach (var (field, handler) in hooks)
+            field.SetValue(null, handler);
+        return () =>
+        {
+            if (Shapes.TryRemove(new KeyValuePair<Type, LuaShape>(type, shape)))
+                foreach (var (field, _) in hooks)
+                    field.SetValue(null, null);
+        };
+    }
+
     // Of the SDK's and the mods', for as long as the process lives
     private static readonly ConcurrentDictionary<Assembly, IReadOnlyList<MethodInfo>> Added = new()
     {
@@ -69,6 +91,8 @@ internal sealed class LuaMembers
         if (Methods(name).Count > 0 || AddedMethods(name).Count > 0)
             return new LuaBoundMethod(target, name, []);
 
+        if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
+            return new Func<object?[], object?>(args => LuaDelegates.Invoke(function, [target, .. args]));
         throw Missing(name);
     }
 
@@ -113,6 +137,8 @@ internal sealed class LuaMembers
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types, readOutputs));
         if (types is { Length: > 0 })
             throw Missing(name);
+        if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
+            return LuaDelegates.Invoke(function, [target, .. arguments]);
         var held = Get(target, name);
         return Neo.IronLua.Lua.RtInvokeable(held)
             ? Neo.IronLua.Lua.RtInvoke(held, arguments)
@@ -137,7 +163,9 @@ internal sealed class LuaMembers
             return null;
 
         if (Has($"TryGet{name}Value"))
-            return new LuaDictionary(this, target, name);
+            return new LuaDictionary(this, target, name, tryGet: true);
+        if (Has($"Contains{name}Key") && Has("Get" + name))
+            return new LuaDictionary(this, target, name, tryGet: false);
         return Has("Get" + name) ? new LuaList(new ShapeItems(this, target, name)) : null;
 
         bool Has(string method) => Methods(method).Count > 0 || AddedMethods(method).Count > 0;

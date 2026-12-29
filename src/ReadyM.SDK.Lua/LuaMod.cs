@@ -38,7 +38,12 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
-        _environment["readym"] = Api();
+        _environment["Archetype"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Archetype", LuaReading.Shape(name, options, false)));
+        _environment["Mixin"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Mixin", LuaReading.Shape(name, options, true)));
+        _environment["Struct"] = new Func<string, LuaTable, LuaStruct>((name, options) => Declare("Struct", LuaReading.Struct(name, options)));
+        _environment["List"] = new Func<object, LuaContainer>(element => new(LuaReading.Reference(element, "List")));
+        _environment["Dictionary"] = new Func<object, object, LuaContainer>((key, value) =>
+            new(LuaReading.Reference(value, "Dictionary value"), LuaReading.Reference(key, "Dictionary key")));
         _environment["NetworkedEvent"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("NetworkedEvent", LuaReading.Event(name, options)));
         _environment["Enum"] = new Func<string, LuaTable, LuaEnum>((name, values) => Declare("Enum", new LuaEnum(name, values)));
     }
@@ -194,14 +199,6 @@ public sealed class LuaMod : IDisposable
             : throw new ArgumentException($"{name} is outside the mod's folder");
     }
 
-    private LuaTable Api()
-    {
-        var api = new LuaTable();
-        api["event"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("event", LuaReading.Event(name, options)));
-        api["shape"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("shape", LuaReading.Shape(name, options)));
-        return api;
-    }
-
     /// <summary>
     /// Adds a function to a C# event. One that throws is logged with the mod's name, and the handlers after it still run.
     /// </summary>
@@ -239,13 +236,15 @@ public sealed class LuaMod : IDisposable
     private T Declare<T>(string what, T declared) where T : LuaDeclared
     {
         if (!_declaring)
-            throw new InvalidOperationException($"readym.{what} declares {declared.Name}, which only common.lua and the files it requires can.");
+            throw new InvalidOperationException($"{what} declares {declared.Name}, which only common.lua and the files it requires can.");
 
-        if (!Microsoft.CodeAnalysis.CSharp.SyntaxFacts.IsValidIdentifier(declared.Name) || Declared.Any(other => other.Name == declared.Name))
+        if (!LuaReading.Identifier(declared.Name) || Declared.Any(other => other.Name == declared.Name))
             throw new ArgumentException($"Invalid or duplicate declaration {declared.Name}");
         Declared.Add(declared);
         return declared;
     }
+
+    internal void Bind(LuaShape shape) => Track(LuaMembers.Bind(shape));
 
     private Action Track(Action detach)
     {

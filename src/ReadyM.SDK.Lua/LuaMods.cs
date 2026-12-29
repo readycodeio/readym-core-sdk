@@ -74,9 +74,12 @@ public static class LuaMods
         if (!Built.TryGetValue(id, out var mod))
             return;
 
+        LuaMembers.AddFrom(assemblies);
         var types = assemblies.SelectMany(assembly => assembly.GetExportedTypes()).ToLookup(type => type.Name, StringComparer.Ordinal);
         foreach (var declared in mod.Declared)
             declared.Type = types[declared.Name].Single();
+        foreach (var shape in mod.Declared.OfType<LuaShape>())
+            mod.Bind(shape);
     }
 
     /// <summary>Every networked event of the SDK's and of the mods', once all of them are loaded.</summary>

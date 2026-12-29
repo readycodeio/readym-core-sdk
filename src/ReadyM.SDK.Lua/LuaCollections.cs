@@ -124,15 +124,19 @@ internal sealed class ShapeItems(LuaMembers members, object shape, string name) 
     public bool Contains(object? item) => members.Call(shape, "Contains" + name, [item]) is true;
 }
 
-/// <summary>A shape's dictionary, by the methods the SDK writes for it: TryGetAttributeValue, SetAttribute and the rest.</summary>
-internal sealed class LuaDictionary(LuaMembers members, object shape, string name) : LuaTable
+/// <summary>Generated dictionaries expose Contains and Get. Some existing shapes expose TryGet instead.</summary>
+internal sealed class LuaDictionary(LuaMembers members, object shape, string name, bool tryGet) : LuaTable
 {
     public override string ToString() => $"{members.Type.Name}.{name}, a dictionary of {OnLen()}";
 
     protected override int OnLen() => (int)members.Get(shape, name + "Count")!;
 
     protected override object? OnIndex(object key)
-        => members.Call(shape, $"TryGet{name}Value", [key], readOutputs: true) is LuaResult { Values: [true, var value] } ? value : null;
+    {
+        if (tryGet)
+            return members.Call(shape, $"TryGet{name}Value", [key], readOutputs: true) is LuaResult { Values: [true, var value] } ? value : null;
+        return members.Call(shape, $"Contains{name}Key", [key]) is true ? members.Call(shape, "Get" + name, [key]) : null;
+    }
 
     // nil takes the key away, as in a table
     protected override bool OnNewIndex(object key, object? value)
