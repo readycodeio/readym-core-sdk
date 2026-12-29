@@ -1554,7 +1554,7 @@ public partial struct GeneratedShapeComponent : INetworkedComponent
         Assert.Contains("ok &= reader.TryReadString(out temp1);", generatedText);
         Assert.Contains("Name =", generatedText);
         Assert.Contains("ok &= reader.TryGetByte(out var raw0);", generatedText);
-        Assert.Contains("temp2 = (ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw0;", generatedText);
+        Assert.Contains("temp2 = (global::ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw0;", generatedText);
         Assert.Contains("State =", generatedText);
         Assert.Contains("var ok = reader.TryGetByte(out var mask);", generatedText);
     }

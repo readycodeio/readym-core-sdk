@@ -34,27 +34,40 @@ internal class CSharpFieldSupportRegistry
         new EquatableFieldTypeSupportImpl(),
     ];
 
-    private static readonly ICSharpTypeSerializationImpl[] CommonSerializationImpls =
+    private static readonly ICSharpTypeSerializationImpl[] CommonValueSerializationImpls =
     [
         new PrimitiveSerializationImpl(),
         new EnumSerializationImpl(),
         new VectorLikeSerializationImpl(),
-        new NativeListSerializationImpl(),
-        new NativeDictionarySerializationImpl(),
         new NativeStringSerializationImpl(),
         new EntityReferenceSerializationImpl(),
     ];
 
-    internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
+    // Their memory belongs to whoever holds the collection, so only a component can have one as a field
+    private static readonly ICSharpTypeSerializationImpl[] CommonCollectionSerializationImpls =
     [
-        ..CommonSerializationImpls,
+        new NativeListSerializationImpl(),
+        new NativeDictionarySerializationImpl(),
+    ];
+
+    /// <summary>What a value or an RPC parameter is made of.</summary>
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkValueSerializationImpls =
+    [
+        ..CommonValueSerializationImpls,
         new NetworkSerializableSerializationImpl(),
         new IdSerializationImpl(),
     ];
 
+    internal static readonly ICSharpTypeSerializationImpl[] NetworkSerializationImpls =
+    [
+        ..NetworkValueSerializationImpls,
+        ..CommonCollectionSerializationImpls,
+    ];
+
     internal static readonly ICSharpTypeSerializationImpl[] SaveSerializationImpls =
     [
-        ..CommonSerializationImpls,
+        ..CommonValueSerializationImpls,
+        ..CommonCollectionSerializationImpls,
         new SaveSerializableSerializationImpl(),
     ];
 
@@ -69,12 +82,22 @@ internal class CSharpFieldSupportRegistry
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> NetworkSerializeVisitor = new(
         NetworkSerializationImpls,
-        new FallbackTypeSerializationImpl()
+        new NetworkFallbackTypeSerializationImpl()
     );
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> NetworkDeserializeVisitor = new(
         NetworkSerializationImpls,
-        new FallbackTypeSerializationImpl()
+        new NetworkFallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> NetworkValueSerializeVisitor = new(
+        NetworkValueSerializationImpls,
+        new NetworkFallbackTypeSerializationImpl()
+    );
+
+    internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitDeserializeContext> NetworkValueDeserializeVisitor = new(
+        NetworkValueSerializationImpls,
+        new NetworkFallbackTypeSerializationImpl()
     );
 
     internal static readonly DeriveTypeSupportVisitor<ICSharpTypeSerializationImpl, CSharpEmitSerializeContext> SaveSerializeVisitor = new(

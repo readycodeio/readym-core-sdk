@@ -1,5 +1,5 @@
 using System;
-using static ReadyM.Api.Generators.DeriveCSharpUtils;
+using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators.Derive.CSharp.Serialization.Network;
 
@@ -28,7 +28,7 @@ internal sealed class NetDataSerializationCodec : ICSharpSerializationCodec
         var readMethod = SerializationHelper.GetTryReadMethod(baseType);
         var rawVar = context.MethodState.NewVarName("raw");
         context.AppendLine($"ok &= reader.{readMethod}(out var {rawVar});");
-        context.AppendLine($"{context.State.CurrentVar} = ({FullyQualifiedTypeName(context.State.CurrentType)}){rawVar};");
+        context.AppendLine($"{context.State.CurrentVar} = ({context.State.CurrentType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}){rawVar};");
     }
 
     public void WriteNativeString(CSharpEmitSerializeContext context)

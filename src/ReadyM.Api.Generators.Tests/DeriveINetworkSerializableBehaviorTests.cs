@@ -483,10 +483,11 @@ public partial struct GeneratedShapeSerializable
         Assert.Contains("writer.Put((byte)_state);", generatedText);
         Assert.Contains("_nested.WriteNetwork(writer, in context);", generatedText);
 
-        Assert.Contains("ok &= reader.TryGetInt(out var temp0);", generatedText);
+        Assert.Contains("ok &= reader.TryGetInt(out temp0);", generatedText);
         Assert.Contains("this._count = temp0;", generatedText);
-        Assert.Contains("ok &= reader.TryReadString(out var temp1);", generatedText);
-        Assert.Contains("var temp2 = (global::ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw2;", generatedText);
+        Assert.Contains("ok &= reader.TryReadString(out temp1);", generatedText);
+        Assert.Contains("ok &= reader.TryGetByte(out var raw0);", generatedText);
+        Assert.Contains("temp2 = (global::ReadyM.Api.Generators.Tests.TestTypes.TinyState)raw0;", generatedText);
         Assert.Contains("ok &= temp3.TryReadNetwork(reader, in context);", generatedText);
     }
 

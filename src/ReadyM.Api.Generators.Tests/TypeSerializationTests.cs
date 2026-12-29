@@ -47,6 +47,14 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
             public readonly bool Equals(NetSerializable other) => Value == other.Value;
         }
 
+        public sealed class Reference : INetworkSerializable, IEquatable<Reference>
+        {
+            public int Value;
+            public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Value);
+            public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Value);
+            public bool Equals(Reference? other) => Value == other?.Value;
+        }
+
         public struct SaveOnly : ISaveSerializable, IEquatable<SaveOnly>
         {
             public int Value;
@@ -95,6 +103,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         { "FullAreaId", typeof(IdSerializationImpl), null },
         { "FullCellId", typeof(IdSerializationImpl), null },
         { "NetSerializable", null, null },
+        { "Reference", null, null },
         { "SaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "DerivedSaveOnly", null, typeof(SaveSerializableSerializationImpl) },
         { "RawEntity", typeof(EntityReferenceSerializationImpl), typeof(EntityReferenceSerializationImpl) },
@@ -163,6 +172,37 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
         AssertUnsupported(SaveErrors(type), unsupported);
     }
 
+    [Theory]
+    [InlineData("Reference", "Subject._value: type 'Mod.Reference' is not supported for deserialization: it is a class, and what is sent has to be a struct")]
+    [InlineData("NetSerializable", "Subject._value: type 'Mod.NetSerializable' is not supported for deserialization: implement INetworkSerializable instead of INetSerializable")]
+    public void What_would_make_a_type_one_that_can_be_sent_is_in_the_error_of_a_component_and_of_a_value(string type, string error)
+    {
+        Assert.Contains(NetworkErrors(type), message => message.Contains(error, StringComparison.Ordinal));
+        Assert.Contains(ValueErrors(type), message => message.Contains(error, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("int")]
+    [InlineData("string")]
+    [InlineData("Kind")]
+    [InlineData("Vector3")]
+    [InlineData("NativeString64")]
+    [InlineData("NetworkOnly")]
+    [InlineData("RawEntity")]
+    [InlineData("PlayerId")]
+    [InlineData("FullCellId")]
+    public void A_value_sends_what_a_component_does(string type)
+        => Assert.Empty(ValueErrors(type));
+
+    [Theory]
+    [InlineData("NativeList<int>")]
+    [InlineData("NativeDictionary<byte, int, ByteHash>")]
+    [InlineData("Plain")]
+    [InlineData("Entity")]
+    [InlineData("IntPtr")]
+    public void A_value_with_a_field_that_cannot_be_sent_is_an_error_naming_both(string type)
+        => Assert.Contains(ValueErrors(type), message => message.Contains("Subject._value: type '", StringComparison.Ordinal));
+
     private static string Element(string type)
     {
         var element = type.Replace("NativeList<", "", StringComparison.Ordinal).TrimEnd('>');
@@ -175,6 +215,9 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     private string[] NetworkErrors(string type)
         => Errors($"[DeriveINetworkedComponent] public partial struct Subject {{ private {type} _value; }}");
 
+    private string[] ValueErrors(string type)
+        => Errors($"[DeriveINetworkSerializable] public partial struct Subject : INetworkSerializable {{ private {type} _value; }}");
+
     private string[] SaveErrors(string type)
         => Errors($"[DeriveSavableComponent] public partial struct Subject {{ private {type} _value; }}");
 
@@ -182,7 +225,7 @@ public sealed class TypeSerializationTests(ITestOutputHelper output)
     {
         var result = SourceGeneratorTestHelper.RunGenerators(
             [("TestInput.cs", Types + component)],
-            [new DeriveINetworkedComponentGenerator(), new DeriveSavableComponentGenerator()],
+            [new DeriveINetworkedComponentGenerator(), new DeriveINetworkSerializableGenerator(), new DeriveSavableComponentGenerator()],
             output,
             assemblyName: SeesSaveAttributes);
 
