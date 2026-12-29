@@ -83,9 +83,10 @@ public static partial class ArgumentRpcContracts
     public static partial void Values(
         Vector2 two, Vector3 three, Vector4 four, NativeString64 name, NativeString256 title, Urgency urgency, Parcel parcel, int after);
 
+    /// <summary>Named as what the generated code around a handler could name its own.</summary>
     [ClientToServer, ServerToClient]
     public static partial void Ids(
-        PlayerId player, AreaId area, CellId cell, DimensionId place, FullAreaId fullArea, FullCellId fullCell, int after);
+        PlayerId player, AreaId area, CellId cell, DimensionId dimension, FullAreaId header, FullCellId reader, int writer);
 
     [ClientToServer, ServerToClient]
     public static partial void Lists(

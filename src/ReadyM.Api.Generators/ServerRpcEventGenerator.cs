@@ -193,13 +193,13 @@ partial class {{className}}{{baseList}}
         }
 
         sb.AppendLine($$"""
-    private void OnServerEvent(ServerEventHeader header, NetDataReader reader)
+    private void OnServerEvent(ServerEventHeader __header, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(header.EventCode - {{serverOffset}}))
+        switch ((RelayMessageCode)(__header.EventCode - {{serverOffset}}))
         {
         {{fromServer}}
             default:
-                reader.Release();
+                __reader.Release();
                 break;
         }
     }
@@ -209,13 +209,13 @@ partial class {{className}}{{baseList}}
         {
             sb.AppendLine($$"""
 
-    private void OnClientEvent(CustomRelayEventHeader header, NetDataReader reader)
+    private void OnClientEvent(CustomRelayEventHeader __header, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(header.EventCode - {{clientOffset}}))
+        switch ((RelayMessageCode)(__header.EventCode - {{clientOffset}}))
         {
         {{fromClients}}
             default:
-                reader.Release();
+                __reader.Release();
                 break;
         }
     }
@@ -372,7 +372,7 @@ partial class {{className}}{{baseList}}
         // value instead of a reference to a struct the reader loop has moved on from.
         if (withSender)
             dispatchBranches.AppendLine($"""
-                var {SenderParameterName} = header.Sender;
+                var {SenderParameterName} = __header.Sender;
 """);
 
         var mod = classSymbol.ContainingAssembly.Name;
@@ -404,7 +404,7 @@ partial class {{className}}{{baseList}}
                     }
                     finally
                     {
-                        reader.Release();
+                        __reader.Release();
                     }
                 });
                 break;

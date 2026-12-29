@@ -63,8 +63,8 @@ public sealed partial class ClientArguments : RpcBase
         Parcel parcel, int after)
         => Received.Add(two, three, four, name.ToString(), title.ToString(), urgency, parcel, after);
 
-    partial void OnIds(PlayerId player, AreaId area, CellId cell, DimensionId place, FullAreaId fullArea, FullCellId fullCell, int after)
-        => Received.Add(player, area, cell, place, fullArea, fullCell, after);
+    partial void OnIds(PlayerId player, AreaId area, CellId cell, DimensionId dimension, FullAreaId header, FullCellId reader, int writer)
+        => Received.Add(player, area, cell, dimension, header, reader, writer);
 
     partial void OnLists(NativeList<int>.ReadOnly numbers, IReadOnlyList<string> words, IReadOnlyList<Parcel> parcels, int after)
         => Received.AddLists(numbers, words, parcels, after);
@@ -94,9 +94,9 @@ public sealed partial class ServerArguments : ServerRpcHandlersBase
         Urgency urgency, Parcel parcel, int after)
         => Received.Add(two, three, four, name.ToString(), title.ToString(), urgency, parcel, after);
 
-    partial void OnIds(RpcContext context, PlayerId player, AreaId area, CellId cell, DimensionId place, FullAreaId fullArea,
-        FullCellId fullCell, int after)
-        => Received.Add(player, area, cell, place, fullArea, fullCell, after);
+    partial void OnIds(RpcContext context, PlayerId player, AreaId area, CellId cell, DimensionId dimension, FullAreaId header,
+        FullCellId reader, int writer)
+        => Received.Add(player, area, cell, dimension, header, reader, writer);
 
     partial void OnLists(RpcContext context, NativeList<int>.ReadOnly numbers, IReadOnlyList<string> words, IReadOnlyList<Parcel> parcels,
         int after)

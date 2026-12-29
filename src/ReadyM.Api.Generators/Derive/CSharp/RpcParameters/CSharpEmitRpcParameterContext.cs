@@ -8,7 +8,7 @@ internal sealed class CSharpEmitRpcParameterContext(CSharpEmitState state, IPara
     : CSharpEmitContextBase(state)
 {
     // Prefixed, because every other name in the method comes from the contract
-    public static readonly NetDataSerializationCodec Codec = new("__writer", "reader", "SerializationContext", "__ok");
+    public static readonly NetDataSerializationCodec Codec = new("__writer", "__reader", "SerializationContext", "__ok");
 
     public readonly IParameterSymbol Parameter = parameter;
 

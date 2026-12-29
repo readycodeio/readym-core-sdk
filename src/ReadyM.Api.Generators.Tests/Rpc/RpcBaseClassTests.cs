@@ -169,14 +169,14 @@ public class RpcBaseClassTests(ITestOutputHelper output)
         var client = Run(new ServerRpcEventGenerator(), Baseless, Client, contracts);
         Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", client);
         Assert.Contains("whose.WriteNetwork(__writer, in SerializationContext);", client);
-        Assert.Contains("__ok &= load.TryReadNetwork(reader, in SerializationContext);", client);
-        Assert.Contains("__ok &= whose.TryReadNetwork(reader, in SerializationContext);", client);
+        Assert.Contains("__ok &= load.TryReadNetwork(__reader, in SerializationContext);", client);
+        Assert.Contains("__ok &= whose.TryReadNetwork(__reader, in SerializationContext);", client);
 
         var server = Run(new ServerRpcHandlerGenerator(), Baseless, Server, contracts);
         Assert.Contains("load.WriteNetwork(__writer, in SerializationContext);", server);
         Assert.Contains("whose.WriteNetwork(__writer, in SerializationContext);", server);
-        Assert.Contains("__ok &= load.TryReadNetwork(reader, in SerializationContext);", server);
-        Assert.Contains("__ok &= whose.TryReadNetwork(reader, in SerializationContext);", server);
+        Assert.Contains("__ok &= load.TryReadNetwork(__reader, in SerializationContext);", server);
+        Assert.Contains("__ok &= whose.TryReadNetwork(__reader, in SerializationContext);", server);
     }
 
     private string Run(IIncrementalGenerator generator, string source, string[] without, string contractsSource = Contracts)

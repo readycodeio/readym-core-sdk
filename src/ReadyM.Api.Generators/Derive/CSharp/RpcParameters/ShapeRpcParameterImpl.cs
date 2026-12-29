@@ -27,7 +27,7 @@ internal sealed class ShapeRpcParameterImpl : CSharpRpcParameterImplBase
             ? $", (global::Microsoft.Extensions.Logging.LogLevel){level}, \"{context.Handler}\", \"{context.Name}\""
             : string.Empty;
 
-        context.AppendLine($"__ok &= {context.Side.ShapeReader}.TryRead{Optional(type)}(this, reader, out {NameOf(type)} {context.Name}, out {valid}{report});");
+        context.AppendLine($"__ok &= {context.Side.ShapeReader}.TryRead{Optional(type)}(this, __reader, out {NameOf(type)} {context.Name}, out {valid}{report});");
     }
 
     public override void EmitCheck(ITypeSymbol type, CSharpEmitRpcParameterContext context)

@@ -154,8 +154,8 @@ public class EntityParameterTests(ITestOutputHelper output)
     {
         var server = Generated(RunServer());
 
-        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero hero, out _);", server);
-        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Vitals? vitals, out _);", server);
+        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero hero, out _);", server);
+        Assert.Contains($"__ok &= {ServerEntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Vitals? vitals, out _);", server);
     }
 
     [Fact]
@@ -180,10 +180,10 @@ public class EntityParameterTests(ITestOutputHelper output)
             """;
         var client = Generated(RunClient(contracts, NoHandlers));
 
-        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero passed, out _);", client);
-        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero skipped, out var __skippedValid);", client);
-        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero reported, out var __reportedValid, (global::Microsoft.Extensions.Logging.LogLevel)3, \"Events.OnTell\", \"reported\");", client);
-        Assert.Contains($"__ok &= {EntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Hero? critical, out var __criticalValid, (global::Microsoft.Extensions.Logging.LogLevel)5, \"Events.OnTell\", \"critical\");", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero passed, out _);", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero skipped, out var __skippedValid);", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero reported, out var __reportedValid, (global::Microsoft.Extensions.Logging.LogLevel)3, \"Events.OnTell\", \"reported\");", client);
+        Assert.Contains($"__ok &= {EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? critical, out var __criticalValid, (global::Microsoft.Extensions.Logging.LogLevel)5, \"Events.OnTell\", \"critical\");", client);
         Assert.DoesNotContain("__passedValid", client);
         foreach (var parameter in new[] { "skipped", "reported", "critical" })
             Assert.True(client.IndexOf($"if (!__{parameter}Valid)", StringComparison.Ordinal) > client.IndexOf("if (!__ok)", StringComparison.Ordinal));
@@ -202,16 +202,16 @@ public class EntityParameterTests(ITestOutputHelper output)
 
         var gameThread = hit.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
         var read = hit.IndexOf(
-            $"__ok &= {EntitySerialization}.TryRead(this, reader, out global::Other.Common.Hero attacker, out _);",
+            $"__ok &= {EntitySerialization}.TryRead(this, __reader, out global::Other.Common.Hero attacker, out _);",
             StringComparison.Ordinal);
         var handler = hit.IndexOf("OnHit(sender, attacker, target, damage);", StringComparison.Ordinal);
 
         Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the entity is read and looked up on the game thread, before the handler");
         AssertReleasedInFinally(hit, handler);
         Assert.Contains(
-            $"__ok &= {EntitySerialization}.TryReadOptional(this, reader, out global::Other.Common.Hero? target, out _);",
+            $"__ok &= {EntitySerialization}.TryReadOptional(this, __reader, out global::Other.Common.Hero? target, out _);",
             hit);
-        Assert.Contains("__ok &= reader.TryGetInt(out damage);", hit);
+        Assert.Contains("__ok &= __reader.TryGetInt(out damage);", hit);
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class EntityParameterTests(ITestOutputHelper output)
         var tell = client[client.IndexOf("TellCode:", StringComparison.Ordinal)..];
         tell = tell[..tell.IndexOf("break;", StringComparison.Ordinal)];
         var gameThread = tell.IndexOf("RunOnGameThread(() =>", StringComparison.Ordinal);
-        var read = tell.IndexOf("__ok &= reader.TryGetInt(out value);", StringComparison.Ordinal);
+        var read = tell.IndexOf("__ok &= __reader.TryGetInt(out value);", StringComparison.Ordinal);
         var handler = tell.IndexOf("OnTell(value);", StringComparison.Ordinal);
 
         Assert.True(gameThread >= 0 && read > gameThread && read < handler, "the value is read on the game thread, before the handler");
@@ -252,14 +252,14 @@ public class EntityParameterTests(ITestOutputHelper output)
             var unknown = client[client.IndexOf(dispatcher, StringComparison.Ordinal)..];
             unknown = unknown[unknown.IndexOf("default:", StringComparison.Ordinal)..];
             unknown = unknown[..unknown.IndexOf("break;", StringComparison.Ordinal)];
-            Assert.Contains("reader.Release();", unknown);
+            Assert.Contains("__reader.Release();", unknown);
         }
     }
 
     private static void AssertReleasedInFinally(string dispatch, int handler)
     {
         var last = dispatch.IndexOf("finally", StringComparison.Ordinal);
-        var release = dispatch.IndexOf("reader.Release();", StringComparison.Ordinal);
+        var release = dispatch.IndexOf("__reader.Release();", StringComparison.Ordinal);
 
         Assert.True(last > handler && release > last, "the message is released in a finally after the handler");
     }

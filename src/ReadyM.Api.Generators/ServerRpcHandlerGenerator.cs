@@ -190,9 +190,9 @@ partial class {{className}}{{baseList}}
         }
 
         sb.AppendLine($$"""
-    private void OnServerRpcEventHandler(ServerEventHeader header, global::ReadyM.Api.Idents.DimensionId dimension, NetDataReader reader)
+    private void OnServerRpcEventHandler(ServerEventHeader __header, global::ReadyM.Api.Idents.DimensionId __dimension, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(header.EventCode - {{manifestFqn}}.Offset))
+        switch ((RelayMessageCode)(__header.EventCode - {{manifestFqn}}.Offset))
         {
     {{dispatchCases}}
             default:
@@ -270,10 +270,10 @@ partial class {{className}}{{baseList}}
 
         // The server handles a message on the thread the world is updated on, so an entity is looked up as it is read.
         var mod = classSymbol.ContainingAssembly.Name;
-        RpcPayloadEmitter.EmitRead(dispatchCases, method, side, "                ", mod, ("player {Sender}", ", header.Sender"));
+        RpcPayloadEmitter.EmitRead(dispatchCases, method, side, "                ", mod, ("player {Sender}", ", __header.Sender"));
 
         // The relay hands the sender's dimension over with the message; the handler receives it in its context.
-        var dispatchArgs = string.Join(", ", new[] { $"new {RpcContextFqn}(header.Sender, dimension)" }.Concat(RpcPayloadEmitter.Arguments(method, side)));
+        var dispatchArgs = string.Join(", ", new[] { $"new {RpcContextFqn}(__header.Sender, __dimension)" }.Concat(RpcPayloadEmitter.Arguments(method, side)));
 
         dispatchCases.AppendLine($$"""
                 try
@@ -282,7 +282,7 @@ partial class {{className}}{{baseList}}
                 }
                 catch (Exception __exception)
                 {
-                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from player {Sender}, this message is skipped", "{{side.ClassName}}.On{{method.Name}}", "{{mod}}", "{{method.Name}}", header.Sender);
+                    global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from player {Sender}, this message is skipped", "{{side.ClassName}}.On{{method.Name}}", "{{mod}}", "{{method.Name}}", __header.Sender);
                 }
                 break;
             }
