@@ -326,7 +326,8 @@ public class EntityParameterTests(ITestOutputHelper output)
     [InlineData("Reference", "it is a class, and what is sent has to be a struct")]
     [InlineData("OldId", "implement INetworkSerializable instead of INetSerializable")]
     [InlineData("IReadOnlyList<OldId>", "because its 'OldId' cannot be: implement INetworkSerializable instead of INetSerializable")]
-    [InlineData("int?", "'int?' cannot be sent")]
+    [InlineData("int?", "'int?' cannot be sent: send a bool beside it, or a struct that implements INetworkSerializable")]
+    [InlineData("Load?", "'Load?' cannot be sent: send a bool beside it, or a struct that implements INetworkSerializable")]
     [InlineData("object", "'object' cannot be sent")]
     [InlineData("Guid", "'Guid' cannot be sent")]
     public void These_cannot_be_sent_and_the_error_says_what_can(string type, string error)

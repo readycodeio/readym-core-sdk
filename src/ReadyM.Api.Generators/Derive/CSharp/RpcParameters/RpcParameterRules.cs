@@ -28,6 +28,9 @@ internal static class RpcParameterRules
 
     private static string Hint(ITypeSymbol type)
     {
+        if (type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+            return ": send a bool beside it, or a struct that implements INetworkSerializable";
+
         if (SerializationHelper.IsNativeList(type, out _) || SerializationHelper.IsNativeDictionary(type, out _, out _, out _))
             return $": use '{Display(type)}.ReadOnly'";
 
