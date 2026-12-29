@@ -40,6 +40,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
         // NOTE: By convention this function is called while holding the scheduler's lock.
         public abstract void Update();
 
+        // Takes the item Update would run next; whoever waits for it gets the exception
+        public abstract void Drop(Exception reason);
+
         // ReSharper disable once StaticMemberInGenericType
         protected static int TypeIndexCounter;
     }
@@ -96,6 +99,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             {
                 owner.EnterLock();
             }
+        }
+
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
         }
 
         private void Reset()
@@ -163,6 +174,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             }
         }
 
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
+        }
+
         private void Reset()
         {
             _oldItems.Clear();
@@ -226,6 +245,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             {
                 owner.EnterLock();
             }
+        }
+
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
         }
 
         private void Reset()
@@ -293,6 +320,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             }
         }
 
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
+        }
+
         private void Reset()
         {
             _oldItems.Clear();
@@ -356,6 +391,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             {
                 owner.EnterLock();
             }
+        }
+
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
         }
 
         private void Reset()
@@ -423,6 +466,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             }
         }
 
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, _, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
+        }
+
         private void Reset()
         {
             _oldItems.Clear();
@@ -486,6 +537,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             {
                 owner.EnterLock();
             }
+        }
+
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
         }
 
         private void Reset()
@@ -553,6 +612,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             }
         }
 
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
+        }
+
         private void Reset()
         {
             _oldItems.Clear();
@@ -616,6 +683,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             {
                 owner.EnterLock();
             }
+        }
+
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
         }
 
         private void Reset()
@@ -683,6 +758,14 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
             }
         }
 
+        public override void Drop(Exception reason)
+        {
+            if (_updateIndex >= _oldItems.Count)
+                Reset();
+            var (_, _, _, _, tcs) = _oldItems[_updateIndex++];
+            owner.Refuse(tcs, reason);
+        }
+
         private void Reset()
         {
             _oldItems.Clear();
@@ -709,6 +792,72 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
     protected List<PendingGroupBase?> _queue = new(MaxPendingItemCount);
     protected List<PendingGroupBase?> _oldQueue = new(MaxPendingItemCount);
     protected int _queueIndex;
+
+    // The rest is called under the lock, so nothing is queued once the thread was cleared
+
+    private bool DropsLateWork()
+    {
+        if (ended)
+            logger.LogWarning("The scheduler's thread has ended, what was scheduled for it is dropped");
+
+        return ended;
+    }
+
+    private void ThrowIfEnded()
+    {
+        if (ended)
+            throw MakeNoThreadException();
+    }
+
+    private void ThrowIfNoThread()
+    {
+        if (thread == null)
+            throw MakeNoThreadException();
+    }
+
+    protected void DropQueue()
+    {
+        var reason = MakeNoThreadException();
+        var dropped = Drop(_oldQueue, reason) + Drop(_queue, reason); // The old one has some left when an action cleared the thread
+        _queue.Clear();
+        _queueIndex = 0;
+
+        if (dropped > 0)
+            logger.LogWarning("The scheduler's thread has ended, {Count} actions still queued for it are dropped", dropped);
+    }
+
+    private static int Drop(List<PendingGroupBase?> queue, Exception reason)
+    {
+        var dropped = 0;
+        for (var i = 0; i < queue.Count; i++)
+        {
+            if (queue[i] is not { } group)
+                continue;
+
+            queue[i] = null;
+            group.Drop(reason);
+            dropped++;
+        }
+
+        return dropped;
+    }
+
+    // Lets go of the lock as Update does, since what waits may go on in here
+    private void Refuse<T>(PooledCompletionSource<T>? tcs, Exception reason)
+    {
+        if (tcs == null)
+            return;
+
+        ExitLock();
+        try
+        {
+            tcs.SetException(reason);
+        }
+        finally
+        {
+            EnterLock();
+        }
+    }
 
     protected int _delayedCount;
 
@@ -743,7 +892,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync(Action<TContext> action)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -759,6 +908,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             tcs = _group.AddAsync(action);
 
             _queueIndex++;
@@ -775,7 +926,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync<T>(Action<TContext, T> action, T arg)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -792,6 +943,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingActionGroup<T>.TypeIndex;
             group = (PendingActionGroup<T>?)_groups[typeIndex];
             if (group == null)
@@ -816,7 +969,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync<T0, T1>(Action<TContext, T0, T1> action, T0 arg0, T1 arg1)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -833,6 +986,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingActionGroup<T0, T1>.TypeIndex;
             group = (PendingActionGroup<T0, T1>?)_groups[typeIndex];
             if (group == null)
@@ -857,7 +1012,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync<T0, T1, T2>(Action<TContext, T0, T1, T2> action, T0 arg0, T1 arg1, T2 arg2)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -873,6 +1028,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingActionGroup<T0, T1, T2>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2>?)_groups[typeIndex];
             if (group == null)
@@ -897,7 +1054,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync<T0, T1, T2, T3>(Action<TContext, T0, T1, T2, T3> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -913,6 +1070,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2, T3>?)_groups[typeIndex];
             if (group == null)
@@ -937,7 +1096,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask RunAsync<T0, T1, T2, T3, T4>(Action<TContext, T0, T1, T2, T3, T4> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -953,6 +1112,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3, T4>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2, T3, T4>?)_groups[typeIndex];
             if (group == null)
@@ -977,7 +1138,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask<TResult> RunFuncAsync<TResult>(Func<TContext, TResult> func)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -992,6 +1153,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingFuncGroup<TResult>.TypeIndex;
             group = (PendingFuncGroup<TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1018,7 +1181,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask<TResult> RunFuncAsync<T, TResult>(Func<TContext, T, TResult> func, T arg)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1033,6 +1196,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingFuncGroup<T, TResult>.TypeIndex;
             group = (PendingFuncGroup<T, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1059,7 +1224,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask<TResult> RunFuncAsync<T0, T1, TResult>(Func<TContext, T0, T1, TResult> func, T0 arg0, T1 arg1)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1074,6 +1239,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingFuncGroup<T0, T1, TResult>.TypeIndex;
             group = (PendingFuncGroup<T0, T1, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1100,7 +1267,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public async ValueTask<TResult> RunFuncAsync<T0, T1, T2, TResult>(Func<TContext, T0, T1, T2, TResult> func, T0 arg0, T1 arg1, T2 arg2)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1115,6 +1282,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfEnded();
+
             var typeIndex = PendingFuncGroup<T0, T1, T2, TResult>.TypeIndex;
             group = (PendingFuncGroup<T0, T1, T2, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1141,7 +1310,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule(Action<TContext> action)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1151,6 +1320,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             _group.Add(action);
 
             _queueIndex++;
@@ -1160,7 +1332,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule<T>(Action<TContext, T> action, T arg)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1170,6 +1342,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingActionGroup<T>.TypeIndex;
             var group = (PendingActionGroup<T>?)_groups[typeIndex];
             if (group == null)
@@ -1187,7 +1362,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule<T0, T1>(Action<TContext, T0, T1> action, T0 arg0, T1 arg1)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1197,6 +1372,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingActionGroup<T0, T1>.TypeIndex;
             var group = (PendingActionGroup<T0, T1>?)_groups[typeIndex];
             if (group == null)
@@ -1214,7 +1392,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule<T0, T1, T2>(Action<TContext, T0, T1, T2> action, T0 arg0, T1 arg1, T2 arg2)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1224,6 +1402,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingActionGroup<T0, T1, T2>.TypeIndex;
             var group = (PendingActionGroup<T0, T1, T2>?)_groups[typeIndex];
             if (group == null)
@@ -1241,7 +1422,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule<T0, T1, T2, T3>(Action<TContext, T0, T1, T2, T3> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1251,6 +1432,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3>.TypeIndex;
             var group = (PendingActionGroup<T0, T1, T2, T3>?)_groups[typeIndex];
             if (group == null)
@@ -1268,7 +1452,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void Schedule<T0, T1, T2, T3, T4>(Action<TContext, T0, T1, T2, T3, T4> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1278,6 +1462,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3, T4>.TypeIndex;
             var group = (PendingActionGroup<T0, T1, T2, T3, T4>?)_groups[typeIndex];
             if (group == null)
@@ -1295,7 +1482,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void ScheduleFunc<TResult>(Func<TContext, TResult> func)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1305,6 +1492,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingFuncGroup<TResult>.TypeIndex;
             var group = (PendingFuncGroup<TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1322,7 +1512,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void ScheduleFunc<T, TResult>(Func<TContext, T, TResult> func, T arg)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1332,6 +1522,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingFuncGroup<T, TResult>.TypeIndex;
             var group = (PendingFuncGroup<T, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1349,7 +1542,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void ScheduleFunc<T0, T1, TResult>(Func<TContext, T0, T1, TResult> func, T0 arg0, T1 arg1)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1359,6 +1552,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingFuncGroup<T0, T1, TResult>.TypeIndex;
             var group = (PendingFuncGroup<T0, T1, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1376,7 +1572,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void ScheduleFunc<T0, T1, T2, TResult>(Func<TContext, T0, T1, T2, TResult> func, T0 arg0, T1 arg1, T2 arg2)
     {
-        if ((thread == null || thread == Thread.CurrentThread) && !IsDelayed)
+        if (thread == Thread.CurrentThread && !IsDelayed)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1386,6 +1582,9 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            if (DropsLateWork())
+                return;
+
             var typeIndex = PendingFuncGroup<T0, T1, T2, TResult>.TypeIndex;
             var group = (PendingFuncGroup<T0, T1, T2, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1441,7 +1640,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously(Action<TContext> action, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1456,6 +1655,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             tcs = _group.AddAsync(action);
 
             _queueIndex++;
@@ -1472,7 +1673,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously<T>(Action<TContext, T> action, T arg, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1488,6 +1689,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingActionGroup<T>.TypeIndex;
             group = (PendingActionGroup<T>?)_groups[typeIndex];
             if (group == null)
@@ -1512,7 +1715,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously<T0, T1>(Action<TContext, T0, T1> action, T0 arg0, T1 arg1, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1528,6 +1731,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingActionGroup<T0, T1>.TypeIndex;
             group = (PendingActionGroup<T0, T1>?)_groups[typeIndex];
             if (group == null)
@@ -1552,7 +1757,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously<T0, T1, T2>(Action<TContext, T0, T1, T2> action, T0 arg0, T1 arg1, T2 arg2, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1568,6 +1773,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingActionGroup<T0, T1, T2>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2>?)_groups[typeIndex];
             if (group == null)
@@ -1592,7 +1799,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously<T0, T1, T2, T3>(Action<TContext, T0, T1, T2, T3> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1608,6 +1815,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2, T3>?)_groups[typeIndex];
             if (group == null)
@@ -1632,7 +1841,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public void RunSynchronously<T0, T1, T2, T3, T4>(Action<TContext, T0, T1, T2, T3, T4> action, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1648,6 +1857,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingActionGroup<T0, T1, T2, T3, T4>.TypeIndex;
             group = (PendingActionGroup<T0, T1, T2, T3, T4>?)_groups[typeIndex];
             if (group == null)
@@ -1672,7 +1883,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public TResult RunSynchronously<TResult>(Func<TContext, TResult> func, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1687,6 +1898,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingFuncGroup<TResult>.TypeIndex;
             group = (PendingFuncGroup<TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1713,7 +1926,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public TResult RunSynchronously<T, TResult>(Func<TContext, T, TResult> func, T arg, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1728,6 +1941,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingFuncGroup<T, TResult>.TypeIndex;
             group = (PendingFuncGroup<T, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1757,7 +1972,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
         if (IsDelayed)
             throw new InvalidOperationException();
 
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (_queueIndex > 0)
                 Update();
@@ -1769,6 +1984,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingFuncGroup<T0, T1, TResult>.TypeIndex;
             group = (PendingFuncGroup<T0, T1, TResult>?)_groups[typeIndex];
             if (group == null)
@@ -1795,7 +2012,7 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
     public TResult RunSynchronously<T0, T1, T2, TResult>(Func<TContext, T0, T1, T2, TResult> func, T0 arg0, T1 arg1, T2 arg2, int timeoutMs = DefaultRunSynchronouslyTimeoutMs)
     {
-        if (thread == null || thread == Thread.CurrentThread)
+        if (thread == Thread.CurrentThread)
         {
             if (IsDelayed)
                 throw new InvalidOperationException();
@@ -1810,6 +2027,8 @@ internal abstract class PendingActionScheduler<TContext> : PendingActionSchedule
 
         lock (_lock)
         {
+            ThrowIfNoThread();
+
             var typeIndex = PendingFuncGroup<T0, T1, T2, TResult>.TypeIndex;
             group = (PendingFuncGroup<T0, T1, T2, TResult>?)_groups[typeIndex];
             if (group == null)
