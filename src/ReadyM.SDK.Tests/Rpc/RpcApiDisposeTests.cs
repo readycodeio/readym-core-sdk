@@ -8,7 +8,8 @@ using ReadyM.SDK.TestHarness;
 
 namespace ReadyM.SDK.Tests.Rpc;
 
-// After Dispose every member that reaches the relay or the pins throws, so a mod touching RPC after shutdown fails loudly
+// After Dispose every member that reaches the relay or the pins throws, so a mod touching RPC after shutdown fails loudly.
+// Only removing a handler does nothing: whoever added one may be disposed after RpcApi
 public class RpcApiDisposeTests
 {
     private const RelayMessageCode Code = (RelayMessageCode)ushort.MaxValue;
@@ -18,7 +19,7 @@ public class RpcApiDisposeTests
     }
 
     [Fact]
-    public void Every_member_throws_after_dispose()
+    public void Every_member_but_the_remove_throws_after_dispose()
     {
         var relay = new FakeRpcRelay();
         var rpc = relay.CreateRpcApi();
@@ -27,7 +28,7 @@ public class RpcApiDisposeTests
         rpc.Dispose();
 
         Assert.Throws<ObjectDisposedException>(() => rpc.AddServerRpcMessageHandler(Code, Handler));
-        Assert.Throws<ObjectDisposedException>(() => rpc.RemoveServerRpcMessageHandler(Code, Handler));
+        rpc.RemoveServerRpcMessageHandler(Code, Handler);
         Assert.Throws<ObjectDisposedException>(() => rpc.SendToOne(new PlayerId(1), new NetDataWriter(), DeliveryMethod.ReliableOrdered));
         Assert.Throws<ObjectDisposedException>(() => rpc.NameMessageCode(Code, "Some.Mod.Message"));
     }

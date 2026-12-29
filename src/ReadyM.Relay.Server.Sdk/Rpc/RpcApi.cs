@@ -43,7 +43,8 @@ public class RpcApi : IDisposable
     // A code once per time it was added, as the relay holds it
     private readonly Dictionary<Delegate, List<RelayMessageCode>> _toCode = new();
 
-    // Set by Dispose; every member that reaches the relay or the pins throws from then on
+    // Set by Dispose; from then on removing a handler does nothing, and every other member that reaches the relay or the
+    // pins throws
     private bool _disposed;
 
     internal RpcApi(INetworkTime netTime, IChangeTrackingStore changeTracking, ILogger logger)
@@ -63,8 +64,8 @@ public class RpcApi : IDisposable
     }
 
     /// <summary>
-    /// Unpins the handlers still added. Its owner disposes it after the relay loop's last tick, once the mods' handlers
-    /// removed theirs.
+    /// Unpins the handlers still added. Its owner disposes it after the relay loop's last tick, so none of them is called
+    /// again.
     /// </summary>
     public void Dispose()
     {
@@ -155,7 +156,10 @@ public class RpcApi : IDisposable
 
     private void Remove(RelayMessageCode eventCode, Delegate key)
     {
-        ThrowIfDisposed();
+        // Dispose has let go of every handler
+        if (_disposed)
+            return;
+
         var remove = Bound(_removeServerRpcMessageHandler);
 
         // The handler stays pinned while another code still has it
