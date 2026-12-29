@@ -56,7 +56,7 @@ internal sealed class ServiceTimings(ILogger logger, TimeProvider? time = null)
             catch (Exception ex)
             {
                 logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
-                    service.GetType().Name, service.GetType().Assembly.GetName().Name);
+                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
             }
 
             _timings.Add(i, (_time.GetTimestamp() - started) * Stopwatch.Frequency / _time.TimestampFrequency);

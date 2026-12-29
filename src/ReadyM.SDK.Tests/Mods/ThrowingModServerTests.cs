@@ -55,7 +55,7 @@ public sealed class ThrowingModServerTests : IDisposable
     [InlineData(Stage.Filter, "Soften")]
     public void A_deciding_handler_that_throws_refuses_the_event(Stage stage, string method)
     {
-        var listener = Raise(stage);
+        var listener = Raise((int)stage);
 
         Assert.DoesNotContain(Stage.Apply, listener.Ran);
         Assert.Equal(Somebody, Assert.Single(_rpc.Sent).Player);
@@ -69,11 +69,30 @@ public sealed class ThrowingModServerTests : IDisposable
     [InlineData(Stage.Observe, "Note")]
     public void Any_other_handler_that_throws_is_skipped(Stage stage, string method)
     {
-        var listener = Raise(stage);
+        var listener = Raise((int)stage);
 
         Assert.Equal([Stage.Validate, Stage.Apply, Stage.Observe], listener.Ran);
         Assert.Empty(_rpc.Sent);
         AssertOnly($"ShoutBreaker.{method}", method);
+    }
+
+    [Fact]
+    public void An_apply_that_skips_the_raising_client_and_throws_is_skipped()
+    {
+        var listener = Raise(ShoutBreaker.InSkippingApply);
+
+        Assert.Equal([Stage.Validate, Stage.Apply, Stage.Observe], listener.Ran);
+        AssertOnly("ShoutBreaker.Echo", "Echo");
+    }
+
+    [Fact]
+    public void A_rejected_handler_that_throws_leaves_the_others_told_of_the_refusal()
+    {
+        var listener = Raise((int)Stage.Rejected);
+
+        Assert.Equal([Stage.Validate, Stage.Rejected], listener.Ran);
+        Assert.Single(_rpc.Sent);
+        AssertOnly("ShoutBreaker.Sulk", "Sulk");
     }
 
     [Fact]
@@ -114,20 +133,20 @@ public sealed class ThrowingModServerTests : IDisposable
         events.OnPlayerJoinedArea += BrokenJoin;
         events.OnPlayerJoinedArea += (player, _) => heard.Add(player);
 
-        raise!(ServerEventKind.PlayerJoinedArea, new ServerEventPayload { Player = Somebody });
+        raise!(ServerEventKind.PlayerJoinedArea, new ServerEventPayload { Player = Somebody, Area = new AreaId("square"), Dimension = DimensionId.Main });
         raise(ServerEventKind.PlayerLeftArea, new ServerEventPayload { Player = Somebody });
 
         Assert.Equal([Somebody], heard);
         AssertOnly($"{nameof(ThrowingModServerTests)}.{nameof(BrokenJoin)}", nameof(BrokenJoin));
-        Assert.Contains("PlayerJoinedArea", _log.Errors[0]);
+        Assert.Contains($"for PlayerJoinedArea ({Somebody}, area {new AreaId("square")} in {DimensionId.Main})", _log.Errors[0]);
         GC.KeepAlive(subscribe);
         GC.KeepAlive(unsubscribe);
     }
 
     private static void BrokenJoin(PlayerId player, FullAreaId area) => throw new ModBugException(nameof(BrokenJoin));
 
-    /// <summary>Raises a shout one handler throws on at <paramref name="stage"/>, beside handlers that do not.</summary>
-    private ShoutListener Raise(Stage stage)
+    /// <summary>Raises a shout one handler throws on at <paramref name="throwsAt"/>, beside handlers that do not.</summary>
+    private ShoutListener Raise(int throwsAt)
     {
         var api = _world.CreateEntityApi();
         using var rpc = _rpc.CreateRpcApi();
@@ -138,7 +157,7 @@ public sealed class ThrowingModServerTests : IDisposable
             new ShoutEventContract(), [new ShoutEventHandlers(new ShoutBreaker(), listener, _log)], rpc,
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()), new ServerNetworkedEventPolicy(scopes), scopes,
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger()).Raise(new ShoutEvent { ThrowsAt = (int)stage }, Somebody);
+            new FakeNetworkedEntities(), new FailOnErrorLogger()).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
 
         return listener;
     }

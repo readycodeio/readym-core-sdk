@@ -92,7 +92,7 @@ internal sealed class ModSystemUpdates : BaseSystem
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
-                    service.GetType().Name, service.GetType().Assembly.GetName().Name);
+                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
             }
         }
     }
@@ -125,7 +125,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         catch (Exception ex)
         {
             _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
-                service.GetType().Name, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
         }
     }
 }

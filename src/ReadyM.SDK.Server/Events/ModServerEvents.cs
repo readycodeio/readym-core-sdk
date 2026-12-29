@@ -187,9 +187,29 @@ internal sealed class ModServerEvents : IServerEvents, IDisposable
 
     private void LogThrown(Exception ex, ServerEventKind kind, in ServerEventPayload payload, Delegate handler)
         => _logger.LogError(ex,
-            "Server event handler {Handler}.{Method} of mod '{Mod}' threw for {Kind} (entity {Entity}, player {Player}, area {Area}, cell {Cell}), it is skipped for this event",
+            "Server event handler {Handler}.{Method} of mod '{Mod}' threw for {Kind} ({About}), it is skipped for this event",
             handler.Method.DeclaringType?.FullName, handler.Method.Name, handler.Method.DeclaringType?.Assembly.GetName().Name,
-            kind, payload.Entity.Id, payload.Player, payload.Area, payload.Cell);
+            kind, About(kind, in payload));
+
+    // Names only what the host fills for the kind
+    private static string About(ServerEventKind kind, in ServerEventPayload payload) => kind switch
+    {
+        ServerEventKind.PlayerConnected or ServerEventKind.PlayerDisconnected
+            => $"{payload.Player}, entity {payload.Entity.Id}",
+        ServerEventKind.AreaCreated or ServerEventKind.AreaDeleted
+            => $"area {payload.Area} in {payload.Dimension}, entity {payload.Entity.Id}",
+        ServerEventKind.PlayerJoinedArea or ServerEventKind.PlayerLeftArea
+            => $"{payload.Player}, area {payload.Area} in {payload.Dimension}",
+        ServerEventKind.CellCreated or ServerEventKind.CellDeleted
+            => $"cell {payload.Cell} of area {payload.Area} in {payload.Dimension}, entity {payload.Entity.Id}",
+        ServerEventKind.PlayerActivatedCell or ServerEventKind.PlayerDeactivatedCell
+            => $"{payload.Player}, cell {payload.Cell} of area {payload.Area} in {payload.Dimension}",
+        ServerEventKind.PlayerDimensionChanged
+            => $"{payload.Player}, {payload.PreviousDimension} to {payload.Dimension}",
+        ServerEventKind.EntityDimensionChanged
+            => $"entity {payload.Entity.Id}, {payload.PreviousDimension} to {payload.Dimension}",
+        _ => $"entity {payload.Entity.Id}",
+    };
 
     private T Shape<T>(RawEntity entity) where T : struct, IArchetypeQueryable
         => new() { Handle = new EntityHandle(entity, _entities) };

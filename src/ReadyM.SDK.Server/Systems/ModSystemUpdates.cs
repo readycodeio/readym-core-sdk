@@ -94,7 +94,7 @@ internal sealed class ModSystemUpdates : ModSystemBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
-                service.GetType().Name, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
         }
     }
 }

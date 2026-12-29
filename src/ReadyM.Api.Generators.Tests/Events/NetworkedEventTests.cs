@@ -701,9 +701,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             }
             """));
 
-        var guard = client.IndexOf("if (!context.IsRaisingClient)", StringComparison.Ordinal);
-
-        Assert.True(guard >= 0 && client.IndexOf("hitView.Play(", StringComparison.Ordinal) > guard);
+        Assert.Contains("if(!context.IsRaisingClient){try{hitView.Play(", string.Concat(client.Where(c => !char.IsWhiteSpace(c))));
     }
 
     [Fact]

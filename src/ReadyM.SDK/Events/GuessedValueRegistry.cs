@@ -38,7 +38,7 @@ internal sealed class GuessedValueRegistry(PredictionDeltaHooks deltaHooks, ILog
         catch (Exception ex)
         {
             logger.LogError(ex,
-                "Prediction {Handler}.{Method} of mod '{Mod}' threw, what it guessed before that stands until the server answers",
+                "Prediction {Handler}.{Method} of mod '{Mod}' threw, what it guessed before that stands until the server answers or it times out",
                 prediction.Method.DeclaringType?.FullName, prediction.Method.Name, prediction.Method.DeclaringType?.Assembly.GetName().Name);
         }
         finally

@@ -36,7 +36,7 @@ internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger log
             catch (Exception ex)
             {
                 logger.LogError(ex, "Service start {Service}.Start, or its first OnEnabled, of mod '{Mod}' threw, the service runs without the rest of it",
-                    service.GetType().Name, service.GetType().Assembly.GetName().Name);
+                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
             }
         }
 

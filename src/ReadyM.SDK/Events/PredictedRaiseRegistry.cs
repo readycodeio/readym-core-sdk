@@ -75,15 +75,18 @@ internal sealed class PredictedRaiseRegistry(GuessedValueRegistry guessedValues,
 
             restore?.Invoke();
 
+            if (custom is null)
+                return;
+
             try
             {
-                custom?.Invoke();
+                custom();
             }
             catch (Exception ex)
             {
                 registry._logger.LogError(ex,
                     "Rollback {Handler}.{Method} of mod '{Mod}' threw for the refused or unanswered event {Code}, the guessed values are rolled back all the same",
-                    custom?.Method.DeclaringType?.FullName, custom?.Method.Name, custom?.Method.DeclaringType?.Assembly.GetName().Name, Code);
+                    custom.Method.DeclaringType?.FullName, custom.Method.Name, custom.Method.DeclaringType?.Assembly.GetName().Name, Code);
             }
         }
     }

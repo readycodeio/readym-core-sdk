@@ -25,6 +25,8 @@ public class ThrowingModClientTests : ClientSdkTest
 {
     private readonly ErrorRecordingLogger _log;
 
+    private Settlement _town;
+
     public ThrowingModClientTests() : this(new ErrorRecordingLogger())
     {
     }
@@ -149,14 +151,17 @@ public class ThrowingModClientTests : ClientSdkTest
     {
         const RelayMessageCode code = RelayMessageCode.MinAnyCustomEvent;
         var undone = 0;
+        _town = Entities.Create<Settlement>();
 
         PredictedRaises.StartRaise(code, 0).Predicting(BrokenPrediction).Rollback(() => undone++);
 
         AssertOnly($"{nameof(ThrowingModClientTests)}.{nameof(BrokenPrediction)}", nameof(BrokenPrediction));
         Assert.Equal(1, PredictedRaises.PendingCount);
+        Assert.True(_town.LockdownActive);
 
         PredictedRaises.RollBackRefused(code);
 
+        Assert.False(_town.LockdownActive);
         Assert.Equal(1, undone);
     }
 
@@ -206,7 +211,11 @@ public class ThrowingModClientTests : ClientSdkTest
 
     private static void BrokenRollback() => throw new ModBugException(nameof(BrokenRollback));
 
-    private static void BrokenPrediction() => throw new ModBugException(nameof(BrokenPrediction));
+    private void BrokenPrediction()
+    {
+        _town.PredictLockdownActive(true);
+        throw new ModBugException(nameof(BrokenPrediction));
+    }
 
     private void AssertOnly(string handler, string method)
     {

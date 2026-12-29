@@ -74,6 +74,9 @@ public sealed partial class BrittleCounter
 /// <summary>Throws at the stage the event names.</summary>
 public sealed class ShoutBreaker
 {
+    /// <summary>Has the Apply that skips the raising client throw, rather than the plain one.</summary>
+    public const int InSkippingApply = 100;
+
     [EventHandler(Stage.Validate)]
     public void Check(in ShoutEvent e) => ThrowAt(Stage.Validate, in e, nameof(Check));
 
@@ -85,6 +88,12 @@ public sealed class ShoutBreaker
 
     [EventHandler(Stage.Observe)]
     public void Note(in ShoutEvent e) => ThrowAt(Stage.Observe, in e, nameof(Note));
+
+    [EventHandler(Stage.Apply, SkipOnRaisingClient = true)]
+    public void Echo(in ShoutEvent e) => ThrowAt((Stage)InSkippingApply, in e, nameof(Echo));
+
+    [EventHandler(Stage.Rejected)]
+    public void Sulk(in ShoutEvent e, ShoutReject reason) => ThrowAt(Stage.Rejected, in e, nameof(Sulk));
 
     private static void ThrowAt(Stage stage, in ShoutEvent e, string method)
     {
@@ -98,13 +107,22 @@ public sealed class ShoutListener
     public List<Stage> Ran { get; } = [];
 
     [EventHandler(Stage.Validate)]
-    public void Check(in ShoutEvent e) => Ran.Add(Stage.Validate);
+    public void Check(in ShoutEvent e, EventContext context)
+    {
+        Ran.Add(Stage.Validate);
+
+        if (e.ThrowsAt == (int)Stage.Rejected)
+            context.Cancel(ShoutReject.TooLoud);
+    }
 
     [EventHandler(Stage.Apply)]
     public void Apply(in ShoutEvent e) => Ran.Add(Stage.Apply);
 
     [EventHandler(Stage.Observe)]
     public void Observe(in ShoutEvent e) => Ran.Add(Stage.Observe);
+
+    [EventHandler(Stage.Rejected)]
+    public void Refused(in ShoutEvent e, ShoutReject reason) => Ran.Add(Stage.Rejected);
 }
 
 [RpcHandlersFor(typeof(BellRpcContracts))]

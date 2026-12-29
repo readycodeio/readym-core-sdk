@@ -100,7 +100,7 @@ internal sealed class HandlerTable
                 var type = handler.GetType();
                 logger.LogError(ex,
                     "{Kind} handler {Type}.{Registration} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
-                    handler is CreateHandlerRegistration ? "Create" : "Delete", type.DeclaringType?.Name, type.Name,
+                    handler is CreateHandlerRegistration ? "Create" : "Delete", type.DeclaringType?.FullName, type.Name,
                     type.Assembly.GetName().Name, handle.Id);
             }
         }

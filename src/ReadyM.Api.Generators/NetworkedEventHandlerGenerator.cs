@@ -189,46 +189,6 @@ namespace {mod}.Generated;
                   + (decides ? "the event is refused" : "it is skipped for this event")
                   + $"\", \"{handler.Owner.Name}.{handler.Method.Name}\", \"{mod}\", \"{handler.Event.Name}\", context.Origin)";
 
-        if (handler.Stage == Stage.Rejected && handler.ReasonType is { } reason)
-        {
-            // A refusal may carry no reason, and a handler that asked for one has nothing to be handed
-            var named = reason.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            sb.AppendLine($$"""
-                if (context.CancellationReason is {{named}} reason{{index}})
-                {
-                    try
-                    {
-                        {{call}};
-                    }
-                    catch (global::System.Exception exception)
-                    {
-                        {{log}};
-                    }
-                }
-""");
-
-            return;
-        }
-
-        if (handler.SkipOnRaisingClient)
-        {
-            sb.AppendLine($$"""
-                if (!context.IsRaisingClient)
-                {
-                    try
-                    {
-                        {{call}};
-                    }
-                    catch (global::System.Exception exception)
-                    {
-                        {{log}};
-                    }
-                }
-""");
-
-            return;
-        }
-
         // An event that a handler failed to check is refused, as if the handler had refused it
         var refuse = decides
             ? """
@@ -237,7 +197,7 @@ namespace {mod}.Generated;
 """
             : "";
 
-        sb.AppendLine($$"""
+        var block = $$"""
                 try
                 {
                     {{call}};
@@ -246,7 +206,26 @@ namespace {mod}.Generated;
                 {
                     {{log}};{{refuse}}
                 }
+""";
+
+        // A refusal may carry no reason, and a handler that asked for one has nothing to be handed
+        var guard = stage == Stage.Rejected && handler.ReasonType is { } reason
+            ? $"context.CancellationReason is {reason.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} reason{index}"
+            : handler.SkipOnRaisingClient ? "!context.IsRaisingClient" : null;
+
+        if (guard is null)
+        {
+            sb.AppendLine(block);
+        }
+        else
+        {
+            sb.AppendLine($$"""
+                if ({{guard}})
+                {
+{{"    " + block.Replace("\n", "\n    ")}}
+                }
 """);
+        }
 
         // A refusal stops the rest of this stage too, so the guard goes between the handlers rather than
         // once at the end of it. The last one needs none: the coordinator asks before the next stage.
