@@ -11,21 +11,21 @@ namespace ReadyM.SDK.Services;
 internal sealed class ServiceSwitchboard(ILogger logger) : IServices
 {
     // Applied: the services switched off now
-    private readonly HashSet<Type> _off = [];
+    private readonly HashSet<ServiceKey> _off = [];
 
     // Requested, in request order
-    private readonly List<Type> _toEnable = [];
-    private readonly List<Type> _toDisable = [];
+    private readonly List<ServiceKey> _toEnable = [];
+    private readonly List<ServiceKey> _toDisable = [];
 
-    public void Enable<TService>() where TService : class, IService => Request(typeof(TService), on: true);
+    public void Enable<TService>() where TService : class, IService => Request(ServiceKey.Of(typeof(TService)), on: true);
 
-    public void Disable<TService>() where TService : class, IService => Request(typeof(TService), on: false);
+    public void Disable<TService>() where TService : class, IService => Request(ServiceKey.Of(typeof(TService)), on: false);
 
     /// <summary>The applied state, which changes only in the switch phase.</summary>
-    public bool IsEnabled<TService>() where TService : class, IService => !_off.Contains(typeof(TService));
+    public bool IsEnabled<TService>() where TService : class, IService => !_off.Contains(ServiceKey.Of(typeof(TService)));
 
     /// <summary>Takes the oldest enable request, including one made while the switch phase runs, and marks it applied.</summary>
-    internal bool TryTakeEnable(out Type service)
+    internal bool TryTakeEnable(out ServiceKey service)
     {
         if (!TryTake(_toEnable, out service))
             return false;
@@ -35,7 +35,7 @@ internal sealed class ServiceSwitchboard(ILogger logger) : IServices
     }
 
     /// <summary>Takes the oldest disable request, including one made while the switch phase runs, and marks it applied.</summary>
-    internal bool TryTakeDisable(out Type service)
+    internal bool TryTakeDisable(out ServiceKey service)
     {
         if (!TryTake(_toDisable, out service))
             return false;
@@ -44,9 +44,18 @@ internal sealed class ServiceSwitchboard(ILogger logger) : IServices
         return true;
     }
 
+    internal bool IsEnabled(ServiceKey key) => !_off.Contains(key);
+
+    internal void Forget(ServiceKey key)
+    {
+        _toEnable.Remove(key);
+        _toDisable.Remove(key);
+        _off.Remove(key);
+    }
+
     // A request opposite to a pending one cancels it; asking for the state a service is already in, counting a pending
     // request, warns and does nothing
-    private void Request(Type service, bool on)
+    internal void Request(ServiceKey service, bool on)
     {
         var opposite = on ? _toDisable : _toEnable;
 
@@ -66,11 +75,11 @@ internal sealed class ServiceSwitchboard(ILogger logger) : IServices
         pending.Add(service);
     }
 
-    private static bool TryTake(List<Type> requests, out Type service)
+    private static bool TryTake(List<ServiceKey> requests, out ServiceKey service)
     {
         if (requests.Count == 0)
         {
-            service = null!;
+            service = default;
             return false;
         }
 

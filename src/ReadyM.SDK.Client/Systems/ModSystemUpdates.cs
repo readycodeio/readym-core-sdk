@@ -92,7 +92,7 @@ internal sealed class ModSystemUpdates : BaseSystem
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
-                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
+                    ServiceKey.Of(service).FullName, ServiceKey.Of(service).Mod);
             }
         }
     }
@@ -101,11 +101,11 @@ internal sealed class ModSystemUpdates : BaseSystem
     private void SwitchServices()
     {
         while (_switchboard.TryTakeEnable(out var type))
-            Switch(type, true);
+            Switch(type.Clr!, true);
 
         // Requests made from here on wait for the next frame, so the enables an OnDisabled asks for are not taken now
         while (_switchboard.TryTakeDisable(out var type))
-            Switch(type, false);
+            Switch(type.Clr!, false);
     }
 
     private void Switch(Type type, bool enabled)
@@ -125,7 +125,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         catch (Exception ex)
         {
             _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
-                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+                ServiceKey.Of(service).FullName, enabled ? "OnEnabled" : "OnDisabled", ServiceKey.Of(service).Mod);
         }
     }
 }

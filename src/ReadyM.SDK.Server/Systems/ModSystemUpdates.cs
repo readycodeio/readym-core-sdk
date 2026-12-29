@@ -14,55 +14,41 @@ namespace ReadyM.SDK.Server.Systems;
 /// <remarks>Game thread: OnUpdate runs on the ECS loop's thread.</remarks>
 internal sealed class ModSystemUpdates : ModSystemBase
 {
-    private readonly Dictionary<Type, IService> _byType;
+    private readonly ServiceSchedule _schedule;
     private readonly ServiceSwitchboard _switchboard;
     private readonly ILogger _logger;
-
-    /// <summary>The updating services in the order their updates run.</summary>
-    private readonly IReadOnlyList<IUpdatingService> _updating;
 
     private ulong _count;
 
     /// <summary>Posts to this managed mod side's board, which the server reads.</summary>
     private readonly WatchedServiceUpdates _updates;
 
-    /// <exception cref="ServiceOrderException">The update constraints contain a cycle, which fails Bind.</exception>
     /// <exception cref="InvalidOperationException">An updating service has no declaration of its update order.</exception>
     public ModSystemUpdates(
         IEnumerable<IService> services,
         IEnumerable<ServiceDeclaration> orders,
         ServiceSwitchboard switchboard,
+        ServiceSchedule schedule,
         ModTimingsBoard timings,
         ILogger logger)
     {
         _updates = new WatchedServiceUpdates(timings, logger);
 
-        var all = services.ToList();
-        var orderOf = orders.ToDictionary(declaration => declaration.Service, declaration => declaration.Order);
-
-        _byType = all.ToDictionary(service => service.GetType());
+        _schedule = schedule;
         _switchboard = switchboard;
         _logger = logger;
-
-        _updating = ServiceOrdering.Sort(
-            all.OfType<IUpdatingService>().ToList(),
-            service => service.GetType(),
-            service => orderOf.TryGetValue(service.GetType(), out var order)
-                ? order
-                : throw new InvalidOperationException(
-                    $"{service.GetType().FullName} updates but declares no update order; register it through "
-                    + "ServiceRegistrationHelper.RegisterUpdating."),
-            ServiceOrdering.WarnUnknown(logger));
+        schedule.Bind(services, orders);
     }
 
     protected override void OnUpdate(UpdateTick tick)
     {
+        var updating = _schedule.BeginTick();
         SwitchServices();
 
         var moment = new UpdateTime(tick.DeltaTime, tick.Time, _count++);
 
         // A switched-off service's own Update returns at once
-        _updates.Update(_updating, in moment, Stopwatch.GetTimestamp());
+        _updates.Update(updating, in moment, Stopwatch.GetTimestamp());
     }
 
     // Enables, then disables. Each pass drains: an OnEnabled that enables another service runs it in this pass. An
@@ -77,9 +63,9 @@ internal sealed class ModSystemUpdates : ModSystemBase
             Switch(type, false);
     }
 
-    private void Switch(Type type, bool enabled)
+    private void Switch(ServiceKey type, bool enabled)
     {
-        if (!_byType.TryGetValue(type, out var service))
+        if (_schedule.Find(type) is not { } service)
         {
             _logger.LogWarning("{Service} is not a [Service] of these mods, so switching it was dropped.", type.Name);
             return;
@@ -94,7 +80,7 @@ internal sealed class ModSystemUpdates : ModSystemBase
         catch (Exception ex)
         {
             _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
-                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+                ServiceKey.Of(service).FullName, enabled ? "OnEnabled" : "OnDisabled", ServiceKey.Of(service).Mod);
         }
     }
 }

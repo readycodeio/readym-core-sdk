@@ -65,7 +65,7 @@ public class ModSystemUpdatesTests
     }
 
     [Fact]
-    public void A_cycle_fails_building_the_updater()
+    public void A_cycle_fails_after_all_mods_have_initialized()
     {
         using var container = new ServiceContainer(new Journal());
         var services = container.Services;
@@ -74,7 +74,8 @@ public class ModSystemUpdatesTests
         ServiceRegistrationHelper.RegisterUpdating<Forge>(services, before: [typeof(Hammer)]);
         ServiceRegistrationHelper.RegisterUpdating<Hammer>(services, before: [typeof(Forge)]);
 
-        Assert.Throws<ServiceOrderException>(() => services.ResolveAll<ModSystemBase>().ToList());
+        Assert.Single(services.ResolveAll<ModSystemBase>());
+        Assert.Throws<ServiceOrderException>(() => services.Resolve<ServiceSchedule>().SealStartup());
     }
 
     [Fact]

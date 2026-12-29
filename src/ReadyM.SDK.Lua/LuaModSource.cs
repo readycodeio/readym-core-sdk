@@ -29,15 +29,16 @@ internal static class LuaModSource
     }
 
     /// <summary>
-    /// The mod's entry and its update services. The script is held by a type of this assembly's own, so that two Lua mods do not
+    /// The mod's entry and script lifetime. The script is held by a type of this assembly's own, so that two Lua mods do not
     /// register the same service.
     /// </summary>
     public static string Mod(string ns, string id, string side, LuaDeclared? common)
     {
         var source = Header(ns);
         source.AppendLine($$"""
-            public sealed class LuaScript
+            public sealed class LuaScript : global::System.IDisposable
             {
+                public void Dispose() => Mod.Dispose();
                 public global::ReadyM.SDK.Lua.LuaMod Mod { get; } = global::ReadyM.SDK.Lua.LuaMods.Of({{Quoted(id)}});
             }
 
@@ -87,19 +88,8 @@ internal static class LuaModSource
         if (common is not null)
             source.AppendLine($"internal static class LuaCommon {{ public static readonly global::System.Type Declared = typeof({Name(ns, common)}); }}");
 
-        source.AppendLine(Updating("LuaUpdate", "UpdateOrderAttribute.DefaultPriority", late: false));
-        source.AppendLine(Updating("LuaLateUpdate", "int.MaxValue", late: true));
         return source.ToString();
     }
-
-    private static string Updating(string name, string priority, bool late) => $$"""
-        [Service]
-        public sealed partial class {{name}}(LuaScript script)
-        {
-            [UpdateOrder({{priority}})]
-            private void Update() => script.Mod.Update(Time, late: {{(late ? "true" : "false")}});
-        }
-        """;
 
     private static StringBuilder Header(string ns)
         => new StringBuilder().AppendLine("using ReadyM.SDK.Attributes;").AppendLine($"namespace {ns};");

@@ -11,7 +11,7 @@ namespace ReadyM.SDK.Services;
 /// the RPC handlers and the networked event coordinators.
 /// </para>
 /// </summary>
-internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger logger) : IHostedService
+internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger logger, ServiceSchedule? schedule = null) : IHostedService
 {
     // In registration order, which is the start order; Stop walks it backwards
     private readonly IReadOnlyList<IService> _services = [.. services];
@@ -39,7 +39,7 @@ internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger log
             }
         }
 
-        logger.LogInformation("Started {Count} service(s)", count);
+        logger.LogInformation("Started {Count} service(s)", count + (schedule?.StartScripts() ?? 0));
     }
 
     /// <summary>
@@ -48,6 +48,8 @@ internal sealed class ServiceStarter(IEnumerable<IService> services, ILogger log
     /// </summary>
     public void Stop()
     {
+        schedule?.StopScripts();
+
         for (var i = _services.Count - 1; i >= 0; i--)
         {
             if (_services[i] is not IStoppedService service)

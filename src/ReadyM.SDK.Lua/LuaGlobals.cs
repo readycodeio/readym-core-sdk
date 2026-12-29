@@ -14,6 +14,9 @@ internal sealed class LuaGlobals : LuaGlobal
     public LuaGlobals(Neo.IronLua.Lua lua, LuaMod mod, LuaTypes types) : base(lua)
     {
         _types = types;
+        this["ModDirectory"] = mod.Directory;
+        this["Config"] = new Func<LuaTable, LuaTable>(defaults => LuaConfig.Read(mod.Directory, defaults));
+        this["Service"] = new Func<string, LuaTable?, LuaService>(mod.Service);
         this["inject"] = new Func<object, object?>(mod.Inject);
         this["require"] = new Func<string, object?>(mod.Require);
         this["print"] = new Action<object?[]>(values => mod.Print(Microsoft.Extensions.Logging.LogLevel.Information, values));

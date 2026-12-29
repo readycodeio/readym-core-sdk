@@ -26,6 +26,7 @@ internal static class ServerSdk
         services.RegisterSingleton<ServerEntityLifecycle>();
 
         services.RegisterSingleton<ServiceSwitchboard>();
+        services.RegisterSingleton<ServiceSchedule>();
         services.RegisterMapping<IServices, ServiceSwitchboard>();
 
         // Ticks the updating services, before any mod's system

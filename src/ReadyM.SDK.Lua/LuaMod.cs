@@ -25,8 +25,8 @@ public sealed class LuaMod : IDisposable
     private readonly Dictionary<string, LuaResult?> _files = new(StringComparer.Ordinal);
     private readonly Dictionary<Type, ILuaEventHandlers> _handlers = [];
     private readonly List<Action> _subscriptions = [];
-    private object[] _updates = [];
-    private object[] _lateUpdates = [];
+    private readonly Dictionary<string, LuaService> _own = new(StringComparer.Ordinal);
+    private ServiceSchedule? _schedule;
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
     private bool _declaring;
@@ -84,31 +84,64 @@ public sealed class LuaMod : IDisposable
         try
         {
             Run(file);
+            _schedule = services.Resolve<ServiceSchedule>();
+            foreach (var service in _own.Values)
+                _schedule.Add(service);
         }
         catch
         {
-            (_updates, _lateUpdates) = ([], []);
-            foreach (var handlers in _handlers.Values)
-                handlers.Clear();
-            foreach (var stop in _subscriptions)
-                stop();
+            Detach();
             throw;
         }
     }
 
-    /// <summary>Called by the mod's built update services, once a frame each.</summary>
-    public void Update(UpdateTime time, bool late)
+    internal string Directory => _folder;
+
+    internal LuaService Service(string name, LuaTable? options)
     {
-        foreach (var function in late ? _lateUpdates : _updates)
-            LuaDelegates.Invoke(function, time);
+        Started(_services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var service = new LuaService(Id, name, options);
+        if (!_own.TryAdd(name, service))
+            throw new ArgumentException($"{Id} already declares service {name}");
+        try
+        {
+            _schedule?.Add(service);
+            return service;
+        }
+        catch
+        {
+            _own.Remove(name);
+            throw;
+        }
     }
 
-    public void Dispose() => _lua.Dispose();
+    private void Detach()
+    {
+        foreach (var service in _own.Values.Reverse())
+            _schedule?.Remove(service);
+        _own.Clear();
+        foreach (var handlers in _handlers.Values)
+            handlers.Clear();
+        foreach (var stop in _subscriptions.ToArray())
+            stop();
+        _subscriptions.Clear();
+    }
+
+    public void Dispose()
+    {
+        Detach();
+        _lua.Dispose();
+    }
 
     /// <summary>The C# object of a service, by its type.</summary>
     internal object? Inject(object service)
     {
+        if (service is LuaService own && _own.GetValueOrDefault(own.Key.Name) == own)
+            return own;
         var type = LuaReading.TypeOf(service, "inject");
+        if (type == typeof(IServices))
+            return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
         var entities = Started(_entities);
         return typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base)
             ? new LuaObject(new LuaEntityCalls(entities))
@@ -164,8 +197,6 @@ public sealed class LuaMod : IDisposable
         api["event"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("event", LuaReading.Event(name, options)));
         api["shape"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("shape", LuaReading.Shape(name, options)));
         api["on"] = new Action<object, string, object>(On);
-        api["update"] = new Action<object>(function => { Started(_services); _updates = [.. _updates, function]; });
-        api["late_update"] = new Action<object>(function => { Started(_services); _lateUpdates = [.. _lateUpdates, function]; });
         api["raise"] = new Action<object, LuaTable?>((declared, values) =>
             LuaGenerics.Raise(Started(_services).Resolve<INetworkedEvents>(), LuaReading.TypeOf(declared, "raise"), values ?? new LuaTable()));
         api["subscribe"] = new Func<object, object, Action>(Subscribe);
