@@ -36,11 +36,32 @@ public class CountTests
     }
 
     [Theory]
+    [InlineData(0u, 0, true)]
+    [InlineData(3u, 3, true)]
+    [InlineData(2u, 3, true)]
+    [InlineData(4u, 3, false)]
+    [InlineData(1u, 0, false)]
+    [InlineData(int.MaxValue + 1u, 3, false)]
+    [InlineData(uint.MaxValue, 3, false)]
+    public void One_sent_as_a_uint_is_too(uint sent, int bytesLeft, bool read)
+    {
+        var writer = new NetDataWriter();
+        writer.Put(sent);
+        writer.Put(new byte[bytesLeft]);
+
+        Assert.Equal(read, new NetDataReader(writer.CopyData()).TryGetUIntCount(out var count));
+        Assert.Equal(read ? (int)sent : 0, count);
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
     public void A_count_cut_short_is_refused(int length)
-        => Assert.False(new NetDataReader(new byte[length]).TryGetCount(out _));
+    {
+        Assert.False(new NetDataReader(new byte[length]).TryGetCount(out _));
+        Assert.False(new NetDataReader(new byte[length]).TryGetUIntCount(out _));
+    }
 
     public static TheoryData<int, bool> Impossible => new()
     {
