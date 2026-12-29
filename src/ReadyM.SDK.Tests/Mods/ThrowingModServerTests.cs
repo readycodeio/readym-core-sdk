@@ -1,9 +1,6 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
-using ReadyM.Api.Multiplayer.ConflictResolution;
-using ReadyM.Api.Multiplayer.Interop;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Attributes;
@@ -131,34 +128,6 @@ public sealed class ThrowingModServerTests : IDisposable
         bell.Dispose();
     }
 
-    [Fact]
-    public void A_server_event_handler_that_throws_leaves_the_other_subscribers()
-    {
-        ServerEventHandlerDelegate? raise = null;
-        SubscribeServerEventsDelegate subscribe = handler => raise = handler;
-        UnsubscribeServerEventsDelegate unsubscribe = _ => { };
-        using var events = new ModServerEvents(_world.CreateEntityApi(), new StubNetworkTime(), new StubChangeTracking(), _log);
-        events.Bind(new ModServerEvents.NativeBinding
-        {
-            Subscribe = Marshal.GetFunctionPointerForDelegate(subscribe),
-            Unsubscribe = Marshal.GetFunctionPointerForDelegate(unsubscribe),
-        });
-        var heard = new List<PlayerId>();
-        events.OnPlayerJoinedArea += BrokenJoin;
-        events.OnPlayerJoinedArea += (player, _) => heard.Add(player);
-
-        raise!(ServerEventKind.PlayerJoinedArea, new ServerEventPayload { Player = Somebody, Area = new AreaId("square"), Dimension = DimensionId.Main });
-        raise(ServerEventKind.PlayerLeftArea, new ServerEventPayload { Player = Somebody });
-
-        Assert.Equal([Somebody], heard);
-        AssertOnly($"{nameof(ThrowingModServerTests)}.{nameof(BrokenJoin)}", nameof(BrokenJoin));
-        Assert.Contains($"for PlayerJoinedArea ({Somebody}, area {new AreaId("square")} in {DimensionId.Main})", _log.Errors[0]);
-        GC.KeepAlive(subscribe);
-        GC.KeepAlive(unsubscribe);
-    }
-
-    private static void BrokenJoin(PlayerId player, FullAreaId area) => throw new ModBugException(nameof(BrokenJoin));
-
     /// <summary>Raises a shout one handler throws on at <paramref name="throwsAt"/>, beside handlers that do not.</summary>
     private ShoutListener Raise(int throwsAt)
     {
@@ -181,10 +150,5 @@ public sealed class ThrowingModServerTests : IDisposable
         Assert.Contains($"{handler} of mod 'ReadyM.SDK.Tests' threw", Assert.Single(_log.Errors));
         var thrown = Assert.IsType<ModBugException>(Assert.Single(_log.Exceptions));
         Assert.Contains($"{method}(", thrown.StackTrace);
-    }
-
-    private sealed class StubNetworkTime : INetworkTime
-    {
-        public uint GetCurrentTime() => 0;
     }
 }

@@ -78,31 +78,39 @@ internal sealed class HandlerTable
 
         public void RunOwn(in EntityHandle handle)
         {
-            if (_own is not null)
-                Run(_own, handle);
+            try
+            {
+                _own?.Run(handle);
+            }
+            catch (Exception ex)
+            {
+                LogThrown(ex, _own!, in handle);
+            }
         }
 
         public void RunWatching(in EntityHandle handle)
         {
             foreach (var handler in _watching)
-                Run(handler, handle);
+            {
+                try
+                {
+                    handler.Run(handle);
+                }
+                catch (Exception ex)
+                {
+                    LogThrown(ex, handler, in handle);
+                }
+            }
         }
 
-        private void Run(EntityHandlerRegistration handler, in EntityHandle handle)
+        private void LogThrown(Exception ex, EntityHandlerRegistration handler, in EntityHandle handle)
         {
-            try
-            {
-                handler.Run(handle);
-            }
-            catch (Exception ex)
-            {
-                // The registration is nested in the author's type, and its name starts with the author's method
-                var type = handler.GetType();
-                logger.LogError(ex,
-                    "{Kind} handler {Type}.{Registration} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
-                    handler is CreateHandlerRegistration ? "Create" : "Delete", type.DeclaringType?.FullName, type.Name,
-                    type.Assembly.GetName().Name, handle.Id);
-            }
+            // The registration is nested in the author's type, and its name starts with the author's method
+            var type = handler.GetType();
+            logger.LogError(ex,
+                "{Kind} handler {Type}.{Registration} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
+                handler is CreateHandlerRegistration ? "Create" : "Delete", type.DeclaringType?.FullName, type.Name,
+                type.Assembly.GetName().Name, handle.Id);
         }
     }
 }
