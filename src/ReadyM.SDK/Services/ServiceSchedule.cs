@@ -83,7 +83,7 @@ internal sealed class ServiceSchedule(ServiceSwitchboard switches, ILogger logge
         }
     }
 
-    public IService? Find(ServiceKey key) => _services.GetValueOrDefault(key);
+    public IService? Find(ServiceKey key) => _services.TryGetValue(key, out var service) ? service : null;
 
     public void SealStartup() => _ordered ??= Sort();
 
