@@ -85,6 +85,20 @@ public sealed class ThrowingModServerTests : IDisposable
         AssertOnly("ShoutBreaker.Echo", "Echo");
     }
 
+    /// <summary>The handler throws when it runs, so an error says that it did.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_apply_that_skips_the_raising_client_runs_everywhere_else(bool raisedHere)
+    {
+        var shout = new ShoutEvent { ThrowsAt = ShoutBreaker.InSkippingApply };
+
+        new ShoutEventHandlers(new ShoutBreaker(), new ShoutListener(), _log)
+            .Run(Stage.Apply, ref shout, new EventContext(Somebody, raisedHere, new EventCancellation(), DimensionId.Main));
+
+        Assert.Equal(raisedHere ? 0 : 1, _log.Errors.Count);
+    }
+
     [Fact]
     public void A_rejected_handler_that_throws_leaves_the_others_told_of_the_refusal()
     {

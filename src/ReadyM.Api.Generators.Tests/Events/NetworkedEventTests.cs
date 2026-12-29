@@ -701,7 +701,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             }
             """));
 
-        Assert.Contains("if(!context.IsRaisingClient){try{hitView.Play(", string.Concat(client.Where(c => !char.IsWhiteSpace(c))));
+        Assert.Contains("if (!context.IsRaisingClient)", client);
     }
 
     [Fact]
