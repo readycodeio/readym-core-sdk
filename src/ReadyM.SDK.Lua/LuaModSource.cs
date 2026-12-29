@@ -11,6 +11,12 @@ internal static class LuaModSource
         var source = Header(ns).AppendLine("using ReadyM.Api.Multiplayer.Generators;");
         foreach (var declared in types)
         {
+            if (declared is LuaRpc rpc)
+            {
+                LuaRpcSource.Contracts(source, ns, rpc);
+                continue;
+            }
+
             if (declared is LuaEnum enumeration)
             {
                 source.AppendLine($"public enum {declared.Name} {{ {string.Join(", ", enumeration.Names)} }}");
@@ -52,9 +58,12 @@ internal static class LuaModSource
     /// The mod's entry and script lifetime. The script is held by a type of this assembly's own, so that two Lua mods do not
     /// register the same service.
     /// </summary>
-    public static string Mod(string ns, string id, string side, LuaDeclared? common)
+    public static string Mod(string ns, string id, string side, IReadOnlyList<LuaDeclared> declarations)
     {
         var source = Header(ns);
+        LuaRpc[] contracts = side == "Server" ? [.. declarations.OfType<LuaRpc>()] : [];
+        var bindings = string.Join("\n        ", contracts.Select(rpc =>
+            $"mod.BindRpc({Quoted(rpc.Name)}, services.Resolve<{rpc.Name}Handlers>());"));
         source.AppendLine($$"""
             public sealed class LuaScript : global::System.IDisposable
             {
@@ -72,7 +81,12 @@ internal static class LuaModSource
                     script.Mod.Register<LuaModEntry>(services);
                 }
 
-                private void Init(global::ReadyM.Api.DI.IDependencyResolver services) => services.Resolve<LuaScript>().Mod.Start(services, new LuaEntities(services.Resolve<global::ReadyM.SDK.{{side}}.Entities.IEntities>()), {{Quoted(side.ToLowerInvariant())}});
+                private void Init(global::ReadyM.Api.DI.IDependencyResolver services)
+                {
+                    var mod = services.Resolve<LuaScript>().Mod;
+                    {{bindings}}
+                    mod.Start(services, new LuaEntities(services.Resolve<global::ReadyM.SDK.{{side}}.Entities.IEntities>()), {{Quoted(side.ToLowerInvariant())}});
+                }
             }
 
             // Each side's IEntities is a type of its own, so what is not in their shared half is written against this side's
@@ -104,8 +118,22 @@ internal static class LuaModSource
             }
             """);
 
+        if (side == "Server")
+        {
+            var interfaces = LuaSeeding.Kinds.Select(kind => $"global::ReadyM.SDK.Server.Seeding.I{kind}Seeder");
+            source.AppendLine("[Service]");
+            source.AppendLine($"public sealed partial class LuaSeeders(LuaScript script) : {string.Join(", ", interfaces)}");
+            source.AppendLine("{");
+            foreach (var kind in LuaSeeding.Kinds)
+                source.AppendLine($"    public void Seed(global::ReadyM.SDK.Archetypes.Core.{kind} shape) => script.Mod.Seed({Quoted(kind)}, shape);");
+            source.AppendLine("}");
+        }
+
+        foreach (var rpc in contracts)
+            LuaRpcSource.Handlers(source, ns, rpc);
+
         // The loader scans what the entry's assembly references, and nothing else in it names the common one
-        if (common is not null)
+        if (declarations.FirstOrDefault() is { } common)
             source.AppendLine($"internal static class LuaCommon {{ public static readonly global::System.Type Declared = typeof({Name(ns, common)}); }}");
 
         return source.ToString();

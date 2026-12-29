@@ -31,6 +31,23 @@ public sealed class LuaMod : IDisposable
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
     private bool _declaring;
+    private LuaSeeding? _seeding;
+    private readonly Dictionary<string, LuaRpc> _contracts = new(StringComparer.Ordinal);
+
+    /// <summary>Called from the generated entry once the SDK has registered its server handlers.</summary>
+    public void BindRpc(string name, object handler)
+    {
+        var rpc = Declared.OfType<LuaRpc>().Single(contract => contract.Name == name);
+        rpc.Bind(this, handler);
+        _contracts.Add(name, rpc);
+    }
+
+    /// <summary>The generated handler supplies the trusted context separately from the message payload.</summary>
+    public void DispatchRpc(string name, string method, object context, params object?[] arguments)
+        => _contracts[name].Dispatch(method, context, arguments);
+
+    /// <summary>Called by the generated server service inside the creation of a scope.</summary>
+    public void Seed(string kind, object shape) => _seeding?.Invoke(kind, shape);
 
     internal LuaMod(string id, string folder, LuaTypes types, ILogger logger)
     {
@@ -38,6 +55,11 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
+        _environment["Rpc"] = new Func<string, LuaTable, LuaRpc>((name, messages) => Declare("Rpc", new LuaRpc(name, messages)));
+        _environment["ClientToServer"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ClientToServer, null, types));
+        _environment["ServerToClient"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ServerToClient, null, types));
+        _environment["ClientToClients"] = new Func<object, object[], LuaMessage>(LuaMessage.Peer);
+        _environment["Seeding"] = LuaTypeTable.Of(typeof(LuaSeeding));
         _environment["Archetype"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Archetype", LuaReading.Shape(name, options, false)));
         _environment["Mixin"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Mixin", LuaReading.Shape(name, options, true)));
         _environment["Struct"] = new Func<string, LuaTable, LuaStruct>((name, options) => Declare("Struct", LuaReading.Struct(name, options)));
@@ -86,6 +108,8 @@ public sealed class LuaMod : IDisposable
     public void Start(IDependencyResolver services, ILuaEntities entities, string file)
     {
         (_services, _entities) = (services, entities);
+        if (file == "server")
+            _seeding = new LuaSeeding(this);
         if (!File.Exists(PathOf(file)))
             return;
 
@@ -148,6 +172,11 @@ public sealed class LuaMod : IDisposable
         if (service is LuaService own && _own.GetValueOrDefault(own.Key.Name) == own)
             return own;
         var type = LuaReading.TypeOf(service, "inject");
+        if (type == typeof(LuaSeeding))
+        {
+            Started(_services);
+            return _seeding ?? throw new InvalidOperationException("Seeding runs on the server");
+        }
         if (type == typeof(IServices))
             return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
         var entities = Started(_entities);
@@ -246,7 +275,7 @@ public sealed class LuaMod : IDisposable
 
     internal void Bind(LuaShape shape) => Track(LuaMembers.Bind(shape));
 
-    private Action Track(Action detach)
+    internal Action Track(Action detach)
     {
         void Stop()
         {
@@ -278,7 +307,7 @@ public sealed class LuaMod : IDisposable
         return null;
     }
 
-    private static void CheckFunction(object function)
+    internal static void CheckFunction(object function)
     {
         if (!Neo.IronLua.Lua.RtInvokeable(function))
             throw new ArgumentException("Expected a handler function");

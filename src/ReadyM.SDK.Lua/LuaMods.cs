@@ -59,7 +59,7 @@ public static class LuaMods
             File.Delete(common);
         }
 
-        ModCompiler.Compile(Path.Combine(folder, $"{ns}.{side}.dll"), side, [LuaModSource.Mod(ns, id, side, mod.Declared.FirstOrDefault())], references, logger);
+        ModCompiler.Compile(Path.Combine(folder, $"{ns}.{side}.dll"), side, [LuaModSource.Mod(ns, id, side, mod.Declared)], references, logger);
 
         Built[id] = mod;
         logger.LogInformation("Built the Lua mod {Id}: common.lua ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
