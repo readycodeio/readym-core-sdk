@@ -2,6 +2,7 @@ using Neo.IronLua;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.Chunks;
 
 namespace ReadyM.SDK.Lua;
 
@@ -12,7 +13,7 @@ internal sealed class LuaEntityCalls(ILuaEntities entities)
 {
     public IEntitiesBase Entities => entities.Base;
 
-    /// <summary>C#'s query is a ref struct, so this one collects the entities when a loop starts.</summary>
+    /// <summary>Keep the shape types until the loop selects a chunk walk or a snapshot.</summary>
     public LuaQuery Query(params Type[] shapes)
         => shapes.Length > 0 && shapes.All(shape => shape.IsAssignableTo(typeof(IArchetypeQueryable)))
             ? new LuaQuery(entities, shapes, null, null)
@@ -23,6 +24,12 @@ internal sealed class LuaEntityCalls(ILuaEntities entities)
 internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable
 {
     private IEnumerator<object?[]>? _walk;
+
+    public bool Matches(Type[] expected) => scope is null && dimension is null &&
+        entities.Base is IChunkQueryProvider && shapes.SequenceEqual(expected);
+
+    public ChunkQuery<TView> Views<TView>() where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ((IChunkQueryProvider)entities.Base).QueryViews<TView>();
 
     public LuaQuery InScope(Scope within) => Narrowed(within, null);
 

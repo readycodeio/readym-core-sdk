@@ -19,6 +19,7 @@ public sealed class LuaMod : IDisposable
 
     private readonly Neo.IronLua.Lua _lua = new();
     private readonly LuaGlobals _environment;
+    private readonly LuaQueryBinding _queries;
     private readonly string _folder;
     private readonly ILogger _logger;
 
@@ -55,6 +56,7 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
+        _queries = new LuaQueryBinding(types, this);
         _environment["Rpc"] = new Func<string, LuaTable, LuaRpc>((name, messages) => Declare("Rpc", new LuaRpc(name, messages)));
         _environment["ClientToServer"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ClientToServer, null, types));
         _environment["ServerToClient"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ServerToClient, null, types));
@@ -129,6 +131,8 @@ public sealed class LuaMod : IDisposable
 
     internal string Directory => _folder;
 
+    internal ILuaEntities Entities => Started(_entities);
+
     internal LuaService Service(string name, LuaTable? options)
     {
         Started(_services);
@@ -179,7 +183,7 @@ public sealed class LuaMod : IDisposable
         }
         if (type == typeof(IServices))
             return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
-        var entities = Started(_entities);
+        var entities = Entities;
         if (typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base))
             return new LuaObject(new LuaEntityCalls(entities), this);
         var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
@@ -210,7 +214,7 @@ public sealed class LuaMod : IDisposable
         try
         {
             var chunk = _lua.CompileChunk(File.ReadAllText(path), Path.GetRelativePath(_folder, path).Replace('\\', '/'),
-                new LuaCompileOptions { DebugEngine = LuaExceptionDebugger.Default });
+                CompileOptions());
             return _files[path] = chunk.Run(_environment);
         }
         catch
@@ -219,6 +223,12 @@ public sealed class LuaMod : IDisposable
             throw;
         }
     }
+
+    private LuaCompileOptions CompileOptions() => new()
+    {
+        DebugEngine = LuaExceptionDebugger.Default,
+        BindIteration = _entities?.Base is ReadyM.SDK.Chunks.IChunkQueryProvider ? _queries.Bind : null,
+    };
 
     private string PathOf(string name)
     {
@@ -256,7 +266,7 @@ public sealed class LuaMod : IDisposable
     }
 
     /// <summary>Runs a piece of Lua with the mod's globals.</summary>
-    internal LuaResult RunForTests(string lua) => _lua.CompileChunk(lua, "test.lua", new LuaCompileOptions { DebugEngine = LuaExceptionDebugger.Default }).Run(_environment);
+    internal LuaResult RunForTests(string lua) => _lua.CompileChunk(lua, "test.lua", CompileOptions()).Run(_environment);
 
     private static T Started<T>(T? given) where T : class
         => given ?? throw new InvalidOperationException(

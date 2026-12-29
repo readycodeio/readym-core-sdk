@@ -22,6 +22,7 @@ internal static class ChunkViewEmitter
 {
     public static void Emit(StringBuilder sb, DeclarationModel model, Compilation compilation, bool host, bool chunkWrites = true)
     {
+        var boxable = compilation.GetTypeByMetadataName("Neo.IronLua.IBoxable") is not null;
         var view = ArchetypeNames.ViewOf(model.Symbol);
         var qualified = ArchetypeNames.QualifiedViewOf(model.Symbol);
         var slots = Slots(model);
@@ -29,8 +30,9 @@ internal static class ChunkViewEmitter
 
         sb.AppendLine($$"""
 /// <summary>The shape as a walk by view hands it over, read off the chunk. Valid only inside the loop that produced it.</summary>
-{{model.Access}} readonly ref struct {{view}} : {{ChunkNames.ChunkView}}<{{qualified}}>
+{{model.Access}} readonly ref struct {{view}} : {{ChunkNames.ChunkView}}<{{qualified}}>{{(boxable ? ", global::Neo.IronLua.IBoxable" : "")}}
 {
+    {{(boxable ? "object global::Neo.IronLua.IBoxable.Box() => Keep();" : "")}}
 """);
 
         foreach (var field in fields)

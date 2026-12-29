@@ -30,6 +30,11 @@
         <ProjectReference Include="..\ReadyM.Api.Generators\ReadyM.Api.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer"/>
     </ItemGroup>
 
+    <!-- Generated chunk views can be stored by managed scripts. Keep the compiler out of the host. -->
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <ProjectReference Include="..\NeoLua\NeoLua.Abstractions\NeoLua.Abstractions.csproj" />
+    </ItemGroup>
+
     <!-- TimeProvider is in the runtime from .NET 8 on: the service timings read their clock through it. -->
     <ItemGroup Condition="'$(TargetFramework)' == 'netstandard2.0'">
         <PackageReference Include="Microsoft.Bcl.TimeProvider" Version="10.0.8"/>
