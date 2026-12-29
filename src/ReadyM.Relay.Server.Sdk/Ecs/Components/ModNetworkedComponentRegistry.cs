@@ -128,7 +128,7 @@ internal sealed class ModNetworkedComponentRegistry
     {
         var writer = new NetDataWriter();
         var readBuffer = new byte[1024 * 1024];
-        var reader = new NetDataReader(readBuffer);
+        var reader = new NetDataReader();
         var applying = new NetworkSerializationContext(_internedStrings, _entities, _logger, typeof(T).Name);
         var skipping = applying with { Entities = null };
 
@@ -168,7 +168,7 @@ internal sealed class ModNetworkedComponentRegistry
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetPosition(0);
+            reader.SetSource(readBuffer, 0, bufferSize);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
             var data = default(T);
             data.ReadNetwork(reader, in context);
@@ -203,7 +203,7 @@ internal sealed class ModNetworkedComponentRegistry
                 throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
 
             Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetPosition(0);
+            reader.SetSource(readBuffer, 0, bufferSize);
             ref var data = ref Slot(heapSelf, index);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
 

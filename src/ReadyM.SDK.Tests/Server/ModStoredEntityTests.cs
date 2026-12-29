@@ -129,6 +129,18 @@ public sealed unsafe class ModStoredEntityTests : IDisposable
         Assert.Empty(_log.Inner.Errors);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_short_message_is_not_completed_with_bytes_of_the_one_before(bool delta)
+    {
+        _entities.Add(Id, Entity);
+        var message = Naming(delta, Id);
+        Read(delta, message, apply: true);
+
+        Assert.Throws<InvalidDataException>(() => Read(delta, message[..^1], apply: true));
+    }
+
     private sealed class Registration : INetworkedComponentRegistration
     {
         public void Register(INetworkedComponentRegistry registry)
