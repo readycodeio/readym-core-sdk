@@ -17,9 +17,7 @@ public static class ModEntryRegistry
         if (type is null)
             return null;
 
-        // Unwrapped, so that the log shows what the mod's constructor threw
-        var entry = (IModEntry)Activator.CreateInstance(type,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DoNotWrapExceptions, null, null, null)!;
+        var entry = (IModEntry)Activator.CreateInstance(type, nonPublic: true)!;
         entry.SetModDirectory(modDirectory);
         return entry;
     }
