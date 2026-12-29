@@ -332,7 +332,7 @@ public class RelayClientReceiveTests : IDisposable
     {
         var handlers = new HitHandlers();
         using var coordinator = new ClientNetworkedEventCoordinator<Hit>(
-            new HitContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())),
+            new HitContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()),
             new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors, _ecs);
         coordinator.OnScopeStart();
 

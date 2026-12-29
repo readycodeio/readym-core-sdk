@@ -15,7 +15,7 @@ public class ClientEntityLifecycleTests : ClientSdkTest
     // A second api over the harness's world, which no lifecycle listens to yet
     private ClientEntityApi UnheardApi()
         => new(Store, new FailOnErrorLogger<ClientEntityApi>(), Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(),
-            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(), new ShapeMappingRegistry([]));
+            Container.Resolve<ReadyM.Api.ECS.Worlds.ArchetypeRegistry>(), new ShapeMappingRegistry([], new FailOnErrorLogger()));
 
     private ClientEntityLifecycle Lifecycle(ClientEntityApi api)
         => new(api, Store, Container.Resolve<EntityHandlerRegistry>());
@@ -71,7 +71,7 @@ public class ClientEntityLifecycleTests : ClientSdkTest
         var store = new EntityStore();
         using var archetypes = new ReadyM.Api.ECS.Worlds.ArchetypeRegistry(store, new FailOnErrorLogger(), ScannedArchetypes.All(), []);
         archetypes.SetThread(Thread.CurrentThread);
-        var api = new ClientEntityApi(store, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([]));
+        var api = new ClientEntityApi(store, new FailOnErrorLogger<ClientEntityApi>(), archetypes, archetypes, new ShapeMappingRegistry([], new FailOnErrorLogger()));
         var lifecycle = new ClientEntityLifecycle(api, store, Container.Resolve<EntityHandlerRegistry>());
         lifecycle.Start();
         var crate = new ClientEntities(store, api).Create<Crateload>();

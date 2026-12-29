@@ -26,7 +26,7 @@ public class ModTimingsTests : IDisposable
 
     public ModTimingsTests()
     {
-        _updates = new WatchedServiceUpdates(_board, _clock);
+        _updates = new WatchedServiceUpdates(_board, new FailOnErrorLogger(), _clock);
         _service = new BusyService(_clock.Spend, 2);
         _services = [_service];
     }

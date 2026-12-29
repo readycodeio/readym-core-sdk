@@ -1,4 +1,5 @@
-﻿using ReadyM.SDK.Entities;
+﻿using Microsoft.Extensions.Logging;
+using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Archetypes;
 
@@ -13,10 +14,11 @@ internal sealed class EntityHandlerRegistry
     public EntityHandlerRegistry(
         IEnumerable<CreateHandlerRegistration> created,
         IEnumerable<DeleteHandlerRegistration> deleted,
-        IEnumerable<NativeInitRegistration> nativeInits)
+        IEnumerable<NativeInitRegistration> nativeInits,
+        ILogger logger)
     {
-        _created = new HandlerTable(created);
-        _deleted = new HandlerTable(deleted);
+        _created = new HandlerTable(created, logger);
+        _deleted = new HandlerTable(deleted, logger);
 
         foreach (var init in nativeInits)
             _nativeInitOf[init.Component] = init;

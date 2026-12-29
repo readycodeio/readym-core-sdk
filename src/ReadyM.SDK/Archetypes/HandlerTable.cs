@@ -1,4 +1,5 @@
-﻿using ReadyM.SDK.Entities;
+﻿using Microsoft.Extensions.Logging;
+using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Archetypes;
 
@@ -8,7 +9,7 @@ internal sealed class HandlerTable
     private readonly List<Declaration> _declarations = [];
 
     /// <exception cref="InvalidOperationException">Two handlers declared by one shape for the event.</exception>
-    public HandlerTable(IEnumerable<EntityHandlerRegistration> handlers)
+    public HandlerTable(IEnumerable<EntityHandlerRegistration> handlers, ILogger logger)
     {
         var byShape = new Dictionary<ComponentSet, Declaration>();
 
@@ -16,7 +17,7 @@ internal sealed class HandlerTable
         {
             if (!byShape.TryGetValue(handler.Shape, out var declaration))
             {
-                declaration = new Declaration(handler.Shape);
+                declaration = new Declaration(handler.Shape, logger);
                 byShape.Add(handler.Shape, declaration);
                 _declarations.Add(declaration);
             }
@@ -50,7 +51,7 @@ internal sealed class HandlerTable
         }
     }
 
-    private sealed class Declaration(ComponentSet shape)
+    private sealed class Declaration(ComponentSet shape, ILogger logger)
     {
         private readonly List<EntityHandlerRegistration> _watching = [];
 
@@ -75,12 +76,41 @@ internal sealed class HandlerTable
             _own = handler;
         }
 
-        public void RunOwn(in EntityHandle handle) => _own?.Run(handle);
+        public void RunOwn(in EntityHandle handle)
+        {
+            try
+            {
+                _own?.Run(handle);
+            }
+            catch (Exception ex)
+            {
+                LogThrown(ex, _own!, in handle);
+            }
+        }
 
         public void RunWatching(in EntityHandle handle)
         {
             foreach (var handler in _watching)
-                handler.Run(handle);
+            {
+                try
+                {
+                    handler.Run(handle);
+                }
+                catch (Exception ex)
+                {
+                    LogThrown(ex, handler, in handle);
+                }
+            }
+        }
+
+        private void LogThrown(Exception ex, EntityHandlerRegistration handler, in EntityHandle handle)
+        {
+            // The registration is nested in the author's type, and its name starts with the author's method
+            var type = handler.GetType();
+            logger.LogError(ex,
+                "{Kind} handler {Type}.{Registration} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
+                handler is CreateHandlerRegistration ? "Create" : "Delete", type.DeclaringType?.FullName, type.Name,
+                type.Assembly.GetName().Name, handle.Id);
         }
     }
 }

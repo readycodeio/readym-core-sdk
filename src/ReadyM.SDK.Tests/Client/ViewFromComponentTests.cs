@@ -256,7 +256,7 @@ public class ViewWritePolicyTests : IDisposable
             new FailOnErrorLogger<ClientEntityApi>(),
             _archetypes,
             _archetypes,
-            new ShapeMappingRegistry([]),
+            new ShapeMappingRegistry([], new FailOnErrorLogger()),
             new Directory(policy));
 
         var entity = _store.CreateEntity(new TelemetryComponent());

@@ -35,7 +35,7 @@ internal sealed class ModSystemUpdates : ModSystemBase
         ModTimingsBoard timings,
         ILogger logger)
     {
-        _updates = new WatchedServiceUpdates(timings);
+        _updates = new WatchedServiceUpdates(timings, logger);
 
         var all = services.ToList();
         var orderOf = orders.ToDictionary(declaration => declaration.Service, declaration => declaration.Order);
@@ -86,6 +86,15 @@ internal sealed class ModSystemUpdates : ModSystemBase
         }
 
         service.Switch.Set(enabled);
-        service.Switched(enabled);
+
+        try
+        {
+            service.Switched(enabled);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
+                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+        }
     }
 }

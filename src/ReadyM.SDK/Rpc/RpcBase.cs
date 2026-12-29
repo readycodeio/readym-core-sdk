@@ -38,8 +38,9 @@ public abstract class RpcBase : IHostedService
     /// <summary>Where entity parameters are looked up when a message arrives.</summary>
     internal IEntityApi Entities { get; private set; } = null!;
 
-    /// <summary>Where a skipped entity parameter is reported.</summary>
-    internal ILogger Logger { get; private set; } = null!;
+    /// <summary>Where a skipped entity parameter and a handler that threw are reported.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected internal ILogger Logger { get; private set; } = null!;
 
     private PendingActionScheduler<CommandBufferSynced> Scheduler { get; set; } = null!;
 

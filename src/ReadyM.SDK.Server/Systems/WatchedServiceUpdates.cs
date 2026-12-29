@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Services;
 
@@ -11,9 +12,9 @@ namespace ReadyM.SDK.Server.Systems;
 /// <remarks>ONE THREAD, the one that runs the updates.</remarks>
 /// <param name="board">Where each watched window is posted, and which says whether the server is watching.</param>
 /// <param name="time">The clock the services are timed on: the system's, or a test's.</param>
-internal sealed class WatchedServiceUpdates(ModTimingsBoard board, TimeProvider? time = null)
+internal sealed class WatchedServiceUpdates(ModTimingsBoard board, ILogger logger, TimeProvider? time = null)
 {
-    private readonly ServiceTimings _timings = new(time);
+    private readonly ServiceTimings _timings = new(logger, time);
     private long _windowStarted;
     private int _windowUpdates;
     private bool _watched;
@@ -32,7 +33,17 @@ internal sealed class WatchedServiceUpdates(ModTimingsBoard board, TimeProvider?
             }
 
             foreach (var service in services)
-                service.Update(in moment);
+            {
+                try
+                {
+                    service.Update(in moment);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
+                        service.GetType().FullName, service.GetType().Assembly.GetName().Name);
+                }
+            }
 
             return;
         }

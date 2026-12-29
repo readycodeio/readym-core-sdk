@@ -32,7 +32,7 @@ public class WritePolicyTests : IDisposable
     private Rig Spawn(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]), new Directory(policy));
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([], new FailOnErrorLogger()), new Directory(policy));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent());
 
         return Shaped<Rig>(new EntityHandle(entity.RawEntity, api));
@@ -45,7 +45,7 @@ public class WritePolicyTests : IDisposable
     private Rig SpawnWithRoster(bool owned)
     {
         var policy = new Policy { GameCopiesIn = owned, SetsFromApi = owned };
-        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([]), new Directory(policy));
+        var api = new ClientEntityApi(_store, new FailOnErrorLogger<ClientEntityApi>(), _archetypes, _archetypes, new ShapeMappingRegistry([], new FailOnErrorLogger()), new Directory(policy));
         var entity = _store.CreateEntity(new TelemetryComponent(), new RigComponent(), new RosterComponent());
         var handle = new EntityHandle(entity.RawEntity, api);
 

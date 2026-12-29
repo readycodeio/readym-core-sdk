@@ -108,7 +108,9 @@ internal sealed class ModSeederRegistry : IDisposable
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "{Kind} seeder {Seeder} failed", kind, seeder.GetType().FullName);
+                _logger.LogError(ex,
+                    "{Kind} seeder {Seeder}.Seed of mod '{Mod}' threw for entity {Entity}, what it had left to seed is missing and the next seeder runs",
+                    kind, seeder.GetType().FullName, seeder.GetType().Assembly.GetName().Name, scope.Id);
             }
         }
     }

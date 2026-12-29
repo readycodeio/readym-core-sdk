@@ -24,7 +24,7 @@ internal sealed class ModSystemUpdates : BaseSystem
     private ulong _count;
 
     /// <summary>What each service's update cost, while the client's metrics want it.</summary>
-    internal ServiceTimings Timings { get; } = new();
+    internal ServiceTimings Timings { get; }
 
     /// <exception cref="ServiceOrderException">The update constraints contain a cycle.</exception>
     /// <exception cref="InvalidOperationException">An updating service has no declaration of its update order.</exception>
@@ -44,6 +44,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         _switchboard = switchboard;
         _gate = gate;
         _logger = logger;
+        Timings = new ServiceTimings(logger);
         _predictedRaises = [.. predictedRaises];
         _events = [.. networkedEvents.OfType<ClientNetworkedEvents>()];
 
@@ -83,7 +84,17 @@ internal sealed class ModSystemUpdates : BaseSystem
         }
 
         foreach (var service in _updating)
-            service.Update(in moment);
+        {
+            try
+            {
+                service.Update(in moment);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
+                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
+            }
+        }
     }
 
     // Applies the requested enables and then the requested disables, each pass draining what its own switches request.
@@ -106,6 +117,15 @@ internal sealed class ModSystemUpdates : BaseSystem
         }
 
         service.Switch.Set(enabled);
-        service.Switched(enabled);
+
+        try
+        {
+            service.Switched(enabled);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
+                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+        }
     }
 }

@@ -172,7 +172,7 @@ partial class {{className}}{{baseList}}
                     ServerRpcModel.RelayModeOf(rpc.PeerToPeer), peerParams);
 
                 EmitReceiveHandlerStub(sb, rpc.Name, peerParams, withSender: true);
-                EmitDispatchBranch(fromClients, className, rpc.Name, codeRef, peerParams, withSender: true);
+                EmitDispatchBranch(fromClients, classSymbol, rpc.Name, codeRef, peerParams, withSender: true);
 
                 Register(initCalls, deinitCalls, codeRef, clientOffset, "Client", "OnClientEvent");
 
@@ -189,7 +189,7 @@ partial class {{className}}{{baseList}}
                 var responseParams = BuildPayloadParams(rpc.Response);
 
                 EmitReceiveHandlerStub(sb, rpc.Name, responseParams, withSender: false);
-                EmitDispatchBranch(fromServer, className, rpc.Name, codeRef, responseParams, withSender: false);
+                EmitDispatchBranch(fromServer, classSymbol, rpc.Name, codeRef, responseParams, withSender: false);
 
                 Register(initCalls, deinitCalls, codeRef, serverOffset, "Server", "OnServerEvent");
             }
@@ -355,7 +355,7 @@ partial class {{className}}{{baseList}}
 
     private static void EmitDispatchBranch(
         StringBuilder dispatchBranches,
-        string className,
+        INamedTypeSymbol classSymbol,
         string eventName,
         string codeRef,
         List<PayloadParam> payloadParams,
@@ -373,6 +373,9 @@ partial class {{className}}{{baseList}}
                 var {SenderParameterName} = header.Sender;
 """);
 
+        var handler = $"{classSymbol.Name}.On{eventName}";
+        var from = withSender ? "player {Sender}" : "the server";
+        var fromArg = withSender ? $", {SenderParameterName}" : "";
         var names = payloadParams.Select(p => p.Name);
         var dispatchArgs = string.Join(", ", withSender ? new[] { SenderParameterName }.Concat(names) : names);
 
@@ -386,10 +389,17 @@ partial class {{className}}{{baseList}}
 """);
 
         foreach (var p in payloadParams)
-            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, $"{className}.On{eventName}") : DeserializeStatement(p));
+            dispatchBranches.AppendLine(p.IsEntity ? ReadEntityStatement(p, handler) : DeserializeStatement(p));
 
         dispatchBranches.AppendLine($$"""
-                        On{{eventName}}({{dispatchArgs}});
+                        try
+                        {
+                            On{{eventName}}({{dispatchArgs}});
+                        }
+                        catch (Exception __exception)
+                        {
+                            global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(base.Logger, __exception, "RPC handler {Handler} of mod '{Mod}' threw for {Rpc} from {{from}}, this message is skipped", "{{handler}}", "{{classSymbol.ContainingAssembly.Name}}", "{{eventName}}"{{fromArg}});
+                        }
                     }
                     finally
                     {

@@ -701,7 +701,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             }
             """));
 
-        Assert.Contains("if (!context.IsRaisingClient)\n                    hitView.Play(", client);
+        Assert.Contains("if (!context.IsRaisingClient)", client);
     }
 
     [Fact]

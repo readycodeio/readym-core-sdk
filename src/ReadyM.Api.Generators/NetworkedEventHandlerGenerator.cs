@@ -126,18 +126,15 @@ namespace {mod}.Generated;
 {{AccessibilityOf(owners)}} sealed class {{declared.Name}}Handlers(
 """);
 
-        for (var i = 0; i < owners.Count; i++)
+        foreach (var owner in owners)
         {
-            var owner = owners[i]!;
-            var separator = i < owners.Count - 1 ? "," : "";
-
             sb.AppendLine($"""
-    {owner.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(owner)}{separator}
+    {owner!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(owner)},
 """);
         }
 
         sb.AppendLine($$"""
-) : {{EventsNamespace}}.INetworkedEventHandlers<{{type}}>
+    global::Microsoft.Extensions.Logging.ILogger handlerLogger) : {{EventsNamespace}}.INetworkedEventHandlers<{{type}}>
 {
     public string Mod => "{{mod}}";
 
@@ -166,7 +163,7 @@ namespace {mod}.Generated;
 """);
 
             for (var i = 0; i < staged.Count; i++)
-                EmitCall(sb, staged[i], stage, i, last: i == staged.Count - 1);
+                EmitCall(sb, staged[i], mod, i, last: i == staged.Count - 1);
 
             sb.AppendLine("""
                 break;
@@ -182,39 +179,57 @@ namespace {mod}.Generated;
 """);
     }
 
-    private static void EmitCall(StringBuilder sb, Handler handler, Stage stage, int index, bool last)
+    private static void EmitCall(StringBuilder sb, Handler handler, string mod, int index, bool last)
     {
+        var stage = handler.Stage;
+        var decides = stage is Stage.Validate or Stage.Filter;
         var call = $"{FieldName(handler.Owner)}.{handler.Method.Name}({Arguments(handler, index)})";
+        var log = "global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(handlerLogger, exception, "
+                  + $"\"Event handler {{Handler}} of mod '{{Mod}}' threw at Stage.{stage} of {{Event}} from {{Origin}}, "
+                  + (decides ? "the event is refused" : "it is skipped for this event")
+                  + $"\", \"{handler.Owner.Name}.{handler.Method.Name}\", \"{mod}\", \"{handler.Event.Name}\", context.Origin)";
 
-        if (handler.Stage == Stage.Rejected && handler.ReasonType is { } reason)
+        // An event that a handler failed to check is refused, as if the handler had refused it
+        var refuse = decides
+            ? """
+
+                    context.Cancel();
+"""
+            : "";
+
+        var block = $$"""
+                try
+                {
+                    {{call}};
+                }
+                catch (global::System.Exception exception)
+                {
+                    {{log}};{{refuse}}
+                }
+""";
+
+        // A refusal may carry no reason, and a handler that asked for one has nothing to be handed
+        var guard = stage == Stage.Rejected && handler.ReasonType is { } reason
+            ? $"context.CancellationReason is {reason.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} reason{index}"
+            : handler.SkipOnRaisingClient ? "!context.IsRaisingClient" : null;
+
+        if (guard is null)
         {
-            // A refusal may carry no reason, and a handler that asked for one has nothing to be handed
-            var named = reason.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            sb.AppendLine($"""
-                if (context.CancellationReason is {named} reason{index})
-                    {call};
-""");
-
-            return;
+            sb.AppendLine(block);
         }
-
-        if (handler.SkipOnRaisingClient)
+        else
         {
-            sb.AppendLine($"""
-                if (!context.IsRaisingClient)
-                    {call};
+            sb.AppendLine($$"""
+                if ({{guard}})
+                {
+{{"    " + block.Replace("\n", "\n    ")}}
+                }
 """);
-
-            return;
         }
-
-        sb.AppendLine($"""
-                {call};
-""");
 
         // A refusal stops the rest of this stage too, so the guard goes between the handlers rather than
         // once at the end of it. The last one needs none: the coordinator asks before the next stage.
-        if (stage is Stage.Validate or Stage.Filter && !last)
+        if (decides && !last)
         {
             sb.AppendLine("""
                 if (context.IsCancelled)

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.SDK.Events;
+using ReadyM.SDK.TestHarness;
 using Xunit;
 
 namespace ReadyM.SDK.Tests.Events;
@@ -16,7 +17,7 @@ public class NetworkedEventPredictionTests
 
     private const RelayMessageCode Other = RelayMessageCode.MinAnyCustomEvent;
 
-    private readonly PredictedRaiseRegistry _predictions = new(new GuessedValueRegistry(new PredictionDeltaHooks()));
+    private readonly PredictedRaiseRegistry _predictions = new(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger());
 
     private readonly List<string> _ran = [];
 

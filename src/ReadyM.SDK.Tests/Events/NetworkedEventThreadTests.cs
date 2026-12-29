@@ -76,7 +76,7 @@ public class NetworkedEventThreadTests : IDisposable
     }
 
     private INetworkedEvents Client()
-        => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks())), _archetypes,
+        => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), _archetypes,
             new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
 
     private IServerNetworkedEvents Server()
