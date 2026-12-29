@@ -55,14 +55,28 @@ internal sealed class Lever(Journal journal, IServices services) : JournaledServ
     }
 }
 
-internal sealed class Kiln(Journal journal) : JournaledService(journal), IStartedService
+internal sealed class Kiln(Journal journal) : JournaledService(journal), IStartedService, IStoppedService
 {
     public void Start() => Journal.Entries.Add("started Kiln");
+
+    public void Stop() => Journal.Entries.Add("stopped Kiln");
 }
 
-internal sealed class Anvil(Journal journal) : JournaledService(journal), IStartedService
+internal sealed class Anvil(Journal journal) : JournaledService(journal), IStartedService, IStoppedService
 {
     public void Start() => Journal.Entries.Add("started Anvil");
+
+    public void Stop() => Journal.Entries.Add("stopped Anvil");
+}
+
+/// <summary>Has a Stop and no Start, and throws from it.</summary>
+internal sealed class Bucket(Journal journal) : JournaledService(journal), IStoppedService
+{
+    public void Stop()
+    {
+        Journal.Entries.Add("stopped Bucket");
+        throw new InvalidOperationException("the bucket leaks");
+    }
 }
 
 internal sealed class Quiet(Journal journal) : JournaledService(journal);

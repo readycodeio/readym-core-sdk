@@ -255,7 +255,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             """);
 
     [Fact]
-    public void A_service_with_both_ends_is_started_and_disposed()
+    public void A_service_with_both_ends_is_started_and_stopped()
     {
         var generated = Generated("""
             [Service]
@@ -269,17 +269,36 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
 
         Assert.Contains(
             "partial class Bookends : global::ReadyM.SDK.Services.IService, "
-            + "global::ReadyM.SDK.Services.IStartedService, global::System.IDisposable",
+            + "global::ReadyM.SDK.Services.IStartedService, global::ReadyM.SDK.Services.IStoppedService",
             generated);
         Assert.Contains("global::ReadyM.SDK.Services.IStartedService.Start()", generated);
         Assert.Contains("Start();", generated);
-        Assert.Contains("global::System.IDisposable.Dispose()", generated);
+        Assert.Contains("void global::ReadyM.SDK.Services.IStoppedService.Stop()", generated);
         Assert.Contains("=> Stop();", generated);
+        Assert.DoesNotContain("IDisposable", generated);
     }
 
-    /// <summary>The two ends are separate: one is the SDK starting it, the other the container letting it go.</summary>
     [Fact]
-    public void A_service_with_only_a_start_is_not_disposable()
+    public void A_service_with_only_a_stop_is_not_started()
+    {
+        var generated = Generated("""
+            [Service]
+            public sealed partial class StopOnly
+            {
+                private void Stop() { }
+            }
+            """);
+
+        Assert.Contains(
+            "partial class StopOnly : global::ReadyM.SDK.Services.IService, "
+            + "global::ReadyM.SDK.Services.IStoppedService",
+            generated);
+        Assert.DoesNotContain("IStartedService", generated);
+    }
+
+    /// <summary>The two ends are separate, and a service may declare either one alone.</summary>
+    [Fact]
+    public void A_service_with_only_a_start_is_not_stopped()
     {
         var generated = Generated("""
             [Service]
@@ -294,7 +313,7 @@ public class ServiceGeneratorTests(ITestOutputHelper output)
             + "global::ReadyM.SDK.Services.IStartedService",
             generated);
         Assert.Contains("Start();", generated);
-        Assert.DoesNotContain("global::System.IDisposable", generated);
+        Assert.DoesNotContain("IStoppedService", generated);
     }
 
     /// <summary>An update and a lifetime are separate things, and a service may hold both.</summary>

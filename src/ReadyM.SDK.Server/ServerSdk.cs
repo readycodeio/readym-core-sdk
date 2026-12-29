@@ -31,8 +31,9 @@ internal static class ServerSdk
         // Ticks the updating services, before any mod's system
         services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
 
-        // Starts the services, as the scan's first hosted service
-        services.RegisterSingleton<IHostedService, ServiceStarter>();
+        // Starts the services, as the scan's first hosted service, and stops them
+        services.RegisterSingleton<ServiceStarter>();
+        services.RegisterMapping<IHostedService, ServiceStarter>();
 
         // What the services' updates cost, which the server reads
         services.RegisterSingleton<ModTimingsBoard>();

@@ -63,8 +63,8 @@ public class RpcApi : IDisposable
     }
 
     /// <summary>
-    /// Unpins the handlers still added. Its owner disposes it on the stopping thread after the relay loop has stopped and
-    /// the mods' handlers removed theirs.
+    /// Unpins the handlers still added. Its owner disposes it after the relay loop's last tick, once the mods' handlers
+    /// removed theirs.
     /// </summary>
     public void Dispose()
     {

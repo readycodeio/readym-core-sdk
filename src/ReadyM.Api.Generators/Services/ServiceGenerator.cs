@@ -96,8 +96,14 @@ partial class {{symbol.Name}}{{Implements(read)}}
         if (read.Started)
             Started(sb, read);
 
-        if (read.Disposable)
-            Lifetime(sb, $"void {ArchetypeNames.Disposable}.Dispose()", read.Stop);
+        if (read.Stopped)
+        {
+            sb.AppendLine($"""
+    void {ArchetypeNames.StoppedService}.Stop()
+        => {ServiceShape.StopName}();
+
+""");
+        }
 
         foreach (var watch in Watches(read))
             Watch(sb, compilation, name, watch);
@@ -177,8 +183,8 @@ partial class {{symbol.Name}}{{Implements(read)}}
         if (read.Started)
             interfaces.Add(ArchetypeNames.StartedService);
 
-        if (read.Disposable)
-            interfaces.Add(ArchetypeNames.Disposable);
+        if (read.Stopped)
+            interfaces.Add(ArchetypeNames.StoppedService);
 
         return " : " + string.Join(", ", interfaces);
     }
@@ -273,31 +279,6 @@ partial class {{symbol.Name}}{{Implements(read)}}
     }
 
 """);
-    }
-
-    /// <summary>
-    /// One end of a hosted lifetime. A service may declare only the other one, and the interface
-    /// still wants both.
-    /// </summary>
-    private static void Lifetime(StringBuilder sb, string signature, IMethodSymbol? method)
-    {
-        if (method is null)
-        {
-            sb.AppendLine($$"""
-    {{signature}}
-    {
-    }
-
-""");
-        }
-        else
-        {
-            sb.AppendLine($"""
-    {signature}
-        => {method.Name}();
-
-""");
-        }
     }
 
     /// <summary>One handler of a service watching a shape, and the registration class it gets.</summary>
