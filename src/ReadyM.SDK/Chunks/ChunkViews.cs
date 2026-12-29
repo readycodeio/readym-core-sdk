@@ -23,7 +23,7 @@ public readonly ref struct ChunkViews<T1, T2> : IArchetypeChunkView<ChunkViews<T
 
     public static int SlotCount => T1.SlotCount + T2.SlotCount;
 
-    public static ComponentSet Components { get; } = ComponentSet.Combine(T1.Components, T2.Components);
+    public static ComponentSet Components { get; } = ComponentSet.ForViews(T1.Components, T2.Components);
 
     public static ChunkViews<T1, T2> BindEntity(in RawEntity entity, EntityHandle handle)
         => new(
@@ -75,7 +75,7 @@ public readonly ref struct ChunkViews<T1, T2, T3> : IArchetypeChunkView<ChunkVie
 
     public static int SlotCount => T1.SlotCount + T2.SlotCount + T3.SlotCount;
 
-    public static ComponentSet Components { get; } = ComponentSet.Combine(T1.Components, T2.Components, T3.Components);
+    public static ComponentSet Components { get; } = ComponentSet.ForViews(T1.Components, T2.Components, T3.Components);
 
     public static ChunkViews<T1, T2, T3> BindEntity(in RawEntity entity, EntityHandle handle)
         => new(
@@ -134,7 +134,7 @@ public readonly ref struct ChunkViews<T1, T2, T3, T4> : IArchetypeChunkView<Chun
 
     public static int SlotCount => T1.SlotCount + T2.SlotCount + T3.SlotCount + T4.SlotCount;
 
-    public static ComponentSet Components { get; } = ComponentSet.Combine(T1.Components, T2.Components, T3.Components, T4.Components);
+    public static ComponentSet Components { get; } = ComponentSet.ForViews(T1.Components, T2.Components, T3.Components, T4.Components);
 
     public static ChunkViews<T1, T2, T3, T4> BindEntity(in RawEntity entity, EntityHandle handle)
         => new(
@@ -200,7 +200,7 @@ public readonly ref struct ChunkViews<T1, T2, T3, T4, T5> : IArchetypeChunkView<
 
     public static int SlotCount => T1.SlotCount + T2.SlotCount + T3.SlotCount + T4.SlotCount + T5.SlotCount;
 
-    public static ComponentSet Components { get; } = ComponentSet.Combine(T1.Components, T2.Components, T3.Components, T4.Components, T5.Components);
+    public static ComponentSet Components { get; } = ComponentSet.ForViews(T1.Components, T2.Components, T3.Components, T4.Components, T5.Components);
 
     public static ChunkViews<T1, T2, T3, T4, T5> BindEntity(in RawEntity entity, EntityHandle handle)
         => new(
@@ -273,7 +273,7 @@ public readonly ref struct ChunkViews<T1, T2, T3, T4, T5, T6> : IArchetypeChunkV
 
     public static int SlotCount => T1.SlotCount + T2.SlotCount + T3.SlotCount + T4.SlotCount + T5.SlotCount + T6.SlotCount;
 
-    public static ComponentSet Components { get; } = ComponentSet.Combine(T1.Components, T2.Components, T3.Components, T4.Components, T5.Components, T6.Components);
+    public static ComponentSet Components { get; } = ComponentSet.ForViews(T1.Components, T2.Components, T3.Components, T4.Components, T5.Components, T6.Components);
 
     public static ChunkViews<T1, T2, T3, T4, T5, T6> BindEntity(in RawEntity entity, EntityHandle handle)
         => new(

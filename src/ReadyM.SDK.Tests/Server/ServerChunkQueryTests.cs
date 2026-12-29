@@ -42,6 +42,26 @@ public class ServerChunkQueryTests : ServerSdkTest
     }
 
     [Fact]
+    public void Included_mixins_share_storage_with_their_archetype_in_a_composed_view()
+    {
+        var made = Spawn<Npc>();
+        made.X = 3;
+        made.Hp = 10;
+        Relay.ResetCounters();
+        foreach (var (npc, vitals, position) in Entities.Query<Npc, Vitals, Position>())
+        {
+            vitals.Hp += 2;
+            npc.X += 1;
+            Assert.Equal(12, npc.Hp);
+            Assert.Equal(4, position.X);
+        }
+        Assert.Equal(1, Relay.QueryCalls);
+        Assert.Equal(0, Relay.SlotCalls);
+        Assert.Equal(12, made.Hp);
+        Assert.Equal(4, made.X);
+    }
+
+    [Fact]
     public void A_scan_reads_values_from_both_kinds_of_heap()
     {
         var entity = Spawn<Npc>();
