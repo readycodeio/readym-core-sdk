@@ -18,6 +18,8 @@ internal static class LuaValues
     public static object? ToLua(object? value) => value switch
     {
         null or string or bool or Delegate or LuaTable or LuaObject or LuaResult => value,
+        // ReadyLua represents integral values with a signed 64-bit integer, including service tick counts.
+        ulong number when number <= long.MaxValue => (long)number,
         INativeString text => text.ToManaged(),
         Type type => LuaTypeTable.Of(type),
         IList list => new LuaList(new ListItems(list)),
