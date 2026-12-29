@@ -141,11 +141,11 @@ public class EntityParameterTests(ITestOutputHelper output)
         var server = Generated(RunServer());
         var client = Generated(RunClient());
 
-        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, \"hero\");", server);
-        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, other, \"other\");", server);
-        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, \"hero\");", client);
-        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, vitals, \"vitals\");", client);
-        Assert.Contains($"{EntitySerialization}.Write(__writer, attacker, \"attacker\");", client);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, in SerializationContext);", server);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, other, in SerializationContext);", server);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, hero, in SerializationContext);", client);
+        Assert.Contains($"{EntitySerialization}.WriteOptional(__writer, vitals, in SerializationContext);", client);
+        Assert.Contains($"{EntitySerialization}.Write(__writer, attacker, in SerializationContext);", client);
     }
 
     /// <summary>The server handles a message on the thread its world changes on, so it looks up as it reads.</summary>
