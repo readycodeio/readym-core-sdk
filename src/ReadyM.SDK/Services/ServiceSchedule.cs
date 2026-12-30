@@ -18,7 +18,7 @@ internal interface IScriptService : IUpdatingService, IStartedService, IStoppedS
     (int Priority, ServiceKey[] Before, ServiceKey[] After) Order { get; }
 }
 
-/// <summary>One per server container. Changes made during a tick never change the list being enumerated.</summary>
+/// <summary>One per client or server container. Changes made during a tick never change the list being enumerated.</summary>
 internal sealed class ServiceSchedule(ServiceSwitchboard switches, ILogger logger)
 {
     private readonly Dictionary<ServiceKey, IService> _services = [];

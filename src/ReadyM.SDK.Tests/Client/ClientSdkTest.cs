@@ -50,6 +50,7 @@ public abstract class ClientSdkTest : IDisposable
         _container.RegisterSingleton<EntityHandlerRegistry>();
         _container.RegisterSingleton<ClientEntityLifecycle>();
         _container.RegisterSingleton<ServiceSwitchboard>();
+        _container.RegisterSingleton<ServiceSchedule>();
         _container.RegisterMapping<IServices, ServiceSwitchboard>();
         _container.RegisterSingleton<ModSystemGate>();
         _container.RegisterSingleton<ModSystemUpdates>();

@@ -3,11 +3,21 @@ using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Exceptions;
+#if NET
+using ReadyM.SDK.Chunks;
+#endif
 
 namespace ReadyM.SDK.Client.Entities;
 
 internal class ClientEntities(EntityStore store, IEntityApi api) : IEntities
+#if NET
+    , IChunkQueryProvider
+#endif
 {
+#if NET
+    ChunkQuery<TView> IChunkQueryProvider.QueryViews<TView>() => new(_context.ChunkSource);
+#endif
+
     private readonly ClientEntityContext _context = new(store, api);
 
     public EntityQuery<T> Query<T>()
