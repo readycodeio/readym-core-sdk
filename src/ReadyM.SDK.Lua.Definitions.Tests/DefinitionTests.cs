@@ -1,0 +1,185 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Xunit;
+
+namespace ReadyM.SDK.Lua.Definitions.Tests;
+
+public sealed class DefinitionTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("readym-luals-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private string Build(string name, string source, params string[] references)
+    {
+        var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(documentationMode: DocumentationMode.Diagnose));
+        var compilation = CSharpCompilation.Create(name, [tree],
+            references.Prepend(typeof(object).Assembly.Location).Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        string path = Path.Combine(_folder, name + ".dll");
+        using var dll = File.Create(path);
+        using var xml = File.Create(Path.ChangeExtension(path, ".xml"));
+        var result = compilation.Emit(dll, xmlDocumentationStream: xml);
+        Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+        return path;
+    }
+
+    private static string Generate(params string[] roots) => new LuaDefinitions().Render(SdkMetadata.Read(roots, []));
+
+    [Fact]
+    public void Service_and_catalog_share_one_token_and_no_code_runs()
+    {
+        var sdk = Build("Fixture", """
+            public interface IBase { int Count { get; } }
+            public interface IItems : IBase {
+                event System.Action<int, string> Added;
+                string? Search(int id);
+            }
+            public static class Items {
+                public static int Gold => throw new System.Exception();
+            }
+            internal class PrivateThing { }
+            public class Generic<T> { }
+            public sealed class NoteAttribute : System.Attribute { }
+            public static class Helpers {
+                public static bool Contains(this IItems items, string key) => false;
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Equal(1, result.Split("\nItems = ").Length - 1);
+        Assert.Contains("---@field Count integer", result);
+        Assert.Contains("---@field Gold integer", result);
+        Assert.Contains("---@field Added fun(self:Items, handler:fun(", result);
+        Assert.Contains("---@field Contains fun(self:Items, key:string):boolean", result);
+        Assert.Contains("---@field Search fun(self:Items, id:integer):string|nil", result);
+        Assert.DoesNotContain("PrivateThing", result);
+        Assert.DoesNotContain("Generic =", result);
+        Assert.DoesNotContain("NoteAttribute", result);
+        Assert.DoesNotContain("Helpers =", result);
+        Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "Fixture");
+    }
+
+    [Fact]
+    public void Reads_inherited_documentation_and_follows_core_references_in_stable_order()
+    {
+        var common = Build("ReadyM.Shared", """
+            public struct Source {
+                /// <summary>Current <c>health</c>.</summary>
+                public float Hp;
+            }
+            """);
+        var game = Build("Game", """
+            public struct Hero {
+                public Source Source;
+                /// <inheritdoc cref="Source.Hp"/>
+                public float Hp;
+            }
+            """, common);
+        string result = Generate(game);
+        Assert.Contains("---@field Hp number Current health.", result.Split("---@class Hero\n")[1]);
+        Assert.Contains("---@class Source", result);
+        Assert.Equal(result, Generate(game, common));
+        Assert.Equal(result, Generate(common, game));
+    }
+
+    [Fact]
+    public void Parameters_accept_implicit_conversions_but_results_keep_the_declared_type()
+    {
+        var sdk = Build("Conversions", """
+            public struct Key { }
+            public struct Value {
+                public static implicit operator Value(Key key) => new();
+            }
+            public interface IStorage {
+                Value Put(Value value);
+                void Transform(System.Func<Key, Value> factory, bool replace = false);
+            }
+            """);
+        var result = Generate(sdk);
+        Assert.Contains("---@field Put fun(self:Storage, value:Value|Key):Value\n", result);
+        Assert.Contains("factory:(fun(arg:Key):Value), replace?:boolean", result);
+    }
+
+    [Fact]
+    public void Generated_collections_select_indexed_accessors_and_dictionary_keys()
+    {
+        var sdk = Build("Collections", """
+            public interface IInventory {
+                int ItemsCount { get; }
+                object GetItems();
+                string GetItems(int index);
+                int PricesCount { get; }
+                bool TryGetPricesValue(string name, out float value);
+            }
+            """);
+        var result = Generate(sdk);
+        Assert.Contains("---@field Items table<integer, string>", result);
+        Assert.Contains("---@field Prices table<string, number>", result);
+    }
+
+    [Fact]
+    public void Lua_declaration_functions_take_precedence_over_a_matching_sdk_interface()
+    {
+        var sdk = Build("Common", "public interface IArchetype {}");
+        var result = Generate(sdk);
+        Assert.Contains("function Archetype(name, options)", result);
+        Assert.DoesNotContain("\nArchetype = ", result);
+    }
+
+    [Fact]
+    public void Search_paths_resolve_references_without_exporting_unrelated_dll_files()
+    {
+        var core = Build("ReadyM.Shared", "public enum Team { Red, Blue }");
+        var game = Build("Game", "public struct Character { public Team Team; }", core);
+        var library = Directory.CreateDirectory(Path.Combine(_folder, "refs")).FullName;
+        File.Move(core, Path.Combine(library, Path.GetFileName(core)));
+        Build("Unused", "public class NotReferenced {}");
+        Assert.Throws<FileNotFoundException>(() => Generate(game));
+        var result = new LuaDefinitions().Render(SdkMetadata.Read([game], [library]));
+        Assert.Contains("---@field Team Team", result);
+        Assert.Contains("---@field Red Team", result);
+        Assert.DoesNotContain("NotReferenced", result);
+    }
+
+    [Fact]
+    public void Metadata_only_generation_works_without_xml_and_does_not_rewrite_identical_output()
+    {
+        var target = Build("Game", "public class Character { public int Level; }");
+        File.Delete(Path.ChangeExtension(target, ".xml"));
+        var output = Path.Combine(_folder, "lua", "sdk.d.lua");
+        Assert.Equal(0, Program.Main(["--output", output, target]));
+        Assert.Contains("---@field Level integer", File.ReadAllText(output));
+        File.SetLastWriteTimeUtc(output, DateTime.UnixEpoch);
+        Assert.Equal(0, Program.Main(["--output", output, target]));
+        Assert.Equal(DateTime.UnixEpoch, File.GetLastWriteTimeUtc(output));
+    }
+
+    [Fact]
+    public void Separate_runs_expose_only_the_requested_side()
+    {
+        var server = Build("ReadyM.SDK.Server", "public interface IServerEvents {}");
+        var client = Build("ReadyM.SDK.Client", "public interface IClientEvents {}");
+        Assert.DoesNotContain("ClientEvents", Generate(server));
+        Assert.DoesNotContain("ServerEvents", Generate(client));
+        Assert.Throws<InvalidOperationException>(() => Generate(server, client));
+    }
+
+    [Fact]
+    public void Ambiguous_global_is_omitted_and_reported()
+    {
+        var first = Build("One", "namespace A { public struct Conflict {} }");
+        var second = Build("Two", "namespace B { public struct Conflict {} }");
+        var metadata = SdkMetadata.Read([first, second], []);
+        Assert.DoesNotContain("\nConflict =", new LuaDefinitions().Render(metadata));
+        Assert.Contains(metadata.Warnings, warning => warning.Contains("A.Conflict") && warning.Contains("B.Conflict"));
+    }
+
+    [Fact]
+    public void Failed_generation_preserves_the_previous_library()
+    {
+        string path = Path.Combine(_folder, "sdk.d.lua");
+        File.WriteAllText(path, "previous");
+        Assert.NotEqual(0, Program.Main(["--output", path, Path.Combine(_folder, "Missing.dll")]));
+        Assert.Equal("previous", File.ReadAllText(path));
+    }
+}
