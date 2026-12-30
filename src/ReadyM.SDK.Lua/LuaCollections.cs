@@ -95,9 +95,9 @@ internal sealed class ListItems(IList list) : ILuaItems
 
     public void RemoveAt(int index) => list.RemoveAt(index);
 
-    public bool Contains(object? item) => LuaValues.ToCSharp(item, _item, out var converted) is not null && list.Contains(converted);
+    public bool Contains(object? item) => LuaValues.TryConvert(item, _item, out var converted) && list.Contains(converted);
 
-    private object? Converted(object? value) => LuaValues.ToCSharp(value, _item, out var converted) is not null
+    private object? Converted(object? value) => LuaValues.TryConvert(value, _item, out var converted)
         ? converted
         : throw new ArgumentException($"The list holds {_item.Name}, got {LuaValues.Shown(value)}");
 }

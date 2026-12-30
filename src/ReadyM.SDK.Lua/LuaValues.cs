@@ -39,22 +39,21 @@ internal static class LuaValues
     };
 
     /// <summary>A value a script passes, as the type a parameter or a member has.</summary>
-    /// <returns>How far the value is from the type: 0 when it is one, more for each kind of conversion, null for none.</returns>
     /// <exception cref="ArgumentException">A table names a member the type does not have, or gives it the wrong value.</exception>
     /// <exception cref="InvalidOperationException">A text is too long for the type.</exception>
-    public static int? ToCSharp(object? value, Type target, out object? converted)
+    public static bool TryConvert(object? value, Type target, out object? converted)
     {
         converted = value = target == typeof(LuaTable) ? value : Unwrap(value);
         var type = Nullable.GetUnderlyingType(target) ?? target;
         if (value is null)
-            return type != target || !target.IsValueType ? 0 : null;
+            return type != target || !target.IsValueType;
         if (type.IsInstanceOfType(value))
-            return 0;
+            return true;
 
         if (typeof(Delegate).IsAssignableFrom(type) && Neo.IronLua.Lua.RtInvokeable(value))
         {
             converted = LuaDelegates.Create(type, value);
-            return 1;
+            return true;
         }
 
         if (IsNumber(value.GetType()) && (IsNumber(type) || type.IsEnum))
@@ -63,28 +62,28 @@ internal static class LuaValues
         if (value is string text && type.IsAssignableTo(typeof(INativeString)))
         {
             converted = Activator.CreateInstance(type, BindingFlags.DoNotWrapExceptions, null, [text, false], null);
-            return 1;
+            return true;
         }
 
         // A C# value that converts by itself, as an area does to a scope
         if (ImplicitConversion(value.GetType(), type) is { } conversion)
         {
             converted = conversion.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [value], null);
-            return 2;
+            return true;
         }
 
         // C# has a cast there, as from CharacterAttribute to the byte a list is kept by
         if (value is Enum && IsNumber(type))
-            return Number(Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()), CultureInfo.InvariantCulture), type, out converted) + 2;
+            return Number(Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()), CultureInfo.InvariantCulture), type, out converted);
 
         // Last, since making one can refuse a member by name
         if (value is LuaTable table && value.GetType() == typeof(LuaTable) && IsMadeFromTable(type))
         {
             converted = FromTable(table, type);
-            return 3;
+            return true;
         }
 
-        return null;
+        return false;
     }
 
     /// <summary>A collection of the table's items, or a new value with the members the table names.</summary>
@@ -109,7 +108,7 @@ internal static class LuaValues
     public static void Set(object target, MemberInfo member, object? value)
     {
         var type = member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
-        if (ToCSharp(value, type, out var converted) is null)
+        if (!TryConvert(value, type, out var converted))
             throw new ArgumentException($"{member.DeclaringType!.Name}.{member.Name} is a {type.Name}, got {Shown(value)}");
 
         if (member is PropertyInfo settable)
@@ -151,7 +150,7 @@ internal static class LuaValues
 
         var items = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(item))!;
         foreach (var one in table.ArrayList)
-            items.Add(ToCSharp(one, item, out var converted) is not null
+            items.Add(TryConvert(one, item, out var converted)
                 ? converted
                 : throw new ArgumentException($"The list holds {item.Name}, got {Shown(one)}"));
 
@@ -170,22 +169,22 @@ internal static class LuaValues
             : throw new ArgumentException($"A {type.Name} is not made from a list");
     }
 
-    private static int? Number(object value, Type type, out object? converted)
+    private static bool Number(object value, Type type, out object? converted)
     {
         converted = null;
         var whole = type.IsEnum || type != typeof(float) && type != typeof(double) && type != typeof(decimal);
         if (whole && value is float or double && Convert.ToDouble(value, CultureInfo.InvariantCulture) % 1 != 0)
-            return null;
+            return false;
 
         try
         {
             var number = Convert.ChangeType(value, type.IsEnum ? Enum.GetUnderlyingType(type) : type, CultureInfo.InvariantCulture);
             converted = type.IsEnum ? Enum.ToObject(type, number) : number;
-            return whole == value is not (float or double) ? 1 : 2;
+            return true;
         }
         catch (OverflowException)
         {
-            return null;
+            return false;
         }
     }
 

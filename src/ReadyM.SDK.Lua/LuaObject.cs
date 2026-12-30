@@ -13,8 +13,6 @@ namespace ReadyM.SDK.Lua;
 /// <remarks>
 /// The proxy exposes immutable value keys to Lua while keeping CLR callback arguments as references.
 /// </remarks>
-// FixMe(2026-12-23-lua-parity-fast): stands in for what ReadyLua is asked for, so that the agreed syntax runs on it as it
-// is. A script gets the C# value itself once ReadyLua binds it by these rules.
 internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMetaObjectProvider, ILuaMethodProvider, ILuaValueProxy, ILuaEnumerable, IEquatable<LuaObject>
 {
     internal LuaMod? Owner => owner;
@@ -38,7 +36,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMe
     {
         if (name is null)
             throw new InvalidOperationException($"{value.GetType().Name} is not callable");
-        var target = value is LuaEntityCalls entities ? entities.Entities : Value;
+        var target = Value;
         return LuaMembers.Of(target.GetType()).ResolveMethod(target, name, []);
     }
 
@@ -61,7 +59,16 @@ internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
         => To(nameof(Call), Expression.Constant(binder.Name), Expression.NewArrayInit(typeof(object), args.Select(Object)));
 
     public override DynamicMetaObject BindBinaryOperation(BinaryOperationBinder binder, DynamicMetaObject arg)
-        => To(nameof(Operate), Expression.Constant(binder.Operation), Object(arg));
+    {
+        if (binder.Operation is ExpressionType.Equal or ExpressionType.NotEqual)
+            return To(nameof(Equal), Object(arg), Expression.Constant(binder.Operation == ExpressionType.Equal));
+
+        // Reuse the script's binder, including its integer division mode. Only the SDK
+        // representation of the operands and the result belongs to this adapter.
+        Expression Raw(DynamicMetaObject operand) => Expression.Call(typeof(LuaValues), nameof(LuaValues.Unwrap), null, Object(operand));
+        var result = Expression.Dynamic(binder, typeof(object), Raw(this), Raw(arg));
+        return new DynamicMetaObject(Expression.Call(typeof(LuaValues), nameof(LuaValues.ToLua), null, result), Restrictions);
+    }
 
     private DynamicMetaObject To(string method, params Expression[] arguments)
         => new(Expression.Call(typeof(LuaObjectBinding).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!, [Object(this), .. arguments]), Restrictions);
@@ -71,67 +78,37 @@ internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
     private static object? Get(object self, string name)
     {
         var wrapper = (LuaObject)self;
-        return wrapper.Owner?.Subscription(wrapper.Value, name) ?? Members(self, name, out var target).Get(target, name);
+        var target = wrapper.Value;
+        return wrapper.Owner?.SpecialMember(target, name) ?? LuaMembers.Of(target.GetType()).Get(target, name);
     }
 
     private static object? Set(object self, string name, object? value)
     {
-        Members(self, name, out var target).Set(target, name, value);
+        var target = ((LuaObject)self).Value;
+        LuaMembers.Of(target.GetType()).Set(target, name, value);
         return value;
     }
 
     private static object? Call(object self, string name, object?[] arguments)
     {
-        var members = Members(self, name, out var target);
+        var target = ((LuaObject)self).Value;
+        var members = LuaMembers.Of(target.GetType());
         if (((LuaObject)self).Owner is { } mod && arguments is [var function] && members.Event(name) is { } raised)
             return mod.Subscribe(new LuaEventOf(target, raised), function!);
         return members.Call(target, name, arguments);
     }
 
-    private static object? Operate(object self, ExpressionType operation, object? other) => LuaOperators.Apply(operation, ((LuaObject)self).Value, other);
-
-    private static LuaMembers Members(object self, string name, out object target)
+    // SDK handles can also compare equal across an implicit conversion (for example FormId).
+    private static object Equal(object self, object? other, bool equal)
     {
-        target = ((LuaObject)self).Value;
-        if (target is LuaEntityCalls entities && !LuaMembers.Of(typeof(LuaEntityCalls)).HasOwn(name))
-            target = entities.Entities;
-        return LuaMembers.Of(target.GetType());
+        var left = ((LuaObject)self).Value;
+        var right = LuaValues.Unwrap(other);
+        return equal == (right is not null && (left.Equals(right)
+            || left.GetType() != right.GetType() && (Converts(right, left) || Converts(left, right))));
     }
-}
-
-/// <summary>C#'s operators on a script's values.</summary>
-internal static class LuaOperators
-{
-    private static readonly Dictionary<ExpressionType, string> Names = new()
-    {
-        [ExpressionType.Add] = "op_Addition", [ExpressionType.Subtract] = "op_Subtraction", [ExpressionType.Multiply] = "op_Multiply",
-        [ExpressionType.Divide] = "op_Division", [ExpressionType.LessThan] = "op_LessThan", [ExpressionType.LessThanOrEqual] = "op_LessThanOrEqual",
-        [ExpressionType.GreaterThan] = "op_GreaterThan", [ExpressionType.GreaterThanOrEqual] = "op_GreaterThanOrEqual",
-    };
-
-    public static object? Apply(ExpressionType operation, object left, object? right)
-    {
-        if (operation is ExpressionType.Equal or ExpressionType.NotEqual)
-            return Equal(left, LuaValues.Unwrap(right)) == (operation == ExpressionType.Equal);
-
-        var other = LuaValues.Unwrap(right);
-        if (!Names.TryGetValue(operation, out var name))
-            throw new InvalidOperationException($"{left.GetType().Name} has no operator for {operation}");
-
-        var operators = new[] { left.GetType(), other?.GetType() }.OfType<Type>().Distinct()
-            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static)).Where(method => method.Name == name).ToList();
-        return operators.Count > 0
-            ? LuaValues.ToLua(LuaCall.Invoke($"{left.GetType().Name} {operation}", operators, null, [left, other])[0])
-            : throw new InvalidOperationException($"{left.GetType().Name} has no operator for {operation}");
-    }
-
-    // Two of a type by their own Equals; of two types when one converts to the other, as a form id does to a network form id
-    private static bool Equal(object left, object? right)
-        => right is not null && (left.Equals(right)
-            || left.GetType() != right.GetType() && (Converts(right, left) || Converts(left, right)));
 
     private static bool Converts(object value, object to)
-        => value is not Neo.IronLua.LuaTable && LuaValues.ToCSharp(value, to.GetType(), out var converted) is not null && to.Equals(converted);
+        => value is not Neo.IronLua.LuaTable && LuaValues.TryConvert(value, to.GetType(), out var converted) && to.Equals(converted);
 }
 
 /// <summary>Retain the receiver when a script selects a generic method or stores it for later.</summary>

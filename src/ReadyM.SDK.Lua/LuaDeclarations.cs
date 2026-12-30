@@ -224,8 +224,8 @@ internal static class LuaReading
         if (field["Quantize"] is { } range)
         {
             if (Sequence(range, what).ToArray() is not [var a, var b, var count]
-                || LuaValues.ToCSharp(a, typeof(float), out var min) is null || min is not float low || !float.IsFinite(low)
-                || LuaValues.ToCSharp(b, typeof(float), out var max) is null || max is not float high || !float.IsFinite(high) || low >= high)
+                || !LuaValues.TryConvert(a, typeof(float), out var min) || min is not float low || !float.IsFinite(low)
+                || !LuaValues.TryConvert(b, typeof(float), out var max) || max is not float high || !float.IsFinite(high) || low >= high)
                 throw new ArgumentException($"{what}.Quantize takes a minimum, a larger maximum and a bit count");
             quantize = (low, high, Bits(count));
         }
@@ -235,7 +235,7 @@ internal static class LuaReading
 
         int Bits(object value, bool angle = false)
         {
-            if (LuaValues.ToCSharp(value, typeof(int), out var converted) != null && converted is int n
+            if (LuaValues.TryConvert(value, typeof(int), out var converted) && converted is int n
                 && (n is 8 or 16 || (!angle && n == 24)))
                 return n;
             throw new ArgumentException($"{what} requires {(angle ? "8 or 16" : "8, 16 or 24")} bits");

@@ -16,7 +16,7 @@ internal sealed class LuaService(string mod, string name, LuaTable? options) : L
 
     private static int Priority(object? value)
         => value is null ? UpdateOrderAttribute.DefaultPriority
-            : LuaValues.ToCSharp(value, typeof(int), out var number) is not null ? (int)number!
+            : LuaValues.TryConvert(value, typeof(int), out var number) ? (int)number!
             : throw new ArgumentException("Priority must be an integer");
 
     private static ServiceKey[] Targets(LuaTable? options, string field) => options?[field] switch

@@ -12,7 +12,9 @@ internal static class LuaCall
         object? self = null, Type[]? types = null, bool readOutputs = false)
     {
         string? refusal = null;
-        Match? best = null;
+        if (self is not null)
+            arguments = [self, .. arguments];
+        var candidates = new List<MethodBase>();
         foreach (var overload in overloads)
         {
             if (!readOutputs && overload.GetParameters().Any(p => p.ParameterType.IsByRef && !p.IsIn))
@@ -21,19 +23,53 @@ internal static class LuaCall
                 continue;
             }
 
-            var found = Matches(overload, types ?? [], self is null ? arguments : [self, .. arguments], ref refusal);
-            if (found is not null && (best is null || found.Distance < best.Distance))
-                best = found;
+            if (types is not { Length: > 0 } || overload.IsGenericMethodDefinition && overload.GetGenericArguments().Length > types.Length)
+                candidates.Add(overload);
+            else if (overload is MethodInfo { IsGenericMethodDefinition: true } method && method.GetGenericArguments().Length == types.Length)
+            {
+                try
+                {
+                    candidates.Add(method.MakeGenericMethod(types));
+                }
+                catch (ArgumentException ex)
+                {
+                    refusal = ex.InnerException?.Message ?? ex.Message;
+                }
+            }
         }
 
-        if (best is null)
-            throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
+        // ReadyLua chooses the closed CLR signature. SDK conversions are stricter than
+        // Lua coercions and can also accept a table, native string or entity handle.
+        object?[]? raw = null;
+        while (candidates.Count > 0)
+        {
+            var method = candidates is [var only] && !only.ContainsGenericParameters
+                ? only : Neo.IronLua.Lua.RtResolveOverload(candidates, raw ??= arguments.Select(LuaValues.Unwrap).ToArray(), types);
+            if (method is null)
+            {
+                if (candidates.FirstOrDefault(m => m.IsGenericMethodDefinition) is { } generic)
+                    refusal ??= $"supply type arguments in [{string.Join(", ", generic.GetGenericArguments().Select(t => t.Name))}]";
+                break;
+            }
+            if (method is MethodInfo { ReturnType: { IsByRefLike: true } stack })
+                refusal = $"it returns a {stack.Name}, which a script cannot hold";
+            else if (Prepare(method, arguments) is { } passed)
+                return Invoke(method, instance, passed);
 
-        var result = best.Method is ConstructorInfo constructor
-            ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, best.Arguments, null)
-            : best.Method.Invoke(best.Method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, best.Arguments, null);
-        var outs = best.Method.GetParameters().Where(parameter => parameter.IsOut).Select(parameter => best.Arguments[parameter.Position]);
-        return best.Method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
+            if (!candidates.Remove(method) && method is MethodInfo { IsGenericMethod: true } closed)
+                candidates.Remove(closed.GetGenericMethodDefinition());
+        }
+
+        throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
+    }
+
+    private static object?[] Invoke(MethodBase method, object? instance, object?[] passed)
+    {
+        var result = method is ConstructorInfo constructor
+            ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, passed, null)
+            : method.Invoke(method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, passed, null);
+        var outs = method.GetParameters().Where(parameter => parameter.IsOut).Select(parameter => passed[parameter.Position]);
+        return method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
     }
 
     /// <summary>Return a single collection directly so a for loop iterates its elements.</summary>
@@ -53,7 +89,7 @@ internal static class LuaCall
         };
     }
 
-    private static Match? Matches(MethodBase overload, Type[] types, object?[] arguments, ref string? refusal)
+    private static object?[]? Prepare(MethodBase overload, object?[] arguments)
     {
         var parameters = overload.GetParameters();
         var given = parameters.Where(parameter => !parameter.IsOut).ToList();
@@ -63,52 +99,9 @@ internal static class LuaCall
         if (arguments.Length > given.Count || given.Skip(arguments.Length).Any(parameter => !parameter.HasDefaultValue))
             return null;
 
-        if (!overload.IsGenericMethodDefinition)
-        {
-            if (types.Length > 0)
-                return null;
-        }
-        else
-        {
-            var all = overload.GetGenericArguments();
-            if (types.Length > all.Length)
-                return null;
-            for (var i = types.Length; i < all.Length; i++)
-            {
-                var of = given.FindIndex(parameter => LuaValues.Bare(parameter.ParameterType) == all[i]);
-                if (of < 0 || of >= arguments.Length || LuaValues.Unwrap(arguments[of]) is not { } value)
-                {
-                    refusal ??= $"supply type arguments in [{string.Join(", ", all.Select(one => one.Name))}]";
-                    return null;
-                }
-
-                all[i] = value.GetType();
-            }
-
-            types.CopyTo(all, 0);
-            try
-            {
-                overload = ((MethodInfo)overload).MakeGenericMethod(all);
-            }
-            catch (ArgumentException ex)
-            {
-                // The type breaks one of the method's constraints, which the runtime's message names
-                refusal = ex.InnerException?.Message ?? ex.Message;
-                return null;
-            }
-
-            parameters = overload.GetParameters();
-        }
-
-        if (overload is MethodInfo { ReturnType: { IsByRefLike: true } stack })
-        {
-            refusal = $"it returns a {stack.Name}, which a script cannot hold";
-            return null;
-        }
-
         var passed = new object?[parameters.Length];
-        var (distance, next) = (0, 0);
-        foreach (var parameter in parameters.Where(parameter => !parameter.IsOut))
+        var next = 0;
+        foreach (var parameter in given)
         {
             if (next >= arguments.Length)
             {
@@ -116,12 +109,11 @@ internal static class LuaCall
                 continue;
             }
 
-            if (LuaValues.ToCSharp(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position]) is not { } one)
+            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position]))
                 return null;
-            distance += one;
         }
 
-        return new Match(distance, overload, passed);
+        return passed;
     }
 
     // What a params parameter collects; null in an array of values makes the overload not fit
@@ -130,13 +122,11 @@ internal static class LuaCall
         var rest = Array.CreateInstance(item, arguments.Length);
         for (var i = 0; i < arguments.Length; i++)
         {
-            if (LuaValues.ToCSharp(arguments[i], item, out var converted) is null)
+            if (!LuaValues.TryConvert(arguments[i], item, out var converted))
                 return typeof(void);
             rest.SetValue(converted, i);
         }
 
         return rest;
     }
-
-    private sealed record Match(int Distance, MethodBase Method, object?[] Arguments);
 }

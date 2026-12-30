@@ -185,7 +185,7 @@ public sealed class LuaMod : IDisposable
             return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
         var entities = Entities;
         if (typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base))
-            return new LuaObject(new LuaEntityCalls(entities), this);
+            return new LuaObject(entities.Base, this);
         var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
             Started(_services), [], types: [type])[0];
         return instance is null ? null : new LuaObject(instance, this);
@@ -296,12 +296,14 @@ public sealed class LuaMod : IDisposable
         return Stop;
     }
 
-    internal LuaSelection? Subscription(object target, string name)
+    internal object? SpecialMember(object target, string name)
     {
         if (target is INetworkedEvents && name == "On")
             return new LuaSelection(value => new Func<object, object, LuaTable?, Action>(
                 (stage, function, options) => On(value, stage, function, options)));
-        if (target is LuaEntityCalls && name is "OnCreated" or "OnDeleted")
+        if (target is IEntitiesBase && name == nameof(ILuaEntities.Query))
+            return new LuaBoundMethod(Entities, name, []);
+        if (target is IEntitiesBase && name is "OnCreated" or "OnDeleted")
             return new LuaSelection(value => new Func<object, Action>(function =>
             {
                 var type = LuaReading.TypeOf(value, name);

@@ -27,21 +27,12 @@ internal static class LuaDelegates
         if (returns == typeof(void))
             return null;
 
-        return LuaValues.ToCSharp(result, returns, out var converted) is not null
+        return LuaValues.TryConvert(result, returns, out var converted)
             ? converted
             : throw new InvalidCastException($"The function has to return a {returns.Name}, and returned {LuaValues.Shown(result)}");
     }
 
     /// <summary>The function's first result. It gets the arguments as a script takes them.</summary>
     public static object? Invoke(object function, params object?[] arguments)
-    {
-        if (function is Delegate named)
-        {
-            var parameters = named.GetType().GetMethod("Invoke")!.GetParameters();
-            if (parameters.Length < arguments.Length && !parameters.Any(parameter => parameter.ParameterType == typeof(object[])))
-                arguments = arguments[..parameters.Length];
-        }
-
-        return new LuaResult(Neo.IronLua.Lua.RtInvoke(function, [.. arguments.Select(LuaValues.ToLua)]))[0];
-    }
+        => ((LuaResult)Neo.IronLua.Lua.RtInvoke(function, [.. arguments.Select(LuaValues.ToLua)]))[0];
 }

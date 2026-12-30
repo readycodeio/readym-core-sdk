@@ -6,20 +6,6 @@ using ReadyM.SDK.Chunks;
 
 namespace ReadyM.SDK.Lua;
 
-/// <summary>
-/// What a script gets for IEntities. Here is what C# has in a form Lua cannot hold; the rest is called on IEntities itself.
-/// </summary>
-internal sealed class LuaEntityCalls(ILuaEntities entities)
-{
-    public IEntitiesBase Entities => entities.Base;
-
-    /// <summary>Keep the shape types until the loop selects a chunk walk or a snapshot.</summary>
-    public LuaQuery Query(params Type[] shapes)
-        => shapes.Length > 0 && shapes.All(shape => shape.IsAssignableTo(typeof(IArchetypeQueryable)))
-            ? new LuaQuery(entities, shapes, null, null)
-            : throw new ArgumentException($"Query takes shapes, got ({string.Join(", ", shapes.Select(shape => shape.Name))})");
-}
-
 /// <summary>A query a script loops over. It runs when a loop starts, so one kept is run again by the next loop.</summary>
 internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable
 {
@@ -55,7 +41,7 @@ internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes
     };
 
     private static T Narrowing<T>(object? value, object by) where T : struct
-        => value is not null && LuaValues.ToCSharp(value, typeof(T), out var converted) is not null
+        => value is not null && LuaValues.TryConvert(value, typeof(T), out var converted)
             ? (T)converted!
             : throw new ArgumentException($"{by} takes a {typeof(T).Name}, got {LuaValues.Shown(value)}");
 

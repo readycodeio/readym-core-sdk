@@ -55,9 +55,6 @@ internal sealed class LuaMembers
 
     public Type Type { get; }
 
-    /// <summary>Whether the type itself has it, by its C# name.</summary>
-    public bool HasOwn(string name) => Value(name) is not null || Methods(name).Count > 0;
-
     internal EventInfo? Event(string name) => Value(name) as EventInfo;
 
     public static LuaMembers Of(Type type) => All.GetOrAdd(type, one => new LuaMembers(one));
@@ -124,11 +121,13 @@ internal sealed class LuaMembers
 
     public object? Call(object target, string name, object?[] arguments, Type[]? types = null, bool readOutputs = false)
     {
-        if (target is LuaEntityCalls entities && name == nameof(LuaEntityCalls.Query))
+        if (target is ILuaEntities entities && name == nameof(ILuaEntities.Query))
         {
             if (arguments.Length != 0)
                 throw new ArgumentException("Use entities.Query[Shape]()");
-            return entities.Query(types ?? []);
+            return types is { Length: > 0 } && types.All(shape => shape.IsAssignableTo(typeof(IArchetypeQueryable)))
+                ? new LuaQuery(entities, types, null, null)
+                : throw new ArgumentException("Query takes entity shapes in brackets");
         }
 
         if (Methods(name) is { Count: > 0 } own)
