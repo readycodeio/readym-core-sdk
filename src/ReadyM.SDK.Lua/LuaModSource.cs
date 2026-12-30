@@ -132,10 +132,6 @@ internal static class LuaModSource
         foreach (var rpc in contracts)
             LuaRpcSource.Handlers(source, ns, rpc);
 
-        // The loader scans what the entry's assembly references, and nothing else in it names the common one
-        if (declarations.FirstOrDefault() is { } common)
-            source.AppendLine($"internal static class LuaCommon {{ public static readonly global::System.Type Declared = typeof({Name(ns, common)}); }}");
-
         return source.ToString();
     }
 

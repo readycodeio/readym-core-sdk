@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
+using Microsoft.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 using ReadyM.SDK.Events;
 
@@ -22,50 +23,60 @@ public static class LuaMods
 
     internal static LuaTypes? TypesOf(string id) => Loaded.GetValueOrDefault(id);
 
-    /// <summary>
-    /// Builds the mod in the folder, if it is a Lua one. sdk: the assemblies this side's mods are written against;
-    /// loaded: the mods loaded before it, whose types it may name.
-    /// </summary>
-    /// <param name="side">Server or Client, as SdkRuntime says it.</param>
-    /// <exception cref="ModBuildException">What it declared does not compile.</exception>
-    public static bool Build(
-        string id, string folder, string side, IReadOnlyList<Assembly> sdk, IReadOnlyList<Assembly> loaded, ILogger logger)
+    /// <summary>Build a Lua entry and its optional common assembly, or return null for a precompiled package.</summary>
+    public static (Assembly Entry, Assembly? Common)? Build(
+        ModCompiler compiler, string id, string folder, string side, IReadOnlyList<Assembly> sdk, IReadOnlyList<Assembly> loaded, ILogger logger)
     {
         if (!File.Exists(Path.Combine(folder, "common.lua")) && !File.Exists(Path.Combine(folder, side.ToLowerInvariant() + ".lua")))
-            return false;
+            return null;
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         LuaMembers.AddFrom(LuaTypes.WithReferences([.. sdk, .. loaded]));
         var mod = new LuaMod(id, folder, LuaTypes.OfTheSdk(sdk, loaded), logger);
-        mod.Declare();
-        var ran = System.Diagnostics.Stopwatch.GetElapsedTime(started);
-
-        var ns = string.Concat(id.Select(c => char.IsLetterOrDigit(c) || c == '.' ? c : '_'));
-        var context = AssemblyLoadContext.GetLoadContext(sdk[0])!;
-        var core = new[] { typeof(LuaMods).Assembly };
-        var common = Path.Combine(folder, ns + ".Common.dll");
-        var references = ModCompiler.ReferencesOf(context, [.. core, .. sdk, .. loaded]);
-
-        if (mod.Declared.Count > 0)
+        try
         {
-            // Built alike on both sides, so without either's half of the SDK
-            var both = loaded.Where(assembly => !References(assembly, sdk)).ToList();
-            ModCompiler.Compile(common, "Common", [LuaModSource.Types(ns, mod.Declared)], ModCompiler.ReferencesOf(context, [.. core, .. both]), logger);
-            references.Add(common);
+            mod.Declare();
+            var ran = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+            var ns = NamespaceOf(id);
+            var references = compiler.ReferencesOf([typeof(LuaMods).Assembly, .. sdk, .. loaded]);
+            // Compile both images before loading either. A failed side must leave no orphan common types.
+            var common = CompileCommon(compiler, ns, mod, loaded.Where(assembly => !References(assembly, sdk)), logger);
+            var shared = common is null ? null : MetadataReference.CreateFromImage(common);
+            if (shared is not null)
+                references.Add(shared);
+            var image = ModCompiler.Compile($"{ns}.{side}", side, [LuaModSource.Mod(ns, id, side, mod.Declared)], references, logger);
+            var declarations = common is null ? null : compiler.Load(common, shared);
+            var entry = compiler.Load(image);
+
+            Built[id] = mod;
+            logger.LogInformation("Built the Lua mod {Id}: common.lua ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
+                ran.TotalMilliseconds, (System.Diagnostics.Stopwatch.GetElapsedTime(started) - ran).TotalMilliseconds);
+            return (entry, declarations);
         }
-        else
+        catch
         {
-            // What an earlier version declared would load with the mod
-            File.Delete(common);
+            mod.Dispose();
+            throw;
         }
-
-        ModCompiler.Compile(Path.Combine(folder, $"{ns}.{side}.dll"), side, [LuaModSource.Mod(ns, id, side, mod.Declared)], references, logger);
-
-        Built[id] = mod;
-        logger.LogInformation("Built the Lua mod {Id}: common.lua ran in {Ran:F0} ms, its build took {Built:F0} ms", id,
-            ran.TotalMilliseconds, (System.Diagnostics.Stopwatch.GetElapsedTime(started) - ran).TotalMilliseconds);
-        return true;
     }
+
+    /// <summary>Load only the common schema for a peer that does not run the mod's side script.</summary>
+    public static Assembly LoadCommon(string id, string folder, IReadOnlyList<Assembly> sdk, ILogger logger)
+    {
+        var compiler = new ModCompiler(AssemblyLoadContext.GetLoadContext(sdk[0])!);
+        using var mod = new LuaMod(id, folder, LuaTypes.OfTheSdk(sdk, []), logger);
+        mod.Declare();
+        var image = CompileCommon(compiler, NamespaceOf(id), mod, sdk, logger)
+            ?? throw new ModBuildException($"{id} declared no common types");
+        return compiler.Load(image);
+    }
+
+    private static string NamespaceOf(string id)
+        => string.Concat(id.Select(c => char.IsLetterOrDigit(c) || c == '.' ? c : '_'));
+
+    private static byte[]? CompileCommon(ModCompiler compiler, string ns, LuaMod mod, IEnumerable<Assembly> shared, ILogger logger)
+        => mod.Declared.Count == 0 ? null : ModCompiler.Compile($"{ns}.Common", "Common", [LuaModSource.Types(ns, mod.Declared)],
+            compiler.ReferencesOf([typeof(LuaMods).Assembly, .. shared]), logger);
 
     /// <summary>Once a mod's assemblies are loaded, in whatever language it is: each type a script declared gets its C# one.</summary>
     public static void Bind(string id, IReadOnlyCollection<Assembly> assemblies)

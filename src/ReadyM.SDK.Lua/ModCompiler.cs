@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,29 +10,46 @@ using Microsoft.Extensions.Logging;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>C# into a mod's assembly, with the SDK's generators and analyzers, as a mod author's own build does it.</summary>
-public static class ModCompiler
+public sealed class ModCompiler(AssemblyLoadContext context)
 {
-    /// <summary>
-    /// Skipped when the file was built from the same C#, references and generators: a change inside a script's functions
-    /// changes none of them. So a second start loads what the first built, without the compiler.
-    /// </summary>
-    public static void Compile(
-        string path, string side, IReadOnlyList<string> sources, IReadOnlyCollection<string> references, ILogger logger)
-    {
-        var keyFile = path + ".key";
-        var key = KeyOf(side, sources, references);
-        if (File.Exists(path) && File.Exists(keyFile) && File.ReadAllText(keyFile) == key)
-            return;
+    // One load pass. Later mods can compile against earlier mods even when they have no path.
+    private readonly Dictionary<Assembly, MetadataReference> _generated = new();
+    private readonly Dictionary<string, MetadataReference> _files = new(StringComparer.Ordinal);
 
+    internal Assembly Load(byte[] image, MetadataReference? reference = null)
+    {
+        using var stream = new MemoryStream(image, writable: false);
+        // The relay can start several worlds in one CLR. They must share the same component types.
+        // Reuse only an identical deterministic build. A changed schema needs a new load context.
+        using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
+        var metadata = pe.GetMetadataReader();
+        var id = metadata.GetGuid(metadata.GetModuleDefinition().Mvid);
+        var name = metadata.GetString(metadata.GetAssemblyDefinition().Name);
+        var assembly = context.Assemblies.FirstOrDefault(a => string.Equals(a.GetName().Name, name, StringComparison.OrdinalIgnoreCase));
+        if (assembly is null)
+        {
+            stream.Position = 0;
+            assembly = context.LoadFromStream(stream);
+        }
+        else if (assembly.ManifestModule.ModuleVersionId != id)
+            throw new ModBuildException($"{name} has already loaded with different declarations. Restart the host to change them.");
+        _generated.Add(assembly, reference ?? MetadataReference.CreateFromImage(image));
+        return assembly;
+    }
+
+    /// <summary>Emit a managed image without creating any files. The caller chooses its load context.</summary>
+    public static byte[] Compile(
+        string name, string side, IReadOnlyList<string> sources, IEnumerable<MetadataReference> references, ILogger logger)
+    {
         var options = new CSharpParseOptions(LanguageVersion.Preview);
         var compilation = CSharpCompilation.Create(
-            Path.GetFileNameWithoutExtension(path),
+            name,
             sources.Select((source, i) => CSharpSyntaxTree.ParseText(source, options, $"Lua{i}.cs")),
-            references.Select(reference => MetadataReference.CreateFromFile(reference)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true,
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, deterministic: true,
                 optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
 
-        var runtime = new SdkRuntimeOption(side, Path.GetFileNameWithoutExtension(path));
+        var runtime = new SdkRuntimeOption(side, name);
         var driver = CSharpGeneratorDriver.Create(OfTheSdk<GeneratorAttribute, IIncrementalGenerator>().Select(one => one.AsSourceGenerator()),
                 parseOptions: options, optionsProvider: runtime)
             .RunGeneratorsAndUpdateCompilation(compilation, out var completed, out _);
@@ -39,7 +58,6 @@ public static class ModCompiler
         var problems = driver.GetRunResult().Results.Where(result => result.Exception is not null)
             .Select(result => $"{result.Generator.GetGeneratorType().Name}: {result.Exception}").ToList();
 
-        // Written whole or not at all: a half-written dll would be loaded next time
         using var image = new MemoryStream();
         var emitted = completed.Emit(image);
 
@@ -49,23 +67,11 @@ public static class ModCompiler
         var said = driver.GetRunResult().Diagnostics.Concat(emitted.Diagnostics).Concat(analyzed).ToList();
         problems.AddRange(said.Where(one => one.Severity == DiagnosticSeverity.Error).Select(one => one.ToString()).Distinct());
         foreach (var warning in said.Where(one => one.Severity == DiagnosticSeverity.Warning && one.Id.StartsWith("READYM", StringComparison.Ordinal)))
-            logger.LogWarning("{Assembly}: {Warning}", Path.GetFileName(path), warning.ToString());
+            logger.LogWarning("{Assembly}: {Warning}", name, warning.ToString());
         if (problems.Count > 0)
-            throw new ModBuildException($"{Path.GetFileName(path)}: {string.Join(Environment.NewLine, problems)}");
+            throw new ModBuildException($"{name}: {string.Join(Environment.NewLine, problems)}");
 
-        File.WriteAllBytes(path, image.ToArray());
-        File.WriteAllText(keyFile, key);
-    }
-
-    private static string KeyOf(string side, IEnumerable<string> sources, IEnumerable<string> references)
-    {
-        var key = new System.Text.StringBuilder().AppendLine(side).AppendLine(typeof(ModCompiler).Module.ModuleVersionId.ToString())
-            .AppendLine(Assembly.Load("ReadyM.Api.Generators").ManifestModule.ModuleVersionId.ToString());
-        foreach (var file in references.Order(StringComparer.Ordinal).Select(path => new FileInfo(path)))
-            key.AppendLine($"{file.Name} {file.Length} {file.LastWriteTimeUtc.Ticks}");
-        foreach (var source in sources)
-            key.AppendLine(source);
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key.ToString())));
+        return image.ToArray();
     }
 
     /// <summary>Every generator, or analyzer, the SDK's package has, as a C# mod's build runs them.</summary>
@@ -74,24 +80,38 @@ public static class ModCompiler
             .Where(type => type.IsDefined(typeof(TAttribute), inherit: false) && type.IsAssignableTo(typeof(T)))
             .Select(type => (T)Activator.CreateInstance(type, nonPublic: true)!);
 
-    /// <summary>The files of the roots and of all they reference, each assembly once.</summary>
-    public static HashSet<string> ReferencesOf(AssemblyLoadContext context, IEnumerable<Assembly> roots)
+    /// <summary>One metadata reference per assembly name, whether installed or generated by this pass.</summary>
+    internal List<MetadataReference> ReferencesOf(IEnumerable<Assembly> roots)
     {
-        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var references = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
         var pending = new Queue<Assembly>(roots.Append(typeof(object).Assembly));
 
-        // What the generated code names without the SDK referencing it is still the framework's
+        MetadataReference FromFile(string path)
+        {
+            if (!_files.TryGetValue(path, out var reference))
+                _files.Add(path, reference = MetadataReference.CreateFromFile(path));
+            return reference;
+        }
+
+        // Generators can mention framework types that no mod or SDK assembly references directly.
         foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "*.dll"))
             if (Path.GetFileName(file) is var name && (name.StartsWith("System.", StringComparison.Ordinal) || name is "mscorlib.dll" or "netstandard.dll")
                 && !name.Contains("Native", StringComparison.Ordinal))
-                files.TryAdd(Path.GetFileNameWithoutExtension(file), file);
+                references.TryAdd(Path.GetFileNameWithoutExtension(file), FromFile(file));
 
         while (pending.TryDequeue(out var assembly))
         {
-            if (assembly.Location.Length == 0 || !files.TryAdd(assembly.GetName().Name!, assembly.Location))
+            var name = assembly.GetName().Name!;
+            if (references.ContainsKey(name))
+                continue;
+            if (_generated.TryGetValue(assembly, out var image))
+                references.Add(name, image);
+            else if (!assembly.IsDynamic && assembly.Location.Length > 0)
+                references.Add(name, FromFile(assembly.Location));
+            else
                 continue;
 
-            foreach (var reference in assembly.GetReferencedAssemblies().Where(reference => !files.ContainsKey(reference.Name!)))
+            foreach (var reference in assembly.GetReferencedAssemblies().Where(reference => !references.ContainsKey(reference.Name!)))
             {
                 try
                 {
@@ -104,7 +124,7 @@ public static class ModCompiler
             }
         }
 
-        return [.. files.Values];
+        return [.. references.Values];
     }
 
     /// <summary>Build properties for the SDK generators, including the managed server companion assembly.</summary>
@@ -120,7 +140,7 @@ public static class ModCompiler
         {
             public override bool TryGetValue(string key, out string value)
             {
-                // The Lua loader emits X.Server.dll alongside X.Common.dll.
+                // The generated common and server assemblies share a name prefix.
                 if (key == "build_property.SdkServerCompanion" && side == "Common" && assemblyName.EndsWith(".Common", StringComparison.Ordinal))
                 {
                     value = assemblyName[..^".Common".Length] + ".Server";
