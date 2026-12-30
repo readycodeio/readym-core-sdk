@@ -32,6 +32,8 @@ public sealed class LuaMod : IDisposable
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
     private bool _declaring;
+    private bool _client;
+    private bool _detached;
     private LuaSeeding? _seeding;
     private readonly Dictionary<string, LuaRpc> _contracts = new(StringComparer.Ordinal);
 
@@ -110,6 +112,7 @@ public sealed class LuaMod : IDisposable
     public void Start(IDependencyResolver services, ILuaEntities entities, string file)
     {
         (_services, _entities) = (services, entities);
+        _client = file == "client";
         if (file == "server")
             _seeding = new LuaSeeding(this);
         if (!File.Exists(PathOf(file)))
@@ -121,6 +124,8 @@ public sealed class LuaMod : IDisposable
             _schedule = services.Resolve<ServiceSchedule>();
             foreach (var service in _own.Values)
                 _schedule.Add(service);
+            if (_client && _own.Values.Any(s => s.Order.Before.Length != 0 || s.Order.After.Length != 0))
+                _schedule.ValidateOrder();
         }
         catch
         {
@@ -131,13 +136,15 @@ public sealed class LuaMod : IDisposable
 
     internal string Directory => _folder;
 
+    internal ILogger Logger => _logger;
+
     internal ILuaEntities Entities => Started(_entities);
 
     internal LuaService Service(string name, LuaTable? options)
     {
         Started(_services);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        var service = new LuaService(Id, name, options);
+        var service = new LuaService(this, name, options);
         if (!_own.TryAdd(name, service))
             throw new ArgumentException($"{Id} already declares service {name}");
         try
@@ -152,8 +159,28 @@ public sealed class LuaMod : IDisposable
         }
     }
 
+    // A client hook can run long after Init, including during Unreal startup or an ECS update.
+    // Leave the rest of the client running. On the server each caller logs it and goes on, as for a C# handler.
+    internal bool InvokeHandler(object function, params object?[] arguments)
+    {
+        try
+        {
+            LuaDelegates.Invoke(function, arguments);
+            return true;
+        }
+        catch (Exception ex) when (_client)
+        {
+            _logger.LogError(ex, "[{Mod}] client callback failed. Stopping this mod.", Id);
+            Detach();
+            return false;
+        }
+    }
+
     private void Detach()
     {
+        if (_detached)
+            return;
+        _detached = true;
         foreach (var service in _own.Values.Reverse())
             _schedule?.Remove(service);
         _own.Clear();
@@ -270,7 +297,7 @@ public sealed class LuaMod : IDisposable
 
     private static T Started<T>(T? given) where T : class
         => given ?? throw new InvalidOperationException(
-            "common.lua and the files it requires run before the game's services exist: do this in server.lua or a file it requires.");
+            "common.lua and the files it requires run before the game's services exist: do this in server.lua or client.lua, or a file it requires.");
 
     private T Declare<T>(string what, T declared) where T : LuaDeclared
     {
@@ -312,8 +339,18 @@ public sealed class LuaMod : IDisposable
                 CheckFunction(function);
                 return Track(Started(_services).Resolve<EntityHandlerRegistry>().Watch(name == "OnCreated", handle =>
                 {
-                    if (LuaGenerics.As(handle, type) is { } shape)
-                        LuaDelegates.Invoke(function, shape);
+                    if (LuaGenerics.As(handle, type) is not { } shape)
+                        return;
+
+                    try
+                    {
+                        InvokeHandler(function, shape);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "{Event} handler for {Shape} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
+                            name, type.Name, Id, handle.Id);
+                    }
                 }));
             }));
         return null;
@@ -335,6 +372,11 @@ public sealed class LuaMod : IDisposable
         CheckFunction(function);
         if (options?["After"] is not (null or string))
             throw new ArgumentException("After takes a mod id");
-        return Track(handlers.Add(whenToRun, function, options?["After"] as string));
+        if (options?["SkipOnRaisingClient"] is not (null or bool))
+            throw new ArgumentException("SkipOnRaisingClient takes a boolean");
+        var skip = options?["SkipOnRaisingClient"] is true;
+        if (skip && whenToRun != Stage.Apply)
+            throw new ArgumentException("SkipOnRaisingClient only applies to Stage.Apply");
+        return Track(handlers.Add(whenToRun, function, options?["After"] as string, skip));
     }
 }

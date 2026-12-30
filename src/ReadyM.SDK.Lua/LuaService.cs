@@ -5,11 +5,11 @@ using ReadyM.SDK.Services;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>One table holds the methods and state for the whole lifetime of a service.</summary>
-internal sealed class LuaService(string mod, string name, LuaTable? options) : LuaTable, IScriptService
+internal sealed class LuaService(LuaMod mod, string name, LuaTable? options) : LuaTable, IScriptService
 {
     private bool _started;
     private bool _disposed;
-    public ServiceKey Key { get; } = new(null, mod, name);
+    public ServiceKey Key { get; } = new(null, mod.Id, name);
     public ServiceSwitch Switch { get; } = new();
     public (int Priority, ServiceKey[] Before, ServiceKey[] After) Order { get; } =
         (Priority(options?["Priority"]), Targets(options, "Before"), Targets(options, "After"));
@@ -41,7 +41,8 @@ internal sealed class LuaService(string mod, string name, LuaTable? options) : L
             return;
         _started = true;
         CallHook("Start");
-        Switched(true);
+        if (!_disposed)
+            Switched(true);
     }
 
     public void Switched(bool enabled) => CallHook(enabled ? "OnEnabled" : "OnDisabled");
@@ -49,22 +50,22 @@ internal sealed class LuaService(string mod, string name, LuaTable? options) : L
     public void Update(in UpdateTime time)
     {
         if (_started && !_disposed && Switch.On && this["Update"] is { } function)
-            LuaDelegates.Invoke(function, this, time);
+            mod.InvokeHandler(function, this, time);
     }
 
     private void CallHook(string hook)
     {
         if (this[hook] is { } function)
-            LuaDelegates.Invoke(function, this);
+            mod.InvokeHandler(function, this);
     }
 
     public void Stop()
     {
-        if (!_disposed && _started)
-        {
-            _disposed = true;
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (_started)
             CallHook("Stop");
-        }
     }
 
     internal static LuaTable Switches(ServiceSwitchboard board) => new()

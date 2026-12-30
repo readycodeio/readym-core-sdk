@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Events;
 
@@ -5,7 +6,7 @@ namespace ReadyM.SDK.Lua;
 
 internal interface ILuaEventHandlers
 {
-    Action Add(Stage stage, object function, string? after);
+    Action Add(Stage stage, object function, string? after, bool skipOnRaisingClient);
     void Clear();
 }
 
@@ -13,9 +14,10 @@ internal interface ILuaEventHandlers
 internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHandlers<T>, ILuaEventHandlers, IChangingEventOrder
     where T : struct, INetworkedEvent
 {
-    private sealed class Registration(object function, string? after)
+    private sealed class Registration(object function, string? after, bool skipOnRaisingClient)
     {
         public object Function => function;
+        public bool SkipOnRaisingClient => skipOnRaisingClient;
         public string? After => after;
     }
 
@@ -24,9 +26,9 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHan
     public IReadOnlyList<string> After { get; private set; } = [];
     public event Action? OrderChanged;
 
-    public Action Add(Stage stage, object function, string? after)
+    public Action Add(Stage stage, object function, string? after, bool skipOnRaisingClient)
     {
-        var row = new Registration(function, after);
+        var row = new Registration(function, after, skipOnRaisingClient);
         var index = (int)stage;
         var before = _stages[index];
         _stages[index] = [.. before, row];
@@ -67,14 +69,30 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHan
     {
         foreach (var row in _stages[(int)stage])
         {
-            if (stage == Stage.Filter)
+            if (row.SkipOnRaisingClient && context.IsRaisingClient)
+                continue;
+            try
             {
-                using var view = new LuaEventView<T>(networkEvent);
-                LuaDelegates.Invoke(row.Function, view, context);
-                networkEvent = view.Result;
+                if (stage == Stage.Filter)
+                {
+                    using var view = new LuaEventView<T>(networkEvent);
+                    if (!mod.InvokeHandler(row.Function, view, context))
+                        return;
+                    networkEvent = view.Result;
+                }
+                else if (!mod.InvokeHandler(row.Function, networkEvent, context))
+                    return;
             }
-            else
-                LuaDelegates.Invoke(row.Function, networkEvent, context);
+            catch (Exception ex)
+            {
+                var decides = stage is Stage.Validate or Stage.Filter;
+                mod.Logger.LogError(ex, "Event handler of mod '{Mod}' threw at Stage.{Stage} of {Event} from {Origin}, {Consequence}",
+                    mod.Id, stage, typeof(T).Name, context.Origin, decides ? "the event is refused" : "it is skipped for this event");
+
+                // An event that a handler failed to check is refused, as if the handler had refused it
+                if (decides)
+                    context.Cancel();
+            }
             if (stage is Stage.Validate or Stage.Filter && context.IsCancelled)
                 return;
         }

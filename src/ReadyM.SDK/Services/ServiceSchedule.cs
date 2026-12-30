@@ -87,10 +87,14 @@ internal sealed class ServiceSchedule(ServiceSwitchboard switches, ILogger logge
 
     public void SealStartup() => _ordered ??= Sort();
 
-    private List<IUpdatingService> Sort() => ServiceOrdering.Sort(
+    // Check a client's constraints while Init can still roll back the offending script.
+    // Other mods may still supply a missing target. Only warn when the full schedule is sealed.
+    internal void ValidateOrder() => Sort(warnUnknown: false);
+
+    private List<IUpdatingService> Sort(bool warnUnknown = true) => ServiceOrdering.Sort(
         _services.Values.OfType<IUpdatingService>().ToList(), ServiceKey.Of,
         service => _orders[ServiceKey.Of(service)], key => key.Name,
-        (named, by) => logger.LogWarning("{Service} orders its update against {Named}, which updates nothing here, so the constraint is ignored. The mod declaring it is probably not installed.", by.Name, named.Name));
+        warnUnknown ? (named, by) => logger.LogWarning("{Service} orders its update against {Named}, which updates nothing here, so the constraint is ignored. The mod declaring it is probably not installed.", by.Name, named.Name) : null);
 
     public int StartScripts()
     {
