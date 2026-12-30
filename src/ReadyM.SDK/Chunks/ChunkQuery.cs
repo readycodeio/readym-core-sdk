@@ -60,6 +60,7 @@ public readonly ref struct ChunkQuery<TView>
         public readonly TView Current => _chunk.At(_index);
 
         /// <summary>Walks entities within a chunk, and binds the next chunk when one runs out.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public bool MoveNext()
         {
             if (_buffer is null)

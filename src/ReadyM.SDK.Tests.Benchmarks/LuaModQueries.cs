@@ -40,7 +40,9 @@ internal sealed class LuaModQueries : ILuaEntities, IDisposable
     {
         // Keeping a query in a local selects the ordinary iterator on the same adapter.
         var body = snapshot ? function.Replace("for hero in entities.Query[Hero]() do",
-            "local query = entities.Query[Hero]() for hero in query do") : function;
+            "local query = entities.Query[Hero]() for hero in query do")
+            .Replace("for hero, stamina in entities.Query[Hero, Stamina]() do",
+                "local query = entities.Query[Hero, Stamina]() for hero, stamina in query do") : function;
         var run = (T)_mod.RunForTests("local entities = inject(Entities) return " + body)[0];
         var before = _snapshots;
         run.DynamicInvoke();

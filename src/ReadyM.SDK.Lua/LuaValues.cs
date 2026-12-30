@@ -105,12 +105,18 @@ internal static class LuaValues
         return made;
     }
 
-    public static void Set(object target, MemberInfo member, object? value)
+    internal static object? ConvertMember(MemberInfo member, object? value)
     {
         var type = member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
         if (!TryConvert(value, type, out var converted))
             throw new ArgumentException($"{member.DeclaringType!.Name}.{member.Name} is a {type.Name}, got {Shown(value)}");
 
+        return converted;
+    }
+
+    public static void Set(object target, MemberInfo member, object? value)
+    {
+        var converted = ConvertMember(member, value);
         if (member is PropertyInfo settable)
             settable.SetValue(target, converted, BindingFlags.DoNotWrapExceptions, null, null, null);
         else

@@ -7,7 +7,7 @@ using ReadyM.SDK.Chunks;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>A query a script loops over. It runs when a loop starts, so one kept is run again by the next loop.</summary>
-internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable, ILuaEnumerable
+internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable, ILuaRowEnumerable
 {
     public bool Matches(Type[] expected) => scope is null && dimension is null &&
         entities.Base is IChunkQueryProvider && shapes.SequenceEqual(expected);
@@ -19,18 +19,46 @@ internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes
 
     public LuaQuery InDimension(DimensionId inside) => Narrowed(null, inside);
 
-    IEnumerator IEnumerable.GetEnumerator()
-    {
-        // Query already collected the handles. Only a multi-shape query has more matches
-        // to capture before the loop body can create or delete entities.
-        var rows = LuaGenerics.Query(entities, shapes[0], scope, dimension);
-        if (shapes.Count == 1)
-            return rows.Select(row => new LuaResult(LuaValues.ToLua(row))).GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => Snapshot(reuseResult: false);
 
-        return rows.Select(entity => shapes.Skip(1).Select(other => LuaGenerics.As(entity, other)).Prepend(entity).ToArray())
-            .Where(found => !found.Contains(null))
-            .Select(found => new LuaResult([.. found.Select(LuaValues.ToLua)]))
-            .ToList().GetEnumerator();
+    IEnumerator<LuaResult> ILuaRowEnumerable.GetLuaRows() => Snapshot(reuseResult: true);
+
+    private IEnumerator<LuaResult> Snapshot(bool reuseResult)
+    {
+        var rows = LuaGenerics.Query(entities, shapes[0], scope, dimension);
+        LuaGenerics.Projection[] others = shapes.Count == 1 ? [] : [.. shapes.Skip(1).Select(LuaGenerics.Project)];
+        // Freeze membership before any script can change the world. The handles themselves
+        // stay live, so construct secondary shapes only for rows the loop actually visits.
+        if (others.Length != 0)
+            rows.RemoveAll(row =>
+            {
+                var handle = ((IArchetypeQueryable)row).Handle;
+                foreach (var other in others)
+                    if (!handle.Has(other.Components))
+                        return true;
+                return false;
+            });
+
+        return Walk(rows, others, reuseResult);
+    }
+
+    private static IEnumerator<LuaResult> Walk(List<object> rows, LuaGenerics.Projection[] others, bool reuseResult)
+    {
+        var result = new LuaResult(new object[1 + others.Length]);
+        var slots = result.Values;
+        foreach (var row in rows)
+        {
+            slots[0] = new LuaObject(row);
+            if (others.Length != 0)
+            {
+                var handle = ((IArchetypeQueryable)row).Handle;
+                for (var i = 0; i < others.Length; i++)
+                    slots[i + 1] = others[i].Wrap(handle);
+            }
+
+            // Only Lua copies the slots before advancing. CLR callers can retain the result itself.
+            yield return reuseResult ? result : new LuaResult(slots);
+        }
     }
 
     protected override object OnIndex(object key) => key switch

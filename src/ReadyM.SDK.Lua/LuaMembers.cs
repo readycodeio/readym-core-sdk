@@ -202,6 +202,9 @@ internal sealed class LuaMembers
             || method.GetParameters().Length is var count
                 && (method.Name.StartsWith("get_", StringComparison.Ordinal) && count == 1 || method.Name.StartsWith("set_", StringComparison.Ordinal) && count == 2);
 
+    internal static bool CanWriteShapeProperty(PropertyInfo property)
+        => property.SetMethod is { IsPublic: true } setter && !IsInitOnly(setter) && IsReadOnly(setter);
+
     private static bool IsReadOnly(MethodInfo? setter)
         => setter is not null && (setter.IsDefined(typeof(IsReadOnlyAttribute)) || setter.DeclaringType!.IsDefined(typeof(IsReadOnlyAttribute)));
 

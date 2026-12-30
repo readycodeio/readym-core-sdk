@@ -16,8 +16,8 @@ public class LuaQueryBenchmarks
     [Params(20_000)]
     public int Entities { get; set; }
 
-    private Func<double> _direct = null!, _snapshot = null!, _dynamicSum = null!, _pair = null!;
-    private Func<LuaTable> _retain = null!, _retainSnapshot = null!;
+    private Func<double> _direct = null!, _snapshot = null!, _dynamicSum = null!, _pair = null!, _pairSnapshot = null!;
+    private Func<LuaTable> _retain = null!, _retainSnapshot = null!, _append = null!;
     private const string Row = "ReadyM.SDK.Tests.Benchmarks.HeroRow";
 
     private FakeRelay _relay = null!;
@@ -58,13 +58,15 @@ public class LuaQueryBenchmarks
         _direct = _mod.Compile<Func<double>>(sumCode);
         _snapshot = _mod.Compile<Func<double>>(sumCode, snapshot: true);
         _dynamicSum = _mod.Compile<Func<double>>(sumCode.Replace("local n : double", "local n"));
-        _pair = _mod.Compile<Func<double>>("""
+        const string pair = """
             function() : double
                 local n : double = 0.0
                 for hero, stamina in entities.Query[Hero, Stamina]() do n = n + stamina.Endurance end
                 return n
             end
-            """);
+            """;
+        _pair = _mod.Compile<Func<double>>(pair);
+        _pairSnapshot = _mod.Compile<Func<double>>(pair, snapshot: true);
         const string retain = """
             function() : Neo.IronLua.LuaTable
                 local saved = {}
@@ -80,8 +82,17 @@ public class LuaQueryBenchmarks
             """;
         _retain = _mod.Compile<Func<LuaTable>>(retain);
         _retainSnapshot = _mod.Compile<Func<LuaTable>>(retain, snapshot: true);
+        _append = _mod.Compile<Func<LuaTable>>("""
+            function() : Neo.IronLua.LuaTable
+                local saved = {}
+                for hero in entities.Query[Hero]() do
+                    if hero.Endurance == 0 then table.insert(saved, hero) end
+                end
+                return saved
+            end
+            """);
         var kept = CSharpRetain();
-        foreach (var table in new[] { _retain(), _retainSnapshot() })
+        foreach (var table in new[] { _retain(), _retainSnapshot(), _append() })
         {
             if (table.Length != kept.Count)
                 throw new InvalidOperationException($"Saved {table.Length} instead of {kept.Count} entities");
@@ -95,7 +106,7 @@ public class LuaQueryBenchmarks
         foreach (var (name, arm) in new (string, Func<double>)[]
                  {
                      (nameof(CSharpPair), CSharpPair), (nameof(ModDirect), ModDirect), (nameof(ModSnapshot), ModSnapshot),
-                     (nameof(ModUntypedSum), ModUntypedSum), (nameof(ModPair), ModPair),
+                     (nameof(ModUntypedSum), ModUntypedSum), (nameof(ModPair), ModPair), (nameof(ModPairSnapshot), ModPairSnapshot),
                      (nameof(CSharpIdentities), CSharpIdentities), (nameof(CSharpRow), CSharpRow), (nameof(LuaToday), LuaToday),
                      (nameof(LuaTodayTypedSum), LuaTodayTypedSum), (nameof(LuaCursorFor), LuaCursorFor), (nameof(LuaEnumerable), LuaEnumerable),
                      (nameof(LuaEnumerableTypedSum), LuaEnumerableTypedSum), (nameof(LuaTypedFor), LuaTypedFor), (nameof(LuaTypedWhile), LuaTypedWhile),
@@ -197,6 +208,8 @@ public class LuaQueryBenchmarks
     [Benchmark] public double ModSnapshot() => _snapshot();
     [Benchmark] public double ModUntypedSum() => _dynamicSum();
     [Benchmark] public double ModPair() => _pair();
+    [Benchmark] public double ModPairSnapshot() => _pairSnapshot();
+    [Benchmark] public LuaTable ModAppend() => _append();
     [Benchmark] public LuaTable ModRetain() => _retain();
     [Benchmark] public LuaTable ModRetainSnapshot() => _retainSnapshot();
 

@@ -3,6 +3,7 @@ using System.Dynamic;
 using System.Linq.Expressions;
 using System.Reflection;
 using Neo.IronLua;
+using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Lua;
 
@@ -16,6 +17,9 @@ namespace ReadyM.SDK.Lua;
 internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMetaObjectProvider, ILuaMethodProvider, ILuaValueProxy, ILuaEnumerable, IEquatable<LuaObject>
 {
     internal LuaMod? Owner => owner;
+
+    // The shape binder only unboxes this to a typed copy.
+    internal object Receiver => value;
 
     // Reflection can mutate a boxed receiver. Give every call its own copy of a value.
     public object Value => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
@@ -46,14 +50,44 @@ internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMe
     public DynamicMetaObject GetMetaObject(Expression parameter) => new LuaObjectBinding(parameter, this);
 }
 
-/// <summary>What ReadyLua compiles a script's use of a LuaObject to: a call by name.</summary>
+/// <summary>Bind shape properties at the call site and resolve other SDK members by name.</summary>
 internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
     : DynamicMetaObject(expression, BindingRestrictions.GetTypeRestriction(expression, typeof(LuaObject)), value)
 {
-    public override DynamicMetaObject BindGetMember(GetMemberBinder binder) => To(nameof(Get), Expression.Constant(binder.Name));
+    public override DynamicMetaObject BindGetMember(GetMemberBinder binder)
+        => ShapeProperty(binder.Name, null) ?? To(nameof(Get), Expression.Constant(binder.Name));
 
     public override DynamicMetaObject BindSetMember(SetMemberBinder binder, DynamicMetaObject value)
-        => To(nameof(Set), Expression.Constant(binder.Name), Object(value));
+        => ShapeProperty(binder.Name, value) ?? To(nameof(Set), Expression.Constant(binder.Name), Object(value));
+
+    private DynamicMetaObject? ShapeProperty(string name, DynamicMetaObject? assigned)
+    {
+        if (((LuaObject)Value!).Receiver is not IArchetypeQueryable shape)
+            return null;
+        var type = shape.GetType();
+        if (!type.IsValueType || type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance) is not { } property
+            || property.GetIndexParameters().Length != 0 || property.PropertyType.IsByRefLike || property.PropertyType.IsByRef
+            || property.PropertyType.IsPointer || property.PropertyType.IsFunctionPointer)
+            return null;
+
+        // A single call site may receive several different shapes, all wrapped as LuaObject.
+        var raw = Expression.Property(Expression.Convert(Expression, typeof(LuaObject)), nameof(LuaObject.Receiver));
+        var restrictions = Restrictions.Merge(BindingRestrictions.GetExpressionRestriction(Expression.TypeEqual(raw, type)));
+        var receiver = Expression.Convert(raw, type);
+        if (assigned is null)
+        {
+            if (property.GetMethod is not { IsPublic: true } getter)
+                return null;
+            var read = Expression.Convert(Expression.Call(receiver, getter), typeof(object));
+            return new DynamicMetaObject(Expression.Call(typeof(LuaValues), nameof(LuaValues.ToLua), null, read), restrictions);
+        }
+
+        if (!LuaMembers.CanWriteShapeProperty(property))
+            return null;
+        var converted = Expression.Call(typeof(LuaValues), nameof(LuaValues.ConvertMember), null, Expression.Constant(property), Object(assigned));
+        var write = Expression.Call(receiver, property.SetMethod!, Expression.Convert(converted, property.PropertyType));
+        return new DynamicMetaObject(Expression.Block(write, Object(assigned)), restrictions);
+    }
 
     public override DynamicMetaObject BindInvokeMember(InvokeMemberBinder binder, DynamicMetaObject[] args)
         => To(nameof(Call), Expression.Constant(binder.Name), Expression.NewArrayInit(typeof(object), args.Select(Object)));
