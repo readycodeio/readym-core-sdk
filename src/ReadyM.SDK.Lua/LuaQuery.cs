@@ -1,16 +1,14 @@
+using System.Collections;
 using Neo.IronLua;
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Entities;
 using ReadyM.SDK.Chunks;
 
 namespace ReadyM.SDK.Lua;
 
 /// <summary>A query a script loops over. It runs when a loop starts, so one kept is run again by the next loop.</summary>
-internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable
+internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes, Scope? scope, DimensionId? dimension) : LuaTable, ILuaEnumerable
 {
-    private IEnumerator<object?[]>? _walk;
-
     public bool Matches(Type[] expected) => scope is null && dimension is null &&
         entities.Base is IChunkQueryProvider && shapes.SequenceEqual(expected);
 
@@ -21,16 +19,18 @@ internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes
 
     public LuaQuery InDimension(DimensionId inside) => Narrowed(null, inside);
 
-    /// <summary>What Lua's for calls for each turn, with nil for the last value the first time.</summary>
-    protected override LuaResult OnCall(object[] args)
+    IEnumerator IEnumerable.GetEnumerator()
     {
-        if (args.Length < 2 || args[1] is null || _walk is null)
-            _walk = Found().GetEnumerator();
-        if (_walk.MoveNext())
-            return new LuaResult(_walk.Current);
+        // Query already collected the handles. Only a multi-shape query has more matches
+        // to capture before the loop body can create or delete entities.
+        var rows = LuaGenerics.Query(entities, shapes[0], scope, dimension);
+        if (shapes.Count == 1)
+            return rows.Select(row => new LuaResult(LuaValues.ToLua(row))).GetEnumerator();
 
-        _walk = null;
-        return new LuaResult([null]);
+        return rows.Select(entity => shapes.Skip(1).Select(other => LuaGenerics.As(entity, other)).Prepend(entity).ToArray())
+            .Where(found => !found.Contains(null))
+            .Select(found => new LuaResult([.. found.Select(LuaValues.ToLua)]))
+            .ToList().GetEnumerator();
     }
 
     protected override object OnIndex(object key) => key switch
@@ -48,10 +48,4 @@ internal sealed class LuaQuery(ILuaEntities entities, IReadOnlyList<Type> shapes
     private LuaQuery Narrowed(Scope? within, DimensionId? inside) => scope is null && dimension is null
         ? new LuaQuery(entities, shapes, within, inside)
         : throw new InvalidOperationException("A query is narrowed once, to a scope or to a dimension");
-
-    private IEnumerable<object?[]> Found() => LuaGenerics.Query(entities, shapes[0], scope, dimension)
-        .Select(entity => shapes.Skip(1).Select(other => LuaGenerics.As(entity, other)).Prepend(entity).ToArray())
-        .Where(found => !found.Contains(null))
-        .Select(found => found.Select(LuaValues.ToLua).ToArray())
-        .ToList();
 }
