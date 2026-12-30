@@ -76,7 +76,7 @@ internal sealed class LuaStruct(string name, IReadOnlyList<LuaMember> fields) : 
 
 internal sealed record LuaContainer(object Element, object? Key = null);
 internal sealed record LuaInclude(object Type, string? Prefix);
-internal sealed record LuaFieldOptions(bool Index, (float Min, float Max, int Bits)? Quantize, int? Angle, bool Half);
+internal sealed record LuaFieldOptions(bool Index, bool Predictable, (float Min, float Max, int Bits)? Quantize, int? Angle, bool Half);
 internal sealed record LuaMember(string Name, object Type, string? Role, LuaFieldOptions? Options = null);
 
 /// <summary>Reads what a script passes to a declaration, and says which of it is wrong.</summary>
@@ -217,7 +217,7 @@ internal static class LuaReading
 
     private static LuaFieldOptions FieldOptions(LuaTable field, string what)
     {
-        NamedOptions(what, field, "Index", "Quantize", "QuantizeAngle", "HalfPrecision");
+        NamedOptions(what, field, "Index", "Predictable", "Quantize", "QuantizeAngle", "HalfPrecision");
         var half = Flag(field, "HalfPrecision", what);
         int? angle = field["QuantizeAngle"] is { } bits ? Bits(bits, angle: true) : null;
         (float, float, int)? quantize = null;
@@ -231,7 +231,7 @@ internal static class LuaReading
         }
         if (half && (angle != null || quantize != null) || angle != null && quantize != null)
             throw new ArgumentException($"{what} takes only one precision option");
-        return new(Flag(field, "Index", what), quantize, angle, half);
+        return new(Flag(field, "Index", what), Flag(field, "Predictable", what), quantize, angle, half);
 
         int Bits(object value, bool angle = false)
         {

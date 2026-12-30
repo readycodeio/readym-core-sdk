@@ -52,6 +52,8 @@ internal static class LuaShapeSource
     {
         if (field.Options is { } options)
         {
+            if (options.Predictable)
+                source.AppendLine("    [Predictable]");
             if (options.Index)
                 source.AppendLine("    [Index]");
             if (options.Quantize is { } q)

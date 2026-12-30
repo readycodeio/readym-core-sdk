@@ -7,6 +7,8 @@ internal enum LuaDirection { ClientToServer, ServerToClient, ClientToClients }
 
 internal sealed record LuaMessage(LuaDirection Direction, RelayMode? Mode, object[] Parameters)
 {
+    internal bool Receives(bool client) => client ? Direction != LuaDirection.ClientToServer : Direction == LuaDirection.ClientToServer;
+
     internal static LuaMessage Peer(object mode, object[] parameters)
         => LuaValues.Unwrap(mode) is RelayMode routing && Enum.IsDefined(routing)
             ? new(LuaDirection.ClientToClients, routing, parameters)
@@ -39,21 +41,22 @@ internal sealed class LuaRpc : LuaDeclared
 
     internal void Bind(LuaMod mod, object handler)
     {
+        var client = handler is ReadyM.Api.Multiplayer.RPC.RpcBase;
         foreach (var (method, message) in Messages)
         {
-            if (message.Direction == LuaDirection.ClientToServer)
+            if (message.Receives(client))
             {
                 var hook = new LuaHook(mod);
                 _requests.Add(method, hook);
                 this["On" + method] = new Func<LuaTable, object, Action>(hook.Subscribe);
             }
-            else if (message.Direction == LuaDirection.ServerToClient)
+            if (client ? message.Direction != LuaDirection.ServerToClient : message.Direction == LuaDirection.ServerToClient)
             {
                 var send = "Send" + method;
                 this[send] = new Action<LuaTable, object?[]>((_, arguments) =>
                 {
-                    if (arguments.Length != message.Parameters.Length + 1)
-                        throw new ArgumentException($"{Name}.{send} takes a recipient and {message.Parameters.Length} arguments");
+                    if (arguments.Length != message.Parameters.Length + (client ? 0 : 1))
+                        throw new ArgumentException($"{Name}.{send} takes {(client ? "" : "a recipient and ")}{message.Parameters.Length} arguments");
                     try
                     {
                         LuaMembers.Of(handler.GetType()).Call(handler, send, arguments);
@@ -67,6 +70,6 @@ internal sealed class LuaRpc : LuaDeclared
         }
     }
 
-    internal void Dispatch(string method, object context, object?[] arguments)
-        => _requests[method].Invoke([context, .. arguments]);
+    internal void Dispatch(string method, object?[] arguments)
+        => _requests[method].Invoke(arguments);
 }

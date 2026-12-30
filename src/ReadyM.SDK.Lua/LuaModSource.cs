@@ -61,7 +61,7 @@ internal static class LuaModSource
     public static string Mod(string ns, string id, string side, IReadOnlyList<LuaDeclared> declarations)
     {
         var source = Header(ns);
-        LuaRpc[] contracts = side == "Server" ? [.. declarations.OfType<LuaRpc>()] : [];
+        var contracts = declarations.OfType<LuaRpc>().ToArray();
         var bindings = string.Join("\n        ", contracts.Select(rpc =>
             $"mod.BindRpc({Quoted(rpc.Name)}, services.Resolve<{rpc.Name}Handlers>());"));
         source.AppendLine($$"""
@@ -130,7 +130,7 @@ internal static class LuaModSource
         }
 
         foreach (var rpc in contracts)
-            LuaRpcSource.Handlers(source, ns, rpc);
+            LuaRpcSource.Handlers(source, ns, rpc, side);
 
         return source.ToString();
     }

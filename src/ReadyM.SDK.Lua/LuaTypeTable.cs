@@ -12,7 +12,9 @@ internal sealed class LuaTypeTable : LuaTable
 {
     private static readonly ConcurrentDictionary<Type, LuaTypeTable> All = new();
 
-    private LuaTypeTable(Type type) => Type = type;
+    private readonly Type? _catalog;
+
+    internal LuaTypeTable(Type type, Type? catalog = null) => (Type, _catalog) = (type, catalog);
 
     public Type Type { get; }
 
@@ -38,6 +40,8 @@ internal sealed class LuaTypeTable : LuaTable
     {
         if (key is not string name)
             throw Missing(key);
+        if (_catalog != null)
+            return Of(_catalog)[name];
         if (Type.IsEnum)
             return Enum.TryParse(Type, name, out var value) && Enum.GetNames(Type).Contains(name) ? LuaValues.ToLua(value) : throw Missing(name);
 

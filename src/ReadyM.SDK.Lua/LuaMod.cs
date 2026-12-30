@@ -31,13 +31,14 @@ public sealed class LuaMod : IDisposable
     private ServiceSchedule? _schedule;
     private IDependencyResolver? _services;
     private ILuaEntities? _entities;
+    internal List<object> ClientMappings { get; } = [];
     private bool _declaring;
     private bool _client;
     private bool _detached;
     private LuaSeeding? _seeding;
     private readonly Dictionary<string, LuaRpc> _contracts = new(StringComparer.Ordinal);
 
-    /// <summary>Called from the generated entry once the SDK has registered its server handlers.</summary>
+    /// <summary>Called from the generated entry once the SDK has registered its RPC handlers.</summary>
     public void BindRpc(string name, object handler)
     {
         var rpc = Declared.OfType<LuaRpc>().Single(contract => contract.Name == name);
@@ -46,19 +47,27 @@ public sealed class LuaMod : IDisposable
     }
 
     /// <summary>The generated handler supplies the trusted context separately from the message payload.</summary>
-    public void DispatchRpc(string name, string method, object context, params object?[] arguments)
-        => _contracts[name].Dispatch(method, context, arguments);
+    public void DispatchRpc(string name, string method, params object?[] arguments)
+        => _contracts[name].Dispatch(method, arguments);
 
     /// <summary>Called by the generated server service inside the creation of a scope.</summary>
     public void Seed(string kind, object shape) => _seeding?.Invoke(kind, shape);
 
-    internal LuaMod(string id, string folder, LuaTypes types, ILogger logger)
+    internal LuaMod(string id, string folder, LuaTypes types, ILogger logger, bool client = false)
     {
         Id = id;
+        _client = client;
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
         _queries = new LuaQueryBinding(types, this);
+        _environment["ClientMappings"] = new Action<object>(function =>
+        {
+            if (!_declaring)
+                throw new InvalidOperationException("Declare ClientMappings in common.lua");
+            CheckFunction(function);
+            ClientMappings.Add(function);
+        });
         _environment["Rpc"] = new Func<string, LuaTable, LuaRpc>((name, messages) => Declare("Rpc", new LuaRpc(name, messages)));
         _environment["ClientToServer"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ClientToServer, null, types));
         _environment["ServerToClient"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ServerToClient, null, types));
@@ -111,6 +120,9 @@ public sealed class LuaMod : IDisposable
     /// <remarks>One that throws leaves nothing of the mod behind that the game would still call.</remarks>
     public void Start(IDependencyResolver services, ILuaEntities entities, string file)
     {
+        // A client mapping callback can already have failed while building the entity service.
+        if (_detached)
+            return;
         (_services, _entities) = (services, entities);
         _client = file == "client";
         if (file == "server")
@@ -120,6 +132,9 @@ public sealed class LuaMod : IDisposable
 
         try
         {
+            if (_client)
+                foreach (var bindings in services.ResolveAll<ILuaClientBindings>())
+                    bindings.Install(this);
             Run(file);
             _schedule = services.Resolve<ServiceSchedule>();
             foreach (var service in _own.Values)
@@ -133,6 +148,9 @@ public sealed class LuaMod : IDisposable
             throw;
         }
     }
+
+    internal bool IsClient => _client;
+    internal LuaTable Globals => _environment;
 
     internal string Directory => _folder;
 
@@ -162,10 +180,16 @@ public sealed class LuaMod : IDisposable
     // A client hook can run long after Init, including during Unreal startup or an ECS update.
     // Leave the rest of the client running. On the server each caller logs it and goes on, as for a C# handler.
     internal bool InvokeHandler(object function, params object?[] arguments)
+        => TryCallback(() => LuaDelegates.Invoke(function, arguments), out _);
+
+    internal bool TryCallback<T>(Func<T> callback, out T result)
     {
+        result = default!;
+        if (_detached)
+            return false;
         try
         {
-            LuaDelegates.Invoke(function, arguments);
+            result = callback();
             return true;
         }
         catch (Exception ex) when (_client)

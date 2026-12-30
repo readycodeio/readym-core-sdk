@@ -119,7 +119,7 @@ internal sealed class LuaMembers
         LuaValues.Set(target, member, value);
     }
 
-    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, bool readOutputs = false)
+    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, bool readOutputs = false, LuaMod? owner = null)
     {
         if (target is ILuaEntities entities && name == nameof(ILuaEntities.Query))
         {
@@ -131,7 +131,7 @@ internal sealed class LuaMembers
         }
 
         if (Methods(name) is { Count: > 0 } own)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, readOutputs: readOutputs));
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, readOutputs: readOutputs, owner: owner));
         if (AddedMethods(name) is { Count: > 0 } added)
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types, readOutputs));
         if (types is { Length: > 0 })
@@ -176,7 +176,7 @@ internal sealed class LuaMembers
     private IReadOnlyList<MethodInfo> Methods(string name) => _methods.GetOrAdd(name, one =>
         [.. _types.SelectMany(type => type.GetMethods(Own)).Where(method => method.Name == one && !method.IsSpecialName).DistinctBy(method => method.ToString())]);
 
-    private IReadOnlyList<MethodInfo> AddedMethods(string name) => _addedMethods.GetOrAdd(name, one =>
+    internal IReadOnlyList<MethodInfo> AddedMethods(string name) => _addedMethods.GetOrAdd(name, one =>
         [.. Added.Values.SelectMany(methods => methods).Where(method => method.Name == one && Fits(method))]);
 
     private bool Fits(MethodInfo method)

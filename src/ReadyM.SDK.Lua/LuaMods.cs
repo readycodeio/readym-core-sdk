@@ -32,7 +32,7 @@ public static class LuaMods
 
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         LuaMembers.AddFrom(LuaTypes.WithReferences([.. sdk, .. loaded]));
-        var mod = new LuaMod(id, folder, LuaTypes.OfTheSdk(sdk, loaded), logger);
+        var mod = new LuaMod(id, folder, LuaTypes.OfTheSdk(sdk, loaded), logger, client: side == "Client");
         try
         {
             mod.Declare();

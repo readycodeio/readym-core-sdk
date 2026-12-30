@@ -9,7 +9,7 @@ namespace ReadyM.SDK.Lua;
 internal static class LuaCall
 {
     public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
-        object? self = null, Type[]? types = null, bool readOutputs = false)
+        object? self = null, Type[]? types = null, bool readOutputs = false, LuaMod? owner = null)
     {
         string? refusal = null;
         if (self is not null)
@@ -53,8 +53,15 @@ internal static class LuaCall
             }
             if (method is MethodInfo { ReturnType: { IsByRefLike: true } stack })
                 refusal = $"it returns a {stack.Name}, which a script cannot hold";
-            else if (Prepare(method, arguments) is { } passed)
-                return Invoke(method, instance, passed);
+            else if (Prepare(method, arguments, owner) is { } passed)
+            {
+                var results = Invoke(method, instance, passed);
+                // Client registrations such as key binds return a removable subscription.
+                if (owner != null && method is MethodInfo info && info.ReturnType == typeof(IDisposable)
+                    && passed.Any(p => p is Delegate) && results is [IDisposable subscription])
+                    owner.Track(subscription.Dispose);
+                return results;
+            }
 
             if (!candidates.Remove(method) && method is MethodInfo { IsGenericMethod: true } closed)
                 candidates.Remove(closed.GetGenericMethodDefinition());
@@ -89,7 +96,7 @@ internal static class LuaCall
         };
     }
 
-    private static object?[]? Prepare(MethodBase overload, object?[] arguments)
+    private static object?[]? Prepare(MethodBase overload, object?[] arguments, LuaMod? owner)
     {
         var parameters = overload.GetParameters();
         var given = parameters.Where(parameter => !parameter.IsOut).ToList();
@@ -109,7 +116,7 @@ internal static class LuaCall
                 continue;
             }
 
-            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position]))
+            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position], owner))
                 return null;
         }
 

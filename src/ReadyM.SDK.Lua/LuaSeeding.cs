@@ -10,7 +10,7 @@ internal sealed class LuaHook(LuaMod mod)
     public Action Subscribe(LuaTable self, object function)
     {
         LuaMod.CheckFunction(function);
-        void Call(object?[] values) => LuaDelegates.Invoke(function, values);
+        void Call(object?[] values) => mod.InvokeHandler(function, values);
         Handlers += Call;
         return mod.Track(() => Handlers -= Call);
     }

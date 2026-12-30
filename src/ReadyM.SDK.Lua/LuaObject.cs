@@ -95,7 +95,8 @@ internal sealed class LuaObjectBinding(Expression expression, LuaObject value)
         var members = LuaMembers.Of(target.GetType());
         if (((LuaObject)self).Owner is { } mod && arguments is [var function] && members.Event(name) is { } raised)
             return mod.Subscribe(new LuaEventOf(target, raised), function!);
-        return members.Call(target, name, arguments);
+        var owner = ((LuaObject)self).Owner;
+        return members.Call(target, name, arguments, owner: owner is { IsClient: true } ? owner : null);
     }
 
     // SDK handles can also compare equal across an implicit conversion (for example FormId).
