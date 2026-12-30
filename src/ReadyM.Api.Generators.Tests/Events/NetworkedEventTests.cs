@@ -152,6 +152,12 @@ public class NetworkedEventTests(ITestOutputHelper output)
         Assert.Contains("WhisperEventCode", common);
     }
 
+    [Fact]
+    public void The_events_are_registered_as_one_set_in_code_order()
+        => Assert.Contains(
+            "registry.RegisterNetworkedEvents(global::Other.Common.NetworkedEventManifest.Id, \"AuditEvent\", \"HitEvent\", \"WhisperEvent\");",
+            Generated(RunCommon()));
+
     /// <summary>Ordinal by name, so the codes do not depend on the order the declarations are read in.</summary>
     [Fact]
     public void The_ids_are_assigned_in_name_order()

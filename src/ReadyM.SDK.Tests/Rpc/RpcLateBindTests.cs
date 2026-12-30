@@ -74,13 +74,13 @@ public class RpcLateBindTests : ClientSdkTest
     }
 
     [Fact]
-    public void Built_before_the_codes_are_handed_out_it_throws_naming_its_set()
+    public void Without_a_registration_of_its_set_it_is_not_built_and_the_error_names_the_set()
     {
-        Container.RegisterSingleton(new RpcContractRegistry(new FailOnErrorLogger()), replace: true);
+        Container.RegisterSingleton(TestContracts.Of(), replace: true);
 
         var thrown = Assert.ThrowsAny<Exception>(() => Container.Resolve<Handlers>());
 
-        Assert.Contains($"set {ServerRpcManifest.Id} has no codes yet", thrown.ToString());
+        Assert.Contains($"set {ServerRpcManifest.Id} has no codes", thrown.ToString());
     }
 
     // Late-bound means every member LateBind sets is the container's own singleton

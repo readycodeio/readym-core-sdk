@@ -16,6 +16,7 @@ namespace ReadyM.Api.Generators;
 internal class NetworkedEventContractGenerator : IIncrementalGenerator
 {
     private const string ManifestClassName = "NetworkedEventManifest";
+    private const string RegistrationClassName = "GeneratedNetworkedEventContractRegistration";
     private const string NetworkedEventInterface = "global::ReadyM.SDK.Events.INetworkedEvent";
     private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string AttributesNamespace = "global::ReadyM.SDK.Attributes";
@@ -623,9 +624,6 @@ public static class {{ManifestClassName}}
     /// <summary>This set's stable identity: the assembly that declares it.</summary>
     public const string Id = "{{manifestId}}";
 
-    /// <summary>How many codes this set takes.</summary>
-    public const ushort TotalEventCount = {{events.Count}};
-
 """);
 
         for (var i = 0; i < events.Count; i++)
@@ -642,6 +640,12 @@ public static class {{ManifestClassName}}
 """);
 
         context.AddSource($"{ManifestClassName}.g.cs", sb.ToString());
+
+        context.AddSource(
+            $"ReadyM.SDK.Generated.{RegistrationClassName}.g.cs",
+            RpcRegistrationEmitter.EmitContractSets(
+                RegistrationClassName, $"global::{ns}.{ManifestClassName}",
+                ("RegisterNetworkedEvents", events.Select(declared => declared.Symbol.Name))));
     }
 
     private static void Report(

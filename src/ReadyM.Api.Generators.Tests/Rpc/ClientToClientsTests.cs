@@ -75,15 +75,17 @@ public class ClientToClientsTests(ITestOutputHelper output)
         Assert.Contains("ScaleBossHpCode", manifest);
     }
 
-    /// <summary>The server's names and the peer-to-peer ones are separate blocks, each with its own size. Where they start is the host's, so nothing in the manifest can be set.</summary>
+    /// <summary>The server's names and the peer-to-peer ones are separate sets, each registered with its names in code order.</summary>
     [Fact]
-    public void Each_block_carries_its_own_count_and_nothing_that_can_be_set()
+    public void Each_block_is_registered_with_its_own_names()
     {
-        var manifest = Manifest();
+        var registration = Generated(ContractsRun(), "GeneratedRpcContractRegistration");
 
-        Assert.Contains("public const ushort TotalEventCount = 2;", manifest);
-        Assert.Contains("public const ushort TotalClientEventCount = 1;", manifest);
-        Assert.DoesNotContain("set;", manifest);
+        Assert.Contains("registry.RegisterServerRpcs(global::Mod.Common.ServerRpcManifest.Id, \"BossHpScaled\", \"ScaleBossHp\");", registration);
+        Assert.Contains("registry.RegisterBetweenClientsRpcs(global::Mod.Common.ServerRpcManifest.Id, \"ChatMessage\");", registration);
+        Assert.Contains(
+            "services.RegisterSingleton<global::ReadyM.Api.Multiplayer.RPC.IRpcContractRegistration, GeneratedRpcContractRegistration>();",
+            registration);
     }
 
     // -- the client class --------------------------------------------------------------------------

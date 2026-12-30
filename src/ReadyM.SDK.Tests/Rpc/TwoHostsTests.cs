@@ -13,6 +13,7 @@ using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Serialization;
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.TestHarness;
@@ -30,8 +31,8 @@ public sealed class TwoHostsTests : IDisposable
     private static readonly PlayerId Me = new(1);
 
     // The mod alone, and the mod behind another one. The second is numbered after the first host's handlers were built
-    private readonly Host _alone = new([TestContracts.ExternalModTypes]);
-    private readonly Host _behindAnother = new([typeof(TestContracts.EarlierMod.ServerRpcManifest)], TestContracts.ExternalModTypes);
+    private readonly Host _alone = new(behindAnother: false);
+    private readonly Host _behindAnother = new(behindAnother: true);
 
     public void Dispose()
     {
@@ -69,7 +70,7 @@ public sealed class TwoHostsTests : IDisposable
         var first = Raised(_alone);
         var second = Raised(_behindAnother);
 
-        Assert.Equal(TestContracts.Sealed(TestContracts.ExternalModTypes).GetOffset(RpcContractKind.NetworkedEvent, NetworkedEventManifest.Id), first);
+        Assert.Equal(TestContracts.Of(TestContracts.ExternalMod).GetOffset(RpcContractKind.NetworkedEvent, NetworkedEventManifest.Id), first);
         Assert.Equal(first + 5, second);
         Assert.Equal(first, Raised(_alone));
     }
@@ -90,7 +91,7 @@ public sealed class TwoHostsTests : IDisposable
         private readonly ArchetypeRegistry _archetypes;
         private readonly SystemRoot _frames;
 
-        public Host(params Type[][] mods)
+        public Host(bool behindAnother)
         {
             var store = new EntityStore();
             _archetypes = new ArchetypeRegistry(store, new FailOnErrorLogger(), Array.Empty<IArchetypeRegistration>(), []);
@@ -108,8 +109,10 @@ public sealed class TwoHostsTests : IDisposable
             _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
             _container.RegisterSingleton<INetworkedEntityManager>(new FakeNetworkedEntities());
             _container.RegisterSdk();
-            _container.RegisterSingleton(TestContracts.Sealed(mods), replace: true);
             _container.RegisterModDeclarations([typeof(ShoutEvent).Assembly], new FailOnErrorLogger());
+            GeneratedShapes.RegisterRpcContractsFixMe(_container, typeof(ShoutEvent).Assembly);
+            if (behindAnother)
+                _container.RegisterSingleton(TestContracts.EarlierMod);
             ClientBell.Registration.Register(_container);
             ServerBell.Registration.Register(_container);
 

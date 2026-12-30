@@ -1,181 +1,102 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 
 namespace ReadyM.Api.Multiplayer.RPC;
 
 /// <summary>
-/// Every RPC and networked event contract set a host's mods declare, and the offset each set's codes start at. The host
-/// registers the sets, then Seal hands out the codes in the order the server and every client number them in: by kind,
-/// then by Id, ordinal.
-/// <para>Threading: registered and sealed on the thread that initializes the host; nothing changes after Seal.</para>
+/// Every RPC and networked event contract set the loaded mods declare, and where each set's codes start. The constructor
+/// runs the registrations and hands out the codes, by kind, then by Id, ordinal, so the server and every client number the
+/// same sets the same way whatever order their registrations ran in.
+/// <para>Threading: nothing changes after the constructor, so any thread may read it.</para>
 /// </summary>
-internal sealed class RpcContractRegistry(ILogger logger)
+internal sealed class RpcContractRegistry : IRpcContractRegistry
 {
-    private const string ServerRpcManifest = "ServerRpcManifest";
-    private const string NetworkedEventManifest = "NetworkedEventManifest";
-    private const string CodeSuffix = "Code";
+    /// <summary>How many codes the mods can have. The rest are the engine's.</summary>
+    internal const int Capacity = ushort.MaxValue - (int)RelayMessageCode.MinAnyCustomEvent;
 
-    // Every manifest found, so a set has one entry per load context it was loaded into
-    private readonly List<(RpcContractKind Kind, string Id, ushort CodeCount, Type Manifest)> _manifests = [];
-
-    // Filled by Seal
+    private readonly Dictionary<(RpcContractKind Kind, string Id), string[]> _codeNames = [];
     private readonly Dictionary<(RpcContractKind Kind, string Id), ushort> _offsets = [];
+    private readonly List<(RelayMessageCode Code, string Name)> _messageNames = [];
+    private readonly RelayMessageCode _betweenClientsStart;
+    private readonly RelayMessageCode _betweenClientsEnd;
+    private readonly ILogger _logger;
+    private readonly bool _sealed;
 
-    private bool _sealed;
-
-    /// <summary>The sets one assembly's types declare that go through the server: its server RPCs and its networked events.</summary>
-    public void RegisterServerDirected(IEnumerable<Type> types)
+    /// <exception cref="InvalidOperationException">The sets together need more codes than the space holds.</exception>
+    public RpcContractRegistry(IEnumerable<IRpcContractRegistration> registrations, ILogger logger)
     {
-        var all = types.ToList();
-        Register(all, RpcContractKind.ServerRpc, ServerRpcManifest, "TotalEventCount");
-        Register(all, RpcContractKind.NetworkedEvent, NetworkedEventManifest, "TotalEventCount");
-    }
+        _logger = logger;
 
-    /// <summary>The set one assembly's types declare that clients send each other. Only a client numbers these.</summary>
-    public void RegisterBetweenClients(IEnumerable<Type> types)
-        => Register(types, RpcContractKind.BetweenClientsRpc, ServerRpcManifest, "TotalClientEventCount");
+        foreach (var registration in registrations)
+            registration.Register(this);
 
-    /// <summary>Adds each problem: a set declared twice, and every set together over the code space.</summary>
-    public void Check(List<string> problems)
-    {
-        var sets = Sets().ToList();
-
-        foreach (var set in sets)
-            foreach (var copy in set.Skip(1))
-                problems.Add($"{set.Key.Kind} set {set.Key.Id} is declared twice, in {set.First().Manifest.Assembly.Location} and {copy.Manifest.Assembly.Location}.");
-
-        var codes = sets.Sum(set => set.First().CodeCount);
-        if (codes > RpcOffsetProvider.Capacity)
-            problems.Add($"The RPC contract sets need {codes} codes, and the custom code space holds {RpcOffsetProvider.Capacity}.");
-    }
-
-    /// <summary>
-    /// Hands each set its codes. A set loaded into several load contexts is one set with one slice, so its copies agree on
-    /// which code a contract is.
-    /// </summary>
-    public void Seal(RpcOffsetProvider offsets)
-    {
-        ThrowIfSealed();
         _sealed = true;
 
-        foreach (var set in Sets().OrderBy(set => set.Key.Kind).ThenBy(set => set.Key.Id, StringComparer.Ordinal))
+        var codes = _codeNames.Values.Sum(names => names.Length);
+        if (codes > Capacity)
+            throw new InvalidOperationException(
+                $"The RPC contract sets need {codes} codes, and the custom code space holds {Capacity}. Load fewer mods, or fewer contracts per mod.");
+
+        ushort offset = 0;
+        foreach (var set in _codeNames.OrderBy(set => set.Key.Kind).ThenBy(set => set.Key.Id, StringComparer.Ordinal))
         {
             var (kind, id) = set.Key;
-            var count = set.First().CodeCount;
-
-            foreach (var copy in set.Where(copy => copy.CodeCount != count))
-                logger.LogError(
-                    "Contract set {Id} is loaded in two sizes, {First} codes and {Other}, so the copies were built from different sources and cannot share one set of codes.",
-                    id, count, copy.CodeCount);
-
-            var offset = offsets.GetNextOffset(count, RoutingOf(kind));
             _offsets.Add(set.Key, offset);
-            logger.LogInformation("Assigned offset {Offset} ({Count} codes) to {Kind} set {Id}, in {Copies} load context(s)", offset, count, kind, id, set.Count());
+            logger.LogInformation("Assigned offset {Offset} ({Count} codes) to {Kind} set {Id}", offset, set.Value.Length, kind, id);
+
+            foreach (var name in set.Value)
+            {
+                if (kind != RpcContractKind.BetweenClientsRpc)
+                    _messageNames.Add((RelayMessageCode.MinAnyCustomEvent + offset, $"{name} ({id})"));
+
+                offset++;
+            }
         }
-    }
 
-    /// <summary>What a set's own codes are moved by on the wire.</summary>
-    /// <exception cref="InvalidOperationException">No code is handed out yet, or no loaded mod declares the set.</exception>
-    public ushort GetOffset(RpcContractKind kind, string id)
-    {
-        if (!_sealed)
-            throw new InvalidOperationException($"{kind} set {id} has no codes yet: the RPC contract registry is not sealed.");
-
-        return _offsets.TryGetValue((kind, id), out var offset)
-            ? offset
-            : throw new InvalidOperationException($"{kind} set {id} has no codes: no registered assembly declares it.");
+        // The between-clients kind is the last, so its codes are the rest
+        _betweenClientsStart = RelayMessageCode.MinAnyCustomEvent + (ushort)_messageNames.Count;
+        _betweenClientsEnd = RelayMessageCode.MinAnyCustomEvent + offset;
     }
 
     /// <summary>Each code that goes through the server, with its RPC's or networked event's name.</summary>
-    public List<(RelayMessageCode Code, string Name)> ReadMessageNames()
-    {
-        if (!_sealed)
-            throw new InvalidOperationException("The RPC contract registry is not sealed yet: no code is handed out before Seal.");
+    public IReadOnlyList<(RelayMessageCode Code, string Name)> MessageNames => _messageNames;
 
-        var messageNames = new List<(RelayMessageCode Code, string Name)>();
+    /// <summary>What a set's own codes are moved by on the wire.</summary>
+    /// <exception cref="InvalidOperationException">No registration declares the set.</exception>
+    public ushort GetOffset(RpcContractKind kind, string id)
+        => _offsets.TryGetValue((kind, id), out var offset)
+            ? offset
+            : throw new InvalidOperationException($"{kind} set {id} has no codes: no loaded mod registers it.");
 
-        foreach (var (kind, id) in _offsets.Keys.Where(set => RoutingOf(set.Kind) == MessageRouting.ToServer).OrderBy(set => _offsets[set]))
-        {
-            var (_, _, count, manifest) = _manifests.First(entry => entry.Kind == kind && entry.Id == id);
+    /// <summary>Whether the code belongs to a set relayed between clients, so it arrives with the sender's header.</summary>
+    public bool IsRelayedBetweenClients(RelayMessageCode code) => code >= _betweenClientsStart && code < _betweenClientsEnd;
 
-            if (TryReadMessageNames(manifest, id, count, _offsets[(kind, id)], out var names))
-                messageNames.AddRange(names);
-            else
-                logger.LogError(
-                    "{Manifest} set {Id} does not declare its {Count} codes in order - possible generator version mismatch. "
-                    + "Its messages are not named in the metrics.", manifest.Name, id, count);
-        }
+    void IRpcContractRegistry.RegisterServerRpcs(string id, params string[] codeNames)
+        => Register(RpcContractKind.ServerRpc, id, codeNames);
 
-        return messageNames;
-    }
+    void IRpcContractRegistry.RegisterNetworkedEvents(string id, params string[] codeNames)
+        => Register(RpcContractKind.NetworkedEvent, id, codeNames);
 
-    /// <summary>
-    /// Names the wire codes a manifest declares, as <c>{Name}Code</c> constants of <c>MinAnyCustomEvent</c> plus their
-    /// index. A server RPC manifest declares its between-clients codes after its server-directed ones, so only the
-    /// first <paramref name="count"/> are read.
-    /// </summary>
-    /// <returns>False if the constants are not numbered 0 to <paramref name="count"/> - 1 in declaration order.</returns>
-    internal static bool TryReadMessageNames(
-        Type manifest, string id, ushort count, ushort offset, out List<(RelayMessageCode Code, string Name)> names)
-    {
-        names = manifest.GetFields(BindingFlags.Public | BindingFlags.Static)
-            .Where(field => field.IsLiteral && field.FieldType == typeof(RelayMessageCode) && field.Name.EndsWith(CodeSuffix, StringComparison.Ordinal))
-            .OrderBy(field => field.MetadataToken)
-            .Take(count)
-            .Select(field => ((RelayMessageCode)field.GetValue(null)! + offset, $"{field.Name.Substring(0, field.Name.Length - CodeSuffix.Length)} ({id})"))
-            .ToList();
+    void IRpcContractRegistry.RegisterBetweenClientsRpcs(string id, params string[] codeNames)
+        => Register(RpcContractKind.BetweenClientsRpc, id, codeNames);
 
-        for (var index = 0; index < names.Count; index++)
-            if (names[index].Code != RelayMessageCode.MinAnyCustomEvent + offset + (ushort)index)
-                return false;
-
-        return names.Count == count;
-    }
-
-    private void Register(IEnumerable<Type> types, RpcContractKind kind, string manifestName, string countName)
-    {
-        ThrowIfSealed();
-
-        if (types.FirstOrDefault(type => type.Name == manifestName && type is { IsAbstract: true, IsSealed: true }) is not { } manifest)
-            return;
-
-        if (manifest.GetField("Id")?.GetValue(null) is not string id || manifest.GetField(countName)?.GetValue(null) is not ushort count)
-        {
-            logger.LogError("Assembly {Assembly} has {Manifest} but is missing expected members - possible generator version mismatch.", manifest.Assembly.GetName().Name, manifestName);
-            return;
-        }
-
-        _manifests.Add((kind, id, count, manifest));
-    }
-
-    private IEnumerable<IGrouping<(RpcContractKind Kind, string Id), (RpcContractKind Kind, string Id, ushort CodeCount, Type Manifest)>> Sets()
-        => _manifests.GroupBy(manifest => (manifest.Kind, manifest.Id));
-
-    private static MessageRouting RoutingOf(RpcContractKind kind) => kind switch
-    {
-        RpcContractKind.ServerRpc => MessageRouting.ToServer,
-        RpcContractKind.NetworkedEvent => MessageRouting.ToServer,
-        RpcContractKind.BetweenClientsRpc => MessageRouting.BetweenClients,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unhandled RPC contract kind."),
-    };
-
-    private void ThrowIfSealed()
+    // An assembly loaded into several load contexts registers its sets once in each, and those copies are one set
+    private void Register(RpcContractKind kind, string id, string[] codeNames)
     {
         if (_sealed)
-            throw new InvalidOperationException("The RPC contract registry is sealed: the codes are handed out, so no set registers any more.");
+            throw new InvalidOperationException(
+                $"{nameof(RpcContractRegistry)} finished construction, so {kind} set {id} cannot be registered any more. "
+                + "Sets are registered by the registrations the registry is built from, and anything holding the finished "
+                + "registry is entitled to assume the codes are settled.");
+
+        if (!_codeNames.TryGetValue((kind, id), out var first))
+            _codeNames.Add((kind, id), codeNames);
+        else if (!first.SequenceEqual(codeNames))
+            _logger.LogError(
+                "{Kind} set {Id} is loaded twice with different messages, {First} and {Other}, so the copies were built from different sources and cannot share one set of codes. The first one counts.",
+                kind, id, string.Join(", ", first), string.Join(", ", codeNames));
     }
-}
-
-/// <summary>What a set's messages are, in the order the codes are handed out.</summary>
-internal enum RpcContractKind
-{
-    ServerRpc,
-    NetworkedEvent,
-
-    /// <summary>Last, since the server does not number these.</summary>
-    BetweenClientsRpc,
 }

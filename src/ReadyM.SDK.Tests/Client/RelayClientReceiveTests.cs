@@ -76,12 +76,13 @@ public class RelayClientReceiveTests : IDisposable
         _server = new NetManager(listener) { UnsyncedEvents = true, AutoRecycle = true };
         Assert.True(_server.Start());
 
-        var offsets = new RpcOffsetProvider();
-        _serverRpc = (RelayMessageCode)((int)RelayMessageCode.MinAnyCustomEvent + offsets.GetNextOffset(1, MessageRouting.ToServer));
-        _relayedRpc = (RelayMessageCode)((int)RelayMessageCode.MinAnyCustomEvent + offsets.GetNextOffset(1, MessageRouting.BetweenClients));
+        var contracts = TestContracts.Of(
+            new ContractSet(RpcContractKind.ServerRpc, "Test", "Server"), new ContractSet(RpcContractKind.BetweenClientsRpc, "Test", "Relayed"));
+        _serverRpc = RelayMessageCode.MinAnyCustomEvent + contracts.GetOffset(RpcContractKind.ServerRpc, "Test");
+        _relayedRpc = RelayMessageCode.MinAnyCustomEvent + contracts.GetOffset(RpcContractKind.BetweenClientsRpc, "Test");
 
         _client = new RelayClient("localhost", _server.LocalPort, new RelayConnectionOptions(), new NetworkSessionStats("test", 0),
-            offsets, token => Task.Delay(1, token), _clientErrors, false);
+            contracts, token => Task.Delay(1, token), _clientErrors, false);
         _connection = Field<NetManager>(_client, "_client");
         _arrived = Field<ConcurrentDictionary<RelayMessageCode, (long, long)>>(_client, "_statsRecv");
 
