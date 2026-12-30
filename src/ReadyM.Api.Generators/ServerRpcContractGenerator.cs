@@ -254,8 +254,17 @@ static partial class {{className}}
         {
             var paramList = string.Join(", ", method.Parameters.Select(
                 p => $"{p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}"));
+
+            // The attribute cannot be there twice, so a contract its author marked obsolete keeps that one
+            if (!method.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute"))
+            {
+                sb.AppendLine($$"""
+    [global::System.Obsolete("This only declares the RPC. Call Send{{method.Name}} on the class with [RpcHandlersFor(typeof({{className}}))].", error: true)]
+""");
+            }
+
             sb.AppendLine($$"""
-    {{Keyword(method.DeclaredAccessibility)}} static partial void {{method.Name}}({{paramList}}) { }
+    {{Keyword(method.DeclaredAccessibility)}} static partial void {{method.Name}}({{paramList}}) => throw new global::System.NotSupportedException();
 """);
         }
 
