@@ -4,6 +4,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using Neo.IronLua;
 using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Lua;
 
@@ -32,7 +33,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null) : IDynamicMe
 
     public override string ToString() => value.ToString() ?? "";
 
-    public IEnumerator GetEnumerator() => value is IEnumerable all
+    public IEnumerator GetEnumerator() => (value is IEntityWalkProvider query ? query.Walk() : value as IEnumerable) is { } all
         ? all.Cast<object?>().Select(LuaValues.ToLua).GetEnumerator()
         : throw new InvalidOperationException($"{value.GetType().Name} is no collection, so for cannot go over it");
 

@@ -148,7 +148,7 @@ public class ScopedQueryTests : ClientSdkTest
             routes += guard.Route;
 
         Assert.Equal(30, routes);
-        Assert.Equal(routes, Entities.Query<Guard>().InScope(north).Sum(guard => guard.Route));
+        Assert.Equal(routes, ((IEntityWalkProvider)Entities.Query<Guard>().InScope(north)).Walk().Cast<Guard>().Sum(guard => guard.Route));
     }
 
     [Fact]
