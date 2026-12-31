@@ -375,16 +375,16 @@ internal sealed class ComponentOwner(IncludeModel? include, bool marker)
 
 /// <summary>
 /// Mirrors <c>ReadyM.SDK.Attributes.Replication</c>: a generator cannot reference the SDK, and the
-/// attribute argument arrives as that enum's index, so the order of these has to stay the same.
+/// attribute argument arrives as that enum's index, so the order of these has to stay the same. Its Both has the
+/// index of Anyone.
 /// </summary>
 internal enum Replication
 {
     None,
-    ToEcsOnly,
-    ToGameOnly,
-    Both,
+    Anyone,
     ServerAuthoritative,
-    OwnershipBased
+    OwnershipBased,
+    MasterClientBased
 }
 
 /// <summary>
@@ -511,7 +511,7 @@ internal sealed class DeclarationModel
     public bool? Networked { get; }
 
     /// <summary>
-    /// What the declaration states for Replication: the argument of [ArchetypeMixin], or [Archetype]'s
+    /// What the declaration states for Replication: the argument of the attribute, or [Archetype]'s
     /// named one. Null when it states none, which only an archetype can.
     /// </summary>
     public Replication? Replication { get; }
@@ -565,8 +565,8 @@ internal sealed class DeclarationModel
                => attribute.AttributeClass?.Name == "DeriveINetworkedComponentAttribute");
 
     /// <summary>
-    /// What [Archetype] or [ArchetypeMixin] says about replicating: an archetype through named arguments, Networked
-    /// on unless turned off, and a mixin through its required Replication.
+    /// What [Archetype] or [ArchetypeMixin] says about replicating: Replication through the constructor, or on an
+    /// archetype through its named argument as well, and on an archetype Networked, on unless turned off.
     /// </summary>
     private static (bool? Networked, Replication? Replication, Delivery Delivery, bool StatesDelivery) ReadReplication(
         INamedTypeSymbol symbol)
@@ -580,8 +580,7 @@ internal sealed class DeclarationModel
                 continue;
 
             bool? networked = isArchetype ? true : null;
-            Replication? replication = !isArchetype
-                                       && attribute.ConstructorArguments.Length > 0
+            Replication? replication = attribute.ConstructorArguments.Length > 0
                                        && attribute.ConstructorArguments[0].Value is int stated
                 ? (Replication)stated
                 : null;
@@ -612,8 +611,8 @@ internal sealed class DeclarationModel
     }
 
     /// <summary>
-    /// What a component backing a shape does about replicating, in the shape's own terms: not sent, one of the five
-    /// contracts it carries, or owner-written, which is how the server treats a networked component that carries none.
+    /// What a component backing a shape does about replicating, in the shape's own terms: not sent, one of the three
+    /// contracts, or owner-written, which is how the server treats a networked component that carries none of them.
     /// </summary>
     public static Replication ReplicationOf(INamedTypeSymbol component)
     {
@@ -622,8 +621,8 @@ internal sealed class DeclarationModel
 
         foreach (var value in new[]
                  {
-                     Archetypes.Replication.ToEcsOnly, Archetypes.Replication.ToGameOnly, Archetypes.Replication.Both,
-                     Archetypes.Replication.ServerAuthoritative, Archetypes.Replication.OwnershipBased
+                     Archetypes.Replication.Anyone, Archetypes.Replication.ServerAuthoritative,
+                     Archetypes.Replication.OwnershipBased
                  })
         {
             var contract = PropagationContracts.Of(value);

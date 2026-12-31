@@ -97,8 +97,8 @@ Whether an entity exists on the other side is decided by its archetype, never by
 A query asks for components, so `Query<RefIdMixin>()` finds both kinds.
 
 Which values travel on a networked entity is up to its shapes. A mixin states it with `[ArchetypeMixin(Replication.X)]`, and
-`Replication.None` keeps its values on the side that wrote them. An archetype with values of its own states it with
-`[Archetype(Replication = ...)]`. Either takes `Delivery = Delivery.Unreliable` for values that may be dropped.
+`Replication.None` keeps its values on the side that wrote them. A networked archetype with values of its own has to
+state it, with `[Archetype(Replication.X)]`. Either takes `Delivery = Delivery.Unreliable` for values that may be dropped.
 `[Replicated]` is gone (READYM036).
 
 An archetype crosses the wire as a number, so both sides have to give each one the same id. A game binds its own
@@ -108,9 +108,9 @@ networked archetypes, so declare them in a project both the client and the serve
 project. One declared only in client or server code moves the id of every archetype after it, and their entities
 arrive on the other side as something else.
 
-### Propagates (outdated)
+### Replication
 
-Specifies the ECS-to-Game and Game-to-ECS propagation behavior of the shape.
+Says who may write the values of a shape that is sent, and which way they travel between the game and the ECS.
 The sync between the game state and the ECS is defined in terms of the "Push" and "Pull" operations:
 
 * To "push" a value in the ECS (a field of a shape) means to apply it to the game state, e.g. applying other player's positions to their puppet actors.
@@ -120,15 +120,14 @@ An "override" is a forceful write of a value to the ECS, which will then block a
 
 **Example:** overriding player's position, usually pulled from the game to the ECS each frame, to teleport them.
 
-The `Propagates` attribute specifies a policy that dictates which of these operations are allowed and in which context.
+The `Replication` value dictates which of these operations are allowed and in which context.
 
-* `Propagation.GameToEcs` - all clients can pull, nobody can push. Used for "views" over game state that would mean nothing when pushed to the game, like a flag that indicates if you are in a specific area.
-* `Propagation.EcsToGame` - all clients can push, nobody can pull. No use case as of yet.
-* `Propagation.Both` - all clients can push and pull. Used for values that make sense to be collaboratively modified by all clients, like a shared score or a shared resource pool.
-* `Propagation.ServerAuthoritative` - nobody can pull or override, everyone can push. Used for values that are completely authoritative on the server, like a PvP tournament state or player's money.
-* `Propagation.OwnershipBased` - only the owner can pull or override, everyone else can only push. Used for values that are replicated to others by a specific client, like the player's position or the player's inventory.
+* `Replication.None` - the values are not sent. Each side pulls, pushes and writes its own.
+* `Replication.Anyone` - all clients can push and pull. A client writes its own copy, and the server takes only the owner's change.
+* `Replication.ServerAuthoritative` - nobody can pull or override, everyone can push. Used for values that are completely authoritative on the server, like a PvP tournament state or player's money.
+* `Replication.OwnershipBased` - only the owner can pull or override, everyone else can only push. Used for values that are replicated to others by a specific client, like the player's position or the player's inventory.
 
-This attribute applies to replicated shapes only.
+`Replication.MasterClientBased` is not supported on archetypes and mixins (READYM065).
 
 The source generator adds an appropriate marker interface to the generated component type.
 
@@ -162,7 +161,7 @@ All setters or setter methods are generated in such a way that they update the i
 ### ExplicitComponent
 
 Used internally to skip generating the underlying component type for a shape, when the component is already declared somewhere else.
-Using `[Replicated]` and `[Propagates]` on such a shape is forbidden, since the replication is configured internally, and propagation behavior is already defined on the underlying component type via a marker interface.
+The component decides how such a shape replicates, through its marker interface, and the shape has to state the same (READYM015).
 
 ### ExplicitCollection
 

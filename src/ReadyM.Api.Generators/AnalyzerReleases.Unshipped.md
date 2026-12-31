@@ -20,6 +20,7 @@ READYM061 | ReadyM | Error | A shared assembly names this project its client (se
 READYM062 | ReadyM | Error | A shared project's shapes have members of a side and it names no companion for that side.
 READYM063 | ReadyM | Error | A plain foreach over a query has no walk by view; the message says why and what to write.
 READYM064 | ReadyM | Error | Two assemblies declare a shape of the same full name, and this project generates the side members of both.
+READYM065 | ReadyM | Error | An archetype or a mixin states a Replication that shapes do not support.
 
 ### Removed Rules
 
