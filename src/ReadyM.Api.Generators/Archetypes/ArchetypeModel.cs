@@ -442,16 +442,16 @@ internal sealed class DeclarationModel
     /// The access of the types generated beside the shape: public only when the shape and every type around it are,
     /// so a shape a mod keeps to itself does not have its plumbing exposed, or fail to compile for exposing it.
     /// </summary>
-    public string Access
-    {
-        get
-        {
-            for (var type = Symbol; type is not null; type = type.ContainingType)
-                if (type.DeclaredAccessibility != Accessibility.Public)
-                    return "internal";
+    public string Access => AccessOf(Symbol);
 
-            return "public";
-        }
+    /// <inheritdoc cref="Access"/>
+    internal static string AccessOf(INamedTypeSymbol symbol)
+    {
+        for (var type = symbol; type is not null; type = type.ContainingType)
+            if (type.DeclaredAccessibility != Accessibility.Public)
+                return "internal";
+
+        return "public";
     }
 
     /// <summary>Whether the shape is [EditorBrowsable(Never)], so what is generated for it is hidden as well.</summary>

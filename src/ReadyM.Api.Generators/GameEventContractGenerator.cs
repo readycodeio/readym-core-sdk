@@ -4,14 +4,15 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using ReadyM.Api.Generators.Archetypes;
 
 namespace ReadyM.Api.Generators;
 
 /// <summary>
-/// Emits each <c>[GameEvent]</c> struct's serialization and contract, the assembly's manifest of wire codes,
-/// and the declarations the SDK runs. Every event takes one code from the server-directed space.
+/// Emits each <c>[GameEvent]</c> struct's data, the members over it, its serialization and contract, the assembly's manifest of
+/// wire codes, and the declarations the SDK runs. Every event takes one code from the server-directed space.
 /// </summary>
 [Generator]
 internal class GameEventContractGenerator : IIncrementalGenerator
@@ -20,6 +21,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
     private const string NetworkedEventInterface = "global::ReadyM.SDK.Events.INetworkedEvent";
     private const string GameEventAttribute = "ReadyM.SDK.Attributes.GameEventAttribute";
     private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
+    private const string ExplicitDataAttribute = "ReadyM.SDK.Attributes.ExplicitGameEventDataAttribute";
     private const string AttributesNamespace = "global::ReadyM.SDK.Attributes";
     private const string ContractInterface = "global::ReadyM.SDK.Events.INetworkedEventContract";
     private const string EntityReader = "global::ReadyM.SDK.Events.INetworkedEventEntityReader";
@@ -35,6 +37,10 @@ internal class GameEventContractGenerator : IIncrementalGenerator
     private const string EditorBrowsable =
         "global::System.ComponentModel.EditorBrowsable("
         + "global::System.ComponentModel.EditorBrowsableState.Never)";
+
+    /// <summary>A member's type as its declaration wrote it, which the implementing part has to repeat.</summary>
+    private static readonly SymbolDisplayFormat AsDeclared = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -57,8 +63,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         if (context.SemanticModel.GetDeclaredSymbol(syntax) is not INamedTypeSymbol symbol)
             return null;
 
-        // Without its arguments the attribute does not compile, which is the one error to see
-        return DeclarationOf(symbol) is { ConstructorArguments.Length: > 0 } declaration ? new DeclaredEvent(symbol, declaration) : null;
+        return DeclarationOf(symbol) is { } declaration ? new DeclaredEvent(symbol, declaration, context.SemanticModel.Compilation) : null;
     }
 
     /// <summary>The attribute that declares a struct as an event: its <c>[GameEvent]</c>, or the obsolete <c>[NetworkedEvent]</c>.</summary>
@@ -71,22 +76,40 @@ internal class GameEventContractGenerator : IIncrementalGenerator
     private static void GenerateSources(
         SourceProductionContext context, ImmutableArray<DeclaredEvent?> declarations)
     {
+        // Every part of a struct that has an attribute is found, and each says what the whole struct is
         var events = declarations.Where(e => e is not null).Select(e => e!)
+            .GroupBy(e => e.Symbol, SymbolEqualityComparer.Default).Select(parts => parts.First())
             .OrderBy(e => e.Symbol.Name, System.StringComparer.Ordinal)
             .ToList();
 
         if (events.Count == 0)
             return;
 
-        // An event that cannot be sent is left out of everything generated rather than taking the rest with it.
+        var sendable = new List<DeclaredEvent>();
+
+        // An event that cannot be sent gets its members and nothing else, rather than taking the rest with it.
         // Its error fails the build either way; this keeps that error the only one the mod author sees.
-        var sendable = events.Where(declared => Validate(context, declared)).ToList();
+        foreach (var declared in events)
+        {
+            if (declared.Symbol.ContainingType is { } outer)
+            {
+                Report(context, declared.Symbol.Locations.FirstOrDefault(), "NEVT030", "Nested event",
+                    $"'{declared.Symbol.Name}' is declared inside '{outer.Name}', where nothing is generated for it. Declare it directly in a namespace.");
+
+                continue;
+            }
+
+            var dataFits = ValidateData(context, declared);
+            var isSendable = Validate(context, declared) && dataFits;
+
+            EmitEvent(context, declared, isSendable, dataFits);
+
+            if (isSendable)
+                sendable.Add(declared);
+        }
 
         if (sendable.Count == 0)
             return;
-
-        foreach (var declared in sendable)
-            EmitEvent(context, declared);
 
         EmitManifest(
             context,
@@ -97,9 +120,69 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         EmitDeclarations(context, sendable);
     }
 
+    /// <returns>Whether every member has its place in the data: false when the event names data that cannot hold one.</returns>
+    private static bool ValidateData(SourceProductionContext context, DeclaredEvent declared)
+    {
+        if (declared.ExplicitData is not { } data)
+            return true;
+
+        var location = declared.Symbol.Locations.FirstOrDefault();
+
+        if (data.TypeKind != TypeKind.Struct)
+        {
+            Report(context, location, "NEVT018", "Explicit data does not hold the event",
+                $"'{data.ToDisplayString()}' cannot be the data of '{declared.Symbol.Name}': it is not a struct.");
+
+            return false;
+        }
+
+        var fits = true;
+
+        // Under [GameEvent] such a member is an error of its own
+        foreach (var member in declared.Members.Where(member => declared.IsObsolete && !declared.DataMembers.Contains(member) && IsStored(member)))
+        {
+            Report(context, member.Locations.FirstOrDefault() ?? location, "NEVT018", "Explicit data does not hold the event",
+                $"'{declared.Symbol.Name}.{member.Name}' is not partial, so '{data.ToDisplayString()}' would not hold its value. Declare it as a partial property.");
+
+            fits = false;
+        }
+
+        foreach (var member in declared.MembersWithoutField)
+        {
+            var stored = StoredType(member.Type, SymbolDisplayFormat.FullyQualifiedFormat);
+
+            Report(context, member.Locations.FirstOrDefault() ?? location, "NEVT018", "Explicit data does not hold the event",
+                $"'{declared.Symbol.Name}.{member.Name}' is stored in '{data.ToDisplayString()}', which has no writable field '{member.Name}' of type '{stored.Replace("global::", "")}'.");
+
+            fits = false;
+        }
+
+        return fits;
+    }
+
+    /// <summary>Whether hand-written data has a field this assembly can write the member to.</summary>
+    private static bool HasField(INamedTypeSymbol data, IPropertySymbol member, Compilation compilation)
+        => AccessorModel.Target(data, member) is IFieldSymbol { IsReadOnly: false } field
+           && compilation.IsSymbolAccessibleWithin(field, compilation.Assembly)
+           && field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+           == StoredType(member.Type, SymbolDisplayFormat.FullyQualifiedFormat);
+
+    /// <summary>The type a member is stored as: an entity raw, and a bool as a byte, whose size is the same in every language.</summary>
+    private static string StoredType(ITypeSymbol type, SymbolDisplayFormat format)
+    {
+        if (RpcEntityParams.IsShape(type, out _, out _))
+            return ArchetypeNames.RawEntity;
+
+        return type.SpecialType == SpecialType.System_Boolean ? "byte" : type.ToDisplayString(format);
+    }
+
     /// <returns>Whether the event can be generated: false when its declaration is incomplete or a member cannot be serialized.</returns>
     private static bool Validate(SourceProductionContext context, DeclaredEvent declared)
     {
+        // Without its arguments the attribute does not compile, which is the one error to see
+        if (!declared.HasArguments)
+            return false;
+
         var sendable = true;
 
         var location = declared.Symbol.Locations.FirstOrDefault();
@@ -116,8 +199,19 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             Report(context, location, "NEVT016", "Replication value is not supported on an event",
                 $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which names nobody who may raise it. Write Replication.Anyone, ServerAuthoritative, OwnershipBased or MasterClientBased.");
 
-        // The rest of the checks ask what these say
-        if (declared.Replication is null || declared.Scope is null)
+        foreach (var property in declared.Symbol.GetMembers().OfType<IPropertySymbol>())
+        {
+            if (declared.IsObsolete || property.IsStatic || !IsStored(property))
+                continue;
+
+            Report(context, property.Locations.FirstOrDefault() ?? location, "NEVT017", "Member is not partial",
+                $"'{declared.Symbol.Name}.{property.Name}' is not partial, so its value would stay out of the event's data and would not be sent. Declare it as a partial property with {{ get; set; }}.");
+
+            sendable = false;
+        }
+
+        // The rest of the checks ask what these say, and which members are marked
+        if (declared.Replication is null || declared.Scope is null || !sendable)
             return false;
 
         if (declared.Subjects.Count > 1)
@@ -173,8 +267,10 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             if (field.IsStatic || field.IsConst || field.IsImplicitlyDeclared)
                 continue;
 
+            var property = declared.IsObsolete ? "" : "partial ";
+
             Report(context, field.Locations.FirstOrDefault() ?? location, "NEVT015", "Field is not sent",
-                $"'{declared.Symbol.Name}.{field.Name}' is a field, and only an event's properties are sent. Declare it as {{ get; set; }}.");
+                $"'{declared.Symbol.Name}.{field.Name}' is a field, and only an event's {property}properties are sent. Declare it as a {property}property with {{ get; set; }}.");
 
             sendable = false;
         }
@@ -198,6 +294,11 @@ internal class GameEventContractGenerator : IIncrementalGenerator
 
         return sendable;
     }
+
+    /// <summary>Whether the property keeps a value of its own, in a field the compiler adds, rather than computing it.</summary>
+    private static bool IsStored(IPropertySymbol property)
+        => property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
     /// <summary>Whether a member that is not a shape can be serialized.</summary>
     private static bool IsSerializable(ITypeSymbol type)
@@ -231,7 +332,90 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static void EmitEvent(SourceProductionContext context, DeclaredEvent declared)
+    /// <summary>The event's data, unless it is written by hand: raw entities and values, in the order the event declares them.</summary>
+    private static void EmitData(StringBuilder sb, DeclaredEvent declared)
+    {
+        if (declared.DataMembers.Count == 0 || declared.ExplicitData is not null)
+            return;
+
+        sb.AppendLine($$"""
+/// <summary>What {{declared.Symbol.Name}} holds.</summary>
+internal struct {{declared.Symbol.Name}}Data
+{
+""");
+
+        foreach (var member in declared.DataMembers)
+            sb.AppendLine($"""
+    public {StoredType(member.Type, AsDeclared)} {member.Name};
+""");
+
+        sb.AppendLine("""
+}
+
+""");
+    }
+
+    /// <summary>The members over the data. An event with an entity also keeps the world its entities are read in.</summary>
+    private static void EmitMembers(StringBuilder sb, DeclaredEvent declared, bool dataFits)
+    {
+        if (declared.DataMembers.Count == 0)
+            return;
+
+        var data = declared.ExplicitData?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? declared.Symbol.Name + "Data";
+        var access = declared.Symbol.IsReadOnly ? "private readonly" : "private";
+
+        sb.AppendLine($"""
+    {access} {data} _data;
+""");
+
+        if (declared.DataMembers.Any(member => RpcEntityParams.IsShape(member.Type, out _, out _)))
+            sb.AppendLine($"""
+    {access} {EntityHandle} _world;
+""");
+
+        sb.AppendLine();
+
+        foreach (var member in declared.DataMembers)
+        {
+            var (get, set) = dataFits ? AccessTo(declared, member) : ("throw null!", "throw null!");
+            var syntax = (PropertyDeclarationSyntax)member.DeclaringSyntaxReferences[0].GetSyntax();
+
+            sb.AppendLine($$"""
+    {{syntax.Modifiers}} {{member.Type.ToDisplayString(AsDeclared)}} {{member.Name}}
+    {
+""");
+
+            foreach (var accessor in syntax.AccessorList!.Accessors)
+                sb.AppendLine($"""
+        {$"{accessor.Modifiers} {accessor.Keyword.Text}".TrimStart()} => {(accessor.IsKind(SyntaxKind.GetAccessorDeclaration) ? get : set)};
+""");
+
+            sb.AppendLine("""
+    }
+
+""");
+        }
+    }
+
+    /// <summary>The expressions that read a member from the data and write it there.</summary>
+    private static (string Get, string Set) AccessTo(DeclaredEvent declared, IPropertySymbol member)
+    {
+        var field = "_data." + (declared.ExplicitData is { } data ? AccessorModel.Target(data, member)!.Name : member.Name);
+
+        if (RpcEntityParams.IsShape(member.Type, out var shape, out var optional))
+        {
+            var suffix = optional ? "Optional" : "";
+            var named = shape.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+            return ($"_world.Read{suffix}<{named}>({field})", $"{field} = {EntityHandle}.Store{suffix}(ref _world, value)");
+        }
+
+        return member.Type.SpecialType == SpecialType.System_Boolean
+            ? ($"{field} != 0", $"{field} = value ? (byte)1 : (byte)0")
+            : (field, $"{field} = value");
+    }
+
+    private static void EmitEvent(SourceProductionContext context, DeclaredEvent declared, bool sendable, bool dataFits)
     {
         var ns = declared.Symbol.ContainingNamespace.ToDisplayString();
         var name = declared.Symbol.Name;
@@ -244,8 +428,39 @@ using LiteNetLib.Utils;
 
 namespace {{ns}};
 
-public partial struct {{name}} : {{NetworkedEventInterface}}
+""");
+
+        EmitData(sb, declared);
+
+        sb.AppendLine($$"""
+partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
 {
+""");
+
+        EmitMembers(sb, declared, dataFits);
+
+        if (sendable)
+            EmitSending(sb, declared);
+
+        sb.AppendLine("""
+}
+""");
+
+        if (sendable)
+        {
+            sb.AppendLine();
+            EmitContract(sb, declared);
+        }
+
+        context.AddSource($"{declared.Symbol.Name}.GameEvent.g.cs", sb.ToString());
+    }
+
+    /// <summary>What the event's marker interface asks of it.</summary>
+    private static void EmitSending(StringBuilder sb, DeclaredEvent declared)
+    {
+        var name = declared.Symbol.Name;
+
+        sb.AppendLine($$"""
     /// <summary>This event's code on the wire, once the host has placed its mod's block.</summary>
     public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
         => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
@@ -292,13 +507,7 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
 
         sb.AppendLine("""
     }
-}
-
 """);
-
-        EmitContract(sb, declared);
-
-        context.AddSource($"{declared.Symbol.Name}.GameEvent.g.cs", sb.ToString());
     }
 
     /// <summary>The event's scope, replication, place members and deserialization, for its coordinator.</summary>
@@ -316,7 +525,7 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
 /// <exclude/>
 /// <summary>What {{name}} is, for the coordinator that runs its handlers.</summary>
 [{{EditorBrowsable}}]
-public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
+{{DeclarationModel.AccessOf(declared.Symbol)}} sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
 {
     public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
         => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
@@ -687,16 +896,17 @@ public static class {{ManifestClassName}}
     /// <summary>One declared event struct, with what its attribute and members say.</summary>
     private sealed class DeclaredEvent
     {
-        public DeclaredEvent(INamedTypeSymbol symbol, AttributeData declaration)
+        public DeclaredEvent(INamedTypeSymbol symbol, AttributeData declaration, Compilation compilation)
         {
             Symbol = symbol;
+            HasArguments = declaration.ConstructorArguments.Length > 0;
 
             // [NetworkedEvent] takes the scope and then the policy
-            var obsolete = declaration.AttributeClass?.ToDisplayString() == NetworkedEventAttribute;
-            var scope = obsolete
+            IsObsolete = declaration.AttributeClass?.ToDisplayString() == NetworkedEventAttribute;
+            var scope = IsObsolete
                 ? declaration.ConstructorArguments.Take(1)
                 : declaration.NamedArguments.Where(n => n.Key == "Scope").Select(n => n.Value);
-            var replication = obsolete ? declaration.ConstructorArguments.Skip(1) : declaration.ConstructorArguments;
+            var replication = IsObsolete ? declaration.ConstructorArguments.Skip(1) : declaration.ConstructorArguments;
 
             foreach (var argument in scope)
                 Scope = AttributeUtils.EnumArgument(argument, EventScope.Server);
@@ -712,7 +922,12 @@ public static class {{ManifestClassName}}
             RejectType = declaration.NamedArguments
                 .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol;
 
-            Members = [.. symbol.GetMembers().OfType<IPropertySymbol>().Where(p => !p.IsStatic && p.SetMethod is not null)];
+            ExplicitData = AttributeOf(symbol, ExplicitDataAttribute)?.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol;
+
+            Members = [.. symbol.GetMembers().OfType<IPropertySymbol>()
+                .Where(p => !p.IsStatic && p.SetMethod is not null && (p.IsPartialDefinition || IsObsolete))];
+            DataMembers = [.. Members.Where(m => m.IsPartialDefinition && !(IsObsolete && m.PartialImplementationPart is not null))];
+            MembersWithoutField = ExplicitData is { } data ? [.. DataMembers.Where(m => !HasField(data, m, compilation))] : [];
             Subjects = [.. Members.Where(m => HasAttribute(m, "SubjectAttribute"))];
             Target = Members.FirstOrDefault(m => HasAttribute(m, "TargetAttribute"));
             AreaMember = Members.FirstOrDefault(m => HasAttribute(m, "AreaAttribute"));
@@ -720,6 +935,12 @@ public static class {{ManifestClassName}}
         }
 
         public INamedTypeSymbol Symbol { get; }
+
+        /// <summary>Whether its attribute was given its required arguments.</summary>
+        public bool HasArguments { get; }
+
+        /// <summary>Whether <c>[NetworkedEvent]</c> declares it, whose members may be plain properties.</summary>
+        public bool IsObsolete { get; }
 
         /// <summary>Null when the declaration states none.</summary>
         public EventScope? Scope { get; }
@@ -733,7 +954,22 @@ public static class {{ManifestClassName}}
         /// <summary>The declared <c>Reject</c> type, or null.</summary>
         public INamedTypeSymbol? RejectType { get; }
 
+        /// <summary>The struct <c>[ExplicitGameEventData]</c> names, or null when the data is generated.</summary>
+        public INamedTypeSymbol? ExplicitData { get; }
+
+        /// <summary>
+        /// What is sent, in the order it is declared: the partial properties, and under <c>[NetworkedEvent]</c> the plain ones too.
+        /// </summary>
         public List<IPropertySymbol> Members { get; }
+
+        /// <summary>
+        /// The members kept in the data. Under <c>[NetworkedEvent]</c> a plain property, or a partial one implemented by hand, keeps its
+        /// own value.
+        /// </summary>
+        public List<IPropertySymbol> DataMembers { get; }
+
+        /// <summary>The members of the data that <see cref="ExplicitData"/> has no field for.</summary>
+        public List<IPropertySymbol> MembersWithoutField { get; }
 
         public List<IPropertySymbol> Subjects { get; }
 

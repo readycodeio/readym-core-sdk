@@ -4,7 +4,8 @@ namespace ReadyM.SDK.Attributes;
 /// Declares a struct as a game event, which any mod may validate, change, cancel, or observe.
 /// </summary>
 /// <remarks>
-/// Declare it in your mod's Common project, so both sides can refer to it.
+/// Declare it in your mod's Common project, so both sides can refer to it. Its members are partial properties with a getter and a
+/// setter. A getter copies the event when the event is passed by <c>in</c>, so copy a large member to a local before a loop reads it.
 /// </remarks>
 /// <example><c>[GameEvent(Replication.OwnershipBased, Scope = EventScope.Area)]</c></example>
 /// <param name="replication">Who may raise the event. The server always can.</param>
