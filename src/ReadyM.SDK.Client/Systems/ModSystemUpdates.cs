@@ -19,7 +19,7 @@ internal sealed class ModSystemUpdates : BaseSystem
 
     private readonly IReadOnlyList<PredictedRaiseRegistry> _predictedRaises;
 
-    private readonly IReadOnlyList<ClientNetworkedEvents> _events;
+    private readonly IReadOnlyList<ClientGameEvents> _events;
 
     private ulong _count;
 
@@ -34,7 +34,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         ServiceSwitchboard switchboard,
         ModSystemGate gate,
         IEnumerable<PredictedRaiseRegistry> predictedRaises,
-        IEnumerable<INetworkedEvents> networkedEvents,
+        IEnumerable<IGameEvents> gameEvents,
         ILogger logger)
     {
         var all = services.ToList();
@@ -46,7 +46,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         _logger = logger;
         Timings = new ServiceTimings(logger);
         _predictedRaises = [.. predictedRaises];
-        _events = [.. networkedEvents.OfType<ClientNetworkedEvents>()];
+        _events = [.. gameEvents.OfType<ClientGameEvents>()];
 
         _updating = ServiceOrdering.Sort(
             all.OfType<IUpdatingService>().ToList(),

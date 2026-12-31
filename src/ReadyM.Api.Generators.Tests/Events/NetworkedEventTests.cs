@@ -987,6 +987,90 @@ public class NetworkedEventTests(ITestOutputHelper output)
         Assert.Contains("global::ReadyM.Api.Multiplayer.RPC.RpcSide.Client", Generated(RunClient()));
     }
 
+    // -- a mod written before the names of today ------------------------------------------------------
+
+    /// <summary>It builds as it is, on both sides, and is told what to write instead.</summary>
+    [Fact]
+    public void A_mod_that_knows_only_the_former_names_builds_with_obsolete_warnings_only()
+    {
+        const string events = """
+            using ReadyM.Api.Idents;
+            using ReadyM.SDK.Attributes;
+            namespace Other.Common;
+            public enum HitReject { OutOfRange, Invulnerable }
+            [NetworkedEvent(EventScope.Area, Policy.SubjectOwner, Reject = typeof(HitReject))]
+            public partial struct HitEvent { [Subject] public Hero Attacker { get; set; } }
+            [NetworkedEvent(EventScope.Server, Policy.Anyone)]
+            public partial struct ShoutEvent { public int Volume { get; set; } }
+            [NetworkedEvent(EventScope.Global, Policy.ServerAuthoritative)]
+            public partial struct GongEvent { public int Hour { get; set; } }
+            [NetworkedEvent(EventScope.Server, Policy.AreaMaster)]
+            public partial struct RainEvent { [Area] public FullAreaId Where { get; set; } }
+            [NetworkedEvent(EventScope.Server, Policy.CellMaster)]
+            public partial struct DripEvent { [Cell] public FullCellId Where { get; set; } }
+            """;
+
+        const string server = """
+            using ReadyM.Api.Idents;
+            using ReadyM.SDK.Attributes;
+            using ReadyM.SDK.Events;
+            using ReadyM.SDK.Server.Events;
+            using Other.Common;
+            namespace Other.Server;
+            [Service]
+            public partial class Ringer(INetworkedEvents events, IServerNetworkedEvents server)
+            {
+                private readonly INetworkedEvents _passedOn = server;
+                public void Ring(PlayerId player)
+                {
+                    events.Raise(new GongEvent { Hour = 1 });
+                    _passedOn.Raise(networkEvent: new GongEvent { Hour = 2 });
+                    server.RaiseAs(player, networkEvent: new ShoutEvent { Volume = 1 });
+                    server.RaiseIn(DimensionId.Main, networkEvent: new GongEvent { Hour = 3 });
+                }
+                [EventHandler(Stage.Validate)]
+                public void Check(in HitEvent e, EventContext ctx) => ctx.Cancel(HitReject.OutOfRange);
+            }
+            """;
+
+        const string client = """
+            using ReadyM.SDK.Attributes;
+            using ReadyM.SDK.Client.Events;
+            using ReadyM.SDK.Events;
+            using Other.Common;
+            namespace Other.Client;
+            [Service]
+            public partial class Shouter(INetworkedEvents events, IClientNetworkedEvents client)
+            {
+                private readonly INetworkedEvents _passedOn = client;
+                private INetworkedEventRaise? _last;
+                public void Shout()
+                {
+                    events.Raise(new ShoutEvent { Volume = 1 });
+                    _passedOn.Raise(networkEvent: new ShoutEvent { Volume = 2 });
+                    _last = client.Raise(networkEvent: new ShoutEvent { Volume = 3 }).Predicting(() => { }).Rollback(() => { });
+                }
+                [EventHandler(Stage.Rejected)]
+                public void Refused(in HitEvent e, HitReject reason, EventContext ctx) => _last = null;
+            }
+            """;
+
+        Assert.Equal(["INetworkedEvents", "IServerNetworkedEvents"], ObsoleteIn(RunServerWith(server, events)));
+        Assert.Equal(["IClientNetworkedEvents", "INetworkedEvents"], ObsoleteIn(RunClientWith(client, events)));
+    }
+
+    /// <summary>The names the compiler calls obsolete, when it says nothing else of the mod's own code or of what is generated for it.</summary>
+    private static string[] ObsoleteIn(SourceGeneratorTestHelper.GeneratorRunResult result)
+    {
+        // CS1701 is about the versions of the assemblies the test runs with
+        var said = result.OutputDiagnostics.Concat(result.CompilationDiagnostics)
+            .Where(d => d.Severity >= DiagnosticSeverity.Warning && d.Id != "CS1701").ToList();
+
+        Assert.All(said, d => Assert.True(d.Id == "CS0618", d.ToString()));
+
+        return [.. said.Select(d => d.GetMessage().Split('\'')[1]).Distinct().Order(StringComparer.Ordinal)];
+    }
+
     // -- helpers --------------------------------------------------------------------------------------
 
     private static void AssertCompiles(SourceGeneratorTestHelper.GeneratorRunResult result)

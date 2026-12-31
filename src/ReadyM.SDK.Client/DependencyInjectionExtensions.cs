@@ -55,9 +55,13 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<PredictionDeltaHooks>();
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
-        container.RegisterSingleton<ClientNetworkedEvents>();
-        container.RegisterMapping<INetworkedEvents, ClientNetworkedEvents>();
-        container.RegisterMapping<IClientNetworkedEvents, ClientNetworkedEvents>();
+        container.RegisterSingleton<ClientGameEvents>();
+        container.RegisterMapping<IGameEvents, ClientGameEvents>();
+        container.RegisterMapping<IClientGameEvents, ClientGameEvents>();
+#pragma warning disable CS0618 // A mod may still ask for them by the former names
+        container.RegisterMapping<INetworkedEvents, ClientGameEvents>();
+        container.RegisterMapping<IClientNetworkedEvents, ClientGameEvents>();
+#pragma warning restore CS0618
         container.RegisterSingleton<IClientMetrics, LiveClientMetrics>();
 #if NET
         container.RegisterSingleton<IChunkSource, ClientChunkSource>();

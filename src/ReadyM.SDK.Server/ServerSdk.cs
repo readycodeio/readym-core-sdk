@@ -46,14 +46,18 @@ internal static class ServerSdk
             GeneratedShapes.RegisterEntityHandlersFixMe(services, typeof(World).Assembly);
         }
 
-        // The networked event services
+        // The game event services
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
         services.RegisterSingleton<Events.ServerEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
         services.RegisterSingleton<Events.ServerNetworkedEventSender>();
-        services.RegisterSingleton<Events.ServerNetworkedEvents>();
-        services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerNetworkedEvents>();
-        services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerNetworkedEvents>();
+        services.RegisterSingleton<Events.ServerGameEvents>();
+        services.RegisterMapping<SDK.Events.IGameEvents, Events.ServerGameEvents>();
+        services.RegisterMapping<Events.IServerGameEvents, Events.ServerGameEvents>();
+#pragma warning disable CS0618 // A mod may still ask for them by the former names
+        services.RegisterMapping<SDK.Events.INetworkedEvents, Events.ServerGameEvents>();
+        services.RegisterMapping<Events.IServerNetworkedEvents, Events.ServerGameEvents>();
+#pragma warning restore CS0618
     }
 
     /// <summary>

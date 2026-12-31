@@ -10,10 +10,12 @@ using ReadyM.SDK.Events;
 namespace ReadyM.SDK.Client.Events;
 
 /// <summary>Sends raised events to the server, which runs their stages and answers.</summary>
-internal sealed class ClientNetworkedEvents(
+internal sealed class ClientGameEvents(
     IRpcClient relay, PredictedRaiseRegistry predictedRaises, ArchetypeRegistry archetypes, IInternedStringIndex internedStrings,
     INetworkedEntityManager entities, ILogger logger)
-    : IClientNetworkedEvents
+#pragma warning disable CS0618 // A mod may still ask for them by the former names
+    : IClientGameEvents, IClientNetworkedEvents
+#pragma warning restore CS0618
 {
     /// <summary>Set from the client's update, so a prediction can time out while nothing answers it.</summary>
     public double Now { get; set; }
@@ -31,5 +33,5 @@ internal sealed class ClientNetworkedEvents(
         return predictedRaises.StartRaise(networkEvent.Code, Now);
     }
 
-    void INetworkedEvents.Raise<T>(T networkEvent) => Raise(networkEvent);
+    void IGameEvents.Raise<T>(T networkEvent) => Raise(networkEvent);
 }
