@@ -6,7 +6,7 @@ using ReadyM.SDK.Server.Entities;
 namespace ReadyM.SDK.Server.Events;
 
 /// <summary>Decides whether a player may raise an event, before any handler runs.</summary>
-internal sealed class ServerNetworkedEventPolicy(ServerNetworkedEventScopes scopes)
+internal sealed class ServerNetworkedEventPolicy(ServerEventScopes scopes)
 {
     /// <param name="subject">The entity the event marks <c>[Subject]</c>, or null.</param>
     /// <param name="area">The area the event marks <c>[Area]</c>, or null.</param>

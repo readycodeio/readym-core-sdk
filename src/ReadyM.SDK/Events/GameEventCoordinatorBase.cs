@@ -3,10 +3,10 @@ using ReadyM.SDK.Attributes;
 namespace ReadyM.SDK.Events;
 
 /// <summary>Runs every mod's handlers for one event, one stage at a time.</summary>
-internal abstract class NetworkedEventCoordinatorBase<T>(IEnumerable<INetworkedEventHandlers<T>> handlers)
+internal abstract class GameEventCoordinatorBase<T>(IEnumerable<IGameEventHandlers<T>> handlers)
     where T : struct, INetworkedEvent
 {
-    private readonly IReadOnlyList<INetworkedEventHandlers<T>> _handlers = SortByAfter([.. handlers]);
+    private readonly IReadOnlyList<IGameEventHandlers<T>> _handlers = SortByAfter([.. handlers]);
 
     /// <summary>
     /// Runs one stage across every mod. Validate and Filter stop at the first cancellation, and do not start at
@@ -53,10 +53,10 @@ internal abstract class NetworkedEventCoordinatorBase<T>(IEnumerable<INetworkedE
     /// the same on the server and every client, which the order the mods loaded in is not.
     /// </summary>
     /// <exception cref="InvalidOperationException">The mods name each other in a cycle.</exception>
-    internal static List<INetworkedEventHandlers<T>> SortByAfter(List<INetworkedEventHandlers<T>> mods)
+    internal static List<IGameEventHandlers<T>> SortByAfter(List<IGameEventHandlers<T>> mods)
     {
         var byName = mods.ToDictionary(mod => mod.Mod);
-        var sorted = new List<INetworkedEventHandlers<T>>(mods.Count);
+        var sorted = new List<IGameEventHandlers<T>>(mods.Count);
         var visited = new HashSet<string>();
         var visiting = new HashSet<string>();
 

@@ -17,7 +17,7 @@ namespace ReadyM.SDK.Tests.Events;
 public class NetworkedEventOrderingTests
 {
     private static List<string> Sorted(params (string Mod, string[] After)[] mods)
-        => NetworkedEventCoordinatorBase<Tick>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
+        => GameEventCoordinatorBase<Tick>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
             .Select(handlers => handlers.Mod)
             .ToList();
 
@@ -30,7 +30,7 @@ public class NetworkedEventOrderingTests
         }
     }
 
-    private sealed class Handlers(string mod, string[] after) : INetworkedEventHandlers<Tick>
+    private sealed class Handlers(string mod, string[] after) : IGameEventHandlers<Tick>
     {
         public string Mod => mod;
 

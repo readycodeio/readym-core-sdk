@@ -85,7 +85,7 @@ public class NetworkedEventRegistryTests
     /// Stands in for what a mod generates. The container builds it, so it takes what it needs the way a real
     /// one takes its handler classes.
     /// </summary>
-    private abstract class Handlers(Ran ran) : INetworkedEventHandlers<Knock>
+    private abstract class Handlers(Ran ran) : IGameEventHandlers<Knock>
     {
         public abstract string Mod { get; }
 
@@ -145,7 +145,7 @@ public class NetworkedEventRegistryTests
         ecs.SetThread(Thread.CurrentThread);
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(ecs);
         container.RegisterSingleton(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()));
-        container.RegisterSingleton<ServerNetworkedEventScopes>();
+        container.RegisterSingleton<ServerEventScopes>();
         container.RegisterSingleton<ServerNetworkedEventPolicy>();
         container.RegisterSingleton(new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()));
 
@@ -222,6 +222,6 @@ public class NetworkedEventRegistryTests
         container.StartHostedServices();
 
         Assert.NotNull(container.Resolve<ClientNetworkedEventCoordinator<Knock>>());
-        Assert.Empty(container.ResolveAll<INetworkedEventHandlers<Knock>>());
+        Assert.Empty(container.ResolveAll<IGameEventHandlers<Knock>>());
     }
 }

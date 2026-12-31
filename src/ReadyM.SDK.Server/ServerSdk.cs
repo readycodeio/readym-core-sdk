@@ -48,7 +48,7 @@ internal static class ServerSdk
 
         // The networked event services
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
-        services.RegisterSingleton<Events.ServerNetworkedEventScopes>();
+        services.RegisterSingleton<Events.ServerEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
         services.RegisterSingleton<Events.ServerNetworkedEventSender>();
         services.RegisterSingleton<Events.ServerNetworkedEvents>();

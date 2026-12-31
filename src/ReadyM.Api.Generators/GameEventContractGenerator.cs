@@ -13,7 +13,7 @@ namespace ReadyM.Api.Generators;
 /// and the declarations the SDK runs. Every event takes one code from the server-directed space.
 /// </summary>
 [Generator]
-internal class NetworkedEventContractGenerator : IIncrementalGenerator
+internal class GameEventContractGenerator : IIncrementalGenerator
 {
     private const string ManifestClassName = "NetworkedEventManifest";
     private const string NetworkedEventInterface = "global::ReadyM.SDK.Events.INetworkedEvent";
@@ -268,7 +268,7 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
 
         EmitContract(sb, declared);
 
-        context.AddSource($"{declared.Symbol.Name}.NetworkedEvent.g.cs", sb.ToString());
+        context.AddSource($"{declared.Symbol.Name}.GameEvent.g.cs", sb.ToString());
     }
 
     /// <summary>The event's scope, policy, place members and deserialization, for its coordinator.</summary>

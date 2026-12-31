@@ -42,7 +42,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     /// <summary>What a mod's generated handler set is, as the coordinator sees it.</summary>
     private sealed class Handlers(string name, List<string> ran, params string[] after)
-        : INetworkedEventHandlers<Blow>
+        : IGameEventHandlers<Blow>
     {
         /// <summary>The stage this one refuses in, and the reason it gives.</summary>
         public (Stage Stage, object? Reason)? Refuses { get; init; }
@@ -161,7 +161,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var api = _world.CreateEntityApi();
         var rpc = _rpc.CreateRpcApi();
         _rpcApis.Add(rpc);
-        var scopes = new ServerNetworkedEventScopes(api);
+        var scopes = new ServerEventScopes(api);
 
         return new ServerNetworkedEventCoordinator<Blow>(
             contract,

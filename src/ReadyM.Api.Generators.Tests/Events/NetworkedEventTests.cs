@@ -744,7 +744,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private const string Contract = "global::ReadyM.SDK.Events.INetworkedEventContract";
 
-    private const string Handlers = "global::ReadyM.SDK.Events.INetworkedEventHandlers";
+    private const string Handlers = "global::ReadyM.SDK.Events.IGameEventHandlers";
 
     private const string Attributes = "global::ReadyM.SDK.Attributes";
 
@@ -1024,7 +1024,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     private SourceGeneratorTestHelper.GeneratorRunResult RunCommon(string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
             [("Shapes.cs", Shapes), ("Events.cs", events)],
-            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new NetworkedEventContractGenerator()],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new GameEventContractGenerator()],
             output, Common,
             assemblyName: "Other.Common");
 
@@ -1033,7 +1033,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunServerWith(string handlers, string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
-            [("Referee.cs", handlers)], [new NetworkedEventHandlerGenerator()], output, Server,
+            [("Referee.cs", handlers)], [new GameEventHandlerGenerator()], output, Server,
             alsoReferenceMetadata: [RunCommon(events).OutputCompilation.ToMetadataReference()]);
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunClient(string handlers = ClientHandlers)
@@ -1041,7 +1041,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunClientWith(string handlers, string events = Events)
         => SourceGeneratorTestHelper.RunGenerators(
-            [("HitView.cs", handlers)], [new NetworkedEventHandlerGenerator()], output, Client,
+            [("HitView.cs", handlers)], [new GameEventHandlerGenerator()], output, Client,
             alsoReferenceMetadata: [RunCommon(events).OutputCompilation.ToMetadataReference()],
             withoutReferences: AsAClientMod);
 }

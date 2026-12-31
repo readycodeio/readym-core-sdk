@@ -50,7 +50,7 @@ public class NetworkedEventThreadTests : IDisposable
         // No shape is created here, so the harness's own assembly, which declares none, is enough
         _host.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = _host.CreateEntityApi();
-        var scopes = new ServerNetworkedEventScopes(api);
+        var scopes = new ServerEventScopes(api);
 
         _server.Init();
         _server.RegisterSingleton<IEntityApi>(api);
@@ -215,7 +215,7 @@ public class NetworkedEventThreadTests : IDisposable
         public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => null;
     }
 
-    private sealed class Handlers(List<string> ran) : INetworkedEventHandlers<Ping>
+    private sealed class Handlers(List<string> ran) : IGameEventHandlers<Ping>
     {
         public string Mod => "Pinger";
 

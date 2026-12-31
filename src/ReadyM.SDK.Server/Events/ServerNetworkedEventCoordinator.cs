@@ -18,16 +18,16 @@ namespace ReadyM.SDK.Server.Events;
 /// </summary>
 internal sealed class ServerNetworkedEventCoordinator<T>(
     INetworkedEventContract<T> contract,
-    IEnumerable<INetworkedEventHandlers<T>> handlers,
+    IEnumerable<IGameEventHandlers<T>> handlers,
     RpcApi relay,
     INetworkedEventEntityReader entities,
     ServerNetworkedEventPolicy policy,
-    ServerNetworkedEventScopes scopes,
+    ServerEventScopes scopes,
     ServerNetworkedEventSender sender,
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
     ILogger logger)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
+    : GameEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
