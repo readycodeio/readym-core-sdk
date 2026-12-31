@@ -122,7 +122,7 @@ namespace {mod}.Generated;
 
         sb.AppendLine($$"""
 /// <summary>This mod's handlers for {{declared.Name}}, grouped by stage.</summary>
-{{AccessibilityOf(owners)}} sealed class {{declared.Name}}Handlers(
+{{AccessibilityOf([.. owners, declared])}} sealed class {{declared.Name}}Handlers(
 """);
 
         foreach (var owner in owners)
@@ -298,11 +298,11 @@ public static class NetworkedEventHandlerDeclarations
             location));
 
     /// <summary>
-    /// A handler set takes the mod's handler classes as constructor parameters, so it is internal unless every one
-    /// of them is public.
+    /// A handler set takes the mod's handler classes as constructor parameters and the event as a method's, so it is
+    /// internal unless every one of them is public.
     /// </summary>
-    private static string AccessibilityOf(List<ISymbol?> owners)
-        => owners.All(PubliclyVisible) ? "public" : "internal";
+    private static string AccessibilityOf(List<ISymbol?> types)
+        => types.All(PubliclyVisible) ? "public" : "internal";
 
     /// <summary>Whether a type and everything it is nested in are public.</summary>
     private static bool PubliclyVisible(ISymbol? symbol)

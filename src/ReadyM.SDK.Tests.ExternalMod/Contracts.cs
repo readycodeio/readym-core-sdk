@@ -21,7 +21,7 @@ public enum ShoutReject
 [GameEvent(Replication.Anyone, Scope = EventScope.Server, Reject = typeof(ShoutReject))]
 public partial struct ShoutEvent
 {
-    public int ThrowsAt { get; set; }
+    public partial int ThrowsAt { get; set; }
 }
 
 /// <summary>Why a delivery was refused, which is a value of two parts.</summary>
@@ -36,13 +36,26 @@ public partial struct DeliveryReject : INetworkSerializable
 [GameEvent(Replication.Anyone, Scope = EventScope.Server, Reject = typeof(DeliveryReject))]
 public partial struct DeliveryEvent
 {
-    public int Number { get; set; }
+    public partial int Number { get; set; }
 
-    public Vector3 At { get; set; }
+    public partial Vector3 At { get; set; }
 
-    public Address To { get; set; }
+    public partial Address To { get; set; }
 
-    public Courier By { get; set; }
+    public partial Courier By { get; set; }
 
-    public string Note { get; set; }
+    public partial string Note { get; set; }
+}
+
+/// <summary>An event about two entities, one of which may be missing, with a bool.</summary>
+[GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]
+public partial struct HandoverEvent
+{
+    [Subject] public partial Courier From { get; set; }
+
+    public partial Courier? To { get; set; }
+
+    public partial bool Signed { get; set; }
+
+    public partial int Count { get; set; }
 }

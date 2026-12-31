@@ -1,10 +1,13 @@
 namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// The equal <see cref="GameEventAttribute"/>, under the same rules. <see cref="Policy.SubjectOwner"/> is
+/// The equal <see cref="GameEventAttribute"/>, under the same rules, except that its members may be plain properties. <see cref="Policy.SubjectOwner"/> is
 /// <see cref="Replication.OwnershipBased"/>, and <see cref="Policy.AreaMaster"/> and <see cref="Policy.CellMaster"/> are
 /// <see cref="Replication.MasterClientBased"/>.
 /// </summary>
+/// <remarks>
+/// A nullable entity member set to a shape without an entity is sent as null when it is a partial property. A plain property throws.
+/// </remarks>
 /// <param name="scope">Who receives the event.</param>
 /// <param name="policy">Which players can raise the event. The server always can.</param>
 [Obsolete("Use [GameEvent(replication, Scope = ...)].")]

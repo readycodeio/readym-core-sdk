@@ -146,6 +146,39 @@ public readonly struct EntityHandle : IEquatable<EntityHandle>
     public EntityHandle For(RawEntity entity)
         => new(entity, _api);
 
+    /// <summary>
+    /// The raw entity behind a shape, for generated code that keeps one handle, the world, beside the raw entities it reads in it.
+    /// A shape without an entity leaves the world as it is.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static RawEntity Store<T>(ref EntityHandle world, in T shape) where T : struct, IArchetypeQueryable
+    {
+        var handle = Of(shape);
+
+        if (handle._rawEntity != default)
+            world = handle;
+
+        return handle._rawEntity;
+    }
+
+    /// <summary>The same for a shape that may be null, which is the default raw entity.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static RawEntity StoreOptional<T>(ref EntityHandle world, in T? shape) where T : struct, IArchetypeQueryable
+        => shape is { } present ? Store(ref world, present) : default;
+
+    /// <summary>
+    /// The shape stored as this raw entity, the default one for the default raw entity. Nothing is looked up, so a shape whose
+    /// entity is gone says so when it is used, as any other.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public T Read<T>(RawEntity entity) where T : struct, IArchetypeQueryable
+        => entity == default ? default : new T { Handle = For(entity) };
+
+    /// <summary>The same for a shape that may be null.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public T? ReadOptional<T>(RawEntity entity) where T : struct, IArchetypeQueryable
+        => entity == default ? null : Read<T>(entity);
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ComponentRef Locate<T>() where T : struct, IComponent
     {
