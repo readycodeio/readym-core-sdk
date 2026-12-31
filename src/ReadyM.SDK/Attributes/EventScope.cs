@@ -1,6 +1,6 @@
 namespace ReadyM.SDK.Attributes;
 
-/// <summary>Who receives a networked event.</summary>
+/// <summary>Who receives a game event.</summary>
 public enum EventScope
 {
     /// <summary>The event is delivered only to the server.</summary>

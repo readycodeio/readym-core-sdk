@@ -1,7 +1,8 @@
 ﻿namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// Whether a shape's values are sent to the other players, and if so, who may write them.
+/// Whether something is sent to the other players, and if so, who may change or raise it. One list for archetypes, mixins
+/// and game events.
 /// </summary>
 public enum Replication
 {
@@ -9,10 +10,10 @@ public enum Replication
     /// <example>A map marker each client keeps for itself.</example>
     None,
 
-    /// <summary>Any client, and the server. A client writes its own copy, and the server takes only the owner's change.</summary>
+    /// <summary>Any client, and the server. On a shape a client writes its own copy, and the server takes only the owner's change.</summary>
     Anyone,
 
-    /// <summary>Only the server sets it. A client reads it and applies it to the game state.</summary>
+    /// <summary>Only the server sets or raises it. A client reads it and applies it to the game state.</summary>
     /// <remarks>
     /// Use it for server-side configuration replicated to players, or data that cannot be trusted to be sent by the
     /// clients (e.g. for cheating prevention).
@@ -20,11 +21,11 @@ public enum Replication
     /// <example>Custom rule flags that prohibit using certain abilities.</example>
     ServerAuthoritative,
 
-    /// <summary>Whoever owns the entity, and the server. The rest read it.</summary>
+    /// <summary>Whoever owns the entity, on a game event its <see cref="SubjectAttribute"/>, and the server. The rest read it.</summary>
     /// <example>Player HP, inventory, etc. Use in mods that trust the clients.</example>
     OwnershipBased,
 
-    /// <summary>The master client of an area or a cell. Not supported on archetypes and mixins.</summary>
+    /// <summary>The master client of the one area or cell a game event names, and the server. Not supported on archetypes and mixins.</summary>
     MasterClientBased,
 
     /// <summary>The same as <see cref="Anyone"/>.</summary>

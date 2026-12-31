@@ -20,7 +20,7 @@ namespace ReadyM.SDK.Events;
 /// </summary>
 internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEventContract<T> contract,
-    IEnumerable<INetworkedEventHandlers<T>> handlers,
+    IEnumerable<IGameEventHandlers<T>> handlers,
     IRpcClient relay,
     INetworkedEventEntityReader entities,
     PredictedRaiseRegistry predictedRaises,
@@ -28,7 +28,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEntityManager networkedEntities,
     ILogger logger,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService
+    : GameEventCoordinatorBase<T>(handlers), IHostedService
     where T : struct, INetworkedEvent
 {
     private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);

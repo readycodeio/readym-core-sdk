@@ -13,9 +13,8 @@ namespace ReadyM.Api.Generators;
 /// declarations the SDK runs. The SDK's coordinator for the event runs every mod's set a stage at a time.
 /// </summary>
 [Generator]
-internal class NetworkedEventHandlerGenerator : IIncrementalGenerator
+internal class GameEventHandlerGenerator : IIncrementalGenerator
 {
-    private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string EventHandlerAttribute = "EventHandlerAttribute";
     private const string EventsNamespace = "global::ReadyM.SDK.Events";
     private const string StageEnum = "global::ReadyM.SDK.Attributes.Stage";
@@ -80,7 +79,7 @@ namespace {mod}.Generated;
         foreach (var group in byEvent)
             EmitHandlers(sb, (INamedTypeSymbol)group.Key!, [.. group], mod, onServer);
 
-        context.AddSource("NetworkedEventHandlers.g.cs", sb.ToString());
+        context.AddSource("GameEventHandlers.g.cs", sb.ToString());
 
         EmitDeclarations(context, mod, byEvent, onServer);
     }
@@ -134,7 +133,7 @@ namespace {mod}.Generated;
         }
 
         sb.AppendLine($$"""
-    global::Microsoft.Extensions.Logging.ILogger handlerLogger) : {{EventsNamespace}}.INetworkedEventHandlers<{{type}}>
+    global::Microsoft.Extensions.Logging.ILogger handlerLogger) : {{EventsNamespace}}.IGameEventHandlers<{{type}}>
 {
     public string Mod => "{{mod}}";
 
@@ -347,10 +346,7 @@ public static class NetworkedEventHandlerDeclarations
             if (method.Parameters.Length == 0 || method.Parameters[0].Type is not INamedTypeSymbol declared)
                 return null;
 
-            var declaration = declared.GetAttributes()
-                .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == NetworkedEventAttribute);
-
-            if (declaration is null)
+            if (GameEventContractGenerator.DeclarationOf(declared) is not { } declaration)
                 return null;
 
             var stage = attribute.ConstructorArguments.Length > 0

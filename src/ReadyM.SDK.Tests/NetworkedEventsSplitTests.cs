@@ -27,20 +27,20 @@ public class NetworkedEventsSplitTests
 
     private const BindingFlags PublicMembers = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    private static readonly Type[] ServerTypes = typeof(ServerNetworkedEvents).Assembly.GetTypes();
+    private static readonly Type[] ServerTypes = typeof(ServerGameEvents).Assembly.GetTypes();
 
     [Theory]
     [InlineData("RaiseAs")]
     [InlineData("RaiseIn")]
     public void The_shared_interface_has_no_server_only_raise(string name)
-        => Assert.DoesNotContain(typeof(INetworkedEvents).GetMethods(), method => method.Name == name);
+        => Assert.DoesNotContain(typeof(IGameEvents).GetMethods(), method => method.Name == name);
 
     [Theory]
     [InlineData("RaiseAs")]
     [InlineData("RaiseIn")]
     public void Nothing_on_the_client_has_a_server_only_raise(string name)
         => Assert.DoesNotContain(
-            typeof(ClientNetworkedEvents).Assembly.GetTypes().SelectMany(type => type.GetMethods(AllMembers)),
+            typeof(ClientGameEvents).Assembly.GetTypes().SelectMany(type => type.GetMethods(AllMembers)),
             method => method.Name == name);
 
     /// <summary>A prediction is the client's: the server runs the stages itself, so it has no raise to predict with.</summary>
@@ -57,25 +57,25 @@ public class NetworkedEventsSplitTests
 
     [Fact]
     public void The_shared_interface_hands_out_no_raise_to_predict()
-        => Assert.DoesNotContain(typeof(INetworkedEvents).GetMethods(), ReturnsARaise);
+        => Assert.DoesNotContain(typeof(IGameEvents).GetMethods(), ReturnsARaise);
 
     [Fact]
     public void The_clients_raise_is_the_one_to_predict()
-        => Assert.True(ReturnsARaise(typeof(IClientNetworkedEvents).GetMethod(nameof(IClientNetworkedEvents.Raise))!));
+        => Assert.True(ReturnsARaise(typeof(IClientGameEvents).GetMethod(nameof(IClientGameEvents.Raise))!));
 
     [Theory]
     [InlineData("RaiseAs")]
     [InlineData("RaiseIn")]
     public void The_server_has_the_one_server_only_raise(string name)
-        => Assert.Single(typeof(IServerNetworkedEvents).GetMethods(), method => method.Name == name);
+        => Assert.Single(typeof(IServerGameEvents).GetMethods(), method => method.Name == name);
 
     [Fact]
     public void The_client_events_are_the_clients_interface()
-        => Assert.True(typeof(IClientNetworkedEvents).IsAssignableFrom(typeof(ClientNetworkedEvents)));
+        => Assert.True(typeof(IClientGameEvents).IsAssignableFrom(typeof(ClientGameEvents)));
 
     [Fact]
     public void The_server_events_are_the_servers_interface()
-        => Assert.True(typeof(IServerNetworkedEvents).IsAssignableFrom(typeof(ServerNetworkedEvents)));
+        => Assert.True(typeof(IServerGameEvents).IsAssignableFrom(typeof(ServerGameEvents)));
 
     /// <summary>A mod that only raises asks for the shared interface, one that predicts for the client's: both get one events.</summary>
     [Fact]
@@ -93,7 +93,7 @@ public class NetworkedEventsSplitTests
 
         container.RegisterSdk();
 
-        Assert.Same(container.Resolve<IClientNetworkedEvents>(), container.Resolve<INetworkedEvents>());
+        Assert.Same(container.Resolve<IClientGameEvents>(), container.Resolve<IGameEvents>());
     }
 
     /// <summary>A mod that only raises asks for the shared interface, one that raises as a player for the server's: both get one events.</summary>
@@ -110,7 +110,7 @@ public class NetworkedEventsSplitTests
 
         ServerSdk.Register(container);
 
-        Assert.Same(container.Resolve<IServerNetworkedEvents>(), container.Resolve<INetworkedEvents>());
+        Assert.Same(container.Resolve<IServerGameEvents>(), container.Resolve<IGameEvents>());
     }
 
     private static bool ReturnsARaise(MethodInfo method) => method.ReturnType == typeof(INetworkedEventRaise);

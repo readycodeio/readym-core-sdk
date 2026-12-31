@@ -6,7 +6,7 @@ using ReadyM.Api.Multiplayer.Serialization;
 namespace ReadyM.SDK.Events;
 
 /// <summary>
-/// Added to a struct marked <see cref="Attributes.NetworkedEventAttribute"/> by the source generator.
+/// Added to a struct marked <see cref="Attributes.GameEventAttribute"/> by the source generator.
 /// </summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]

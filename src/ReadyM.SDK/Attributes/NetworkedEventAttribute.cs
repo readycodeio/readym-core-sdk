@@ -1,14 +1,13 @@
 namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// Declares a struct as a network event: a message sent to the server or other players,
-/// which any mod may validate, change, cancel, or observe.
+/// The equal <see cref="GameEventAttribute"/>, under the same rules. <see cref="Policy.SubjectOwner"/> is
+/// <see cref="Replication.OwnershipBased"/>, and <see cref="Policy.AreaMaster"/> and <see cref="Policy.CellMaster"/> are
+/// <see cref="Replication.MasterClientBased"/>.
 /// </summary>
-/// <remarks>
-/// Declare it in your mod's Common project, so both sides can refer to it.
-/// </remarks>
 /// <param name="scope">Who receives the event.</param>
 /// <param name="policy">Which players can raise the event. The server always can.</param>
+[Obsolete("Use [GameEvent(replication, Scope = ...)].")]
 [AttributeUsage(AttributeTargets.Struct)]
 public sealed class NetworkedEventAttribute(EventScope scope, Policy policy) : Attribute
 {
