@@ -33,6 +33,14 @@ public class ReplicationTests(ITestOutputHelper output)
         {
             public int Value;
         }
+
+        [ReadyM.Api.Multiplayer.Generators.DeriveINetworkedComponent]
+        public partial struct SentListComponent : IComponent
+        {
+            public System.Collections.Generic.List<int> Items;
+
+            public readonly int GetItemsCount() => Items.Count;
+        }
         """;
 
     private const string Networked = "global::ReadyM.Api.Multiplayer.ECS.Components.AreaScopeComponent";
@@ -366,15 +374,30 @@ public class ReplicationTests(ITestOutputHelper output)
     }
 
     /// <summary>Nothing of it is sent, so nobody is kept from writing it and there is nothing to state.</summary>
-    [Fact]
-    public void An_archetype_that_is_not_networked_must_not_state_replication()
-        => AssertReports("READYM016", """
-            [Archetype(Networked = false, Replication = Replication.Both)]
-            public readonly partial struct Region
-            {
-                public partial int Temperature { get; set; }
-            }
-            """);
+    [Theory]
+    [MemberData(nameof(StatedOnALocalArchetype))]
+    public void An_archetype_that_is_not_networked_must_not_state_replication(string declared, string value)
+    {
+        var error = Assert.Single(Report(string.Format(declared, value) + LocalSubject));
+
+        Assert.Equal("READYM016", error.Id);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+    }
+
+    public static TheoryData<string, string> StatedOnALocalArchetype()
+    {
+        var data = new TheoryData<string, string>();
+
+        foreach (var declared in new[]
+                 {
+                     "[Archetype(Replication.{0}, Networked = false)]",
+                     "[Archetype(Networked = false, Replication = Replication.{0})]"
+                 })
+        foreach (var value in new[] { "Anyone", "Both", "ServerAuthoritative", "OwnershipBased", "MasterClientBased" })
+            data.Add(declared, value);
+
+        return data;
+    }
 
     /// <summary>It holds nothing of its own, so Replication has nothing to decide on it.</summary>
     [Fact]
@@ -390,6 +413,95 @@ public class ReplicationTests(ITestOutputHelper output)
             [Include(typeof(Ambient))]
             public readonly partial struct Region;
             """);
+
+    private const string LocalSubject =
+        """
+
+        public readonly partial struct Subject
+        {
+            public partial int Value { get; set; }
+        }
+        """;
+
+    /// <summary>The warnings and errors of the generators and of the compiler over what they emitted.</summary>
+    private Diagnostic[] Complaints(string shape)
+    {
+        var result = SourceGeneratorTestHelper.RunGenerators(
+            [("Core.cs", Core), ("Shape.cs", Source(shape))],
+            [new ArchetypeGenerator(), new ArchetypeMixinGenerator()],
+            output,
+            Sdk,
+            SourceGeneratorTestHelper.SdkInternalsAssembly);
+
+        return [.. result.DriverRunResult.Diagnostics.Concat(result.OutputDiagnostics)
+            .Where(d => d.Severity >= DiagnosticSeverity.Warning)];
+    }
+
+    /// <summary>Nothing of these is sent, and saying None beside Networked = false says it twice.</summary>
+    [Theory]
+    [InlineData("[ArchetypeMixin(Replication.None)]")]
+    [InlineData("[Archetype(Replication.None)]")]
+    [InlineData("[Archetype(Networked = false)]")]
+    [InlineData("[Archetype(Replication.None, Networked = false)]")]
+    [InlineData("[Archetype(Networked = false, Replication = Replication.None)]")]
+    public void A_shape_that_sends_nothing_builds_without_a_warning(string declared)
+    {
+        Assert.Empty(Complaints(declared + LocalSubject));
+        Assert.False(Model(declared + LocalSubject).IsReplicated);
+    }
+
+    [Theory]
+    [InlineData("[ArchetypeMixin(Replication.Both)]", "[ArchetypeMixin(Replication.Anyone)]")]
+    [InlineData("[Archetype(Replication = Replication.Both)]", "[Archetype(Replication = Replication.Anyone)]")]
+    [InlineData("[Archetype(Replication.OwnershipBased)]", "[Archetype(Replication = Replication.OwnershipBased)]")]
+    public void Two_ways_to_say_the_same_generate_the_same(string declared, string other)
+    {
+        Assert.Empty(Report(declared + LocalSubject));
+        Assert.Equal(Generated(other + LocalSubject), Generated(declared + LocalSubject));
+    }
+
+    [Fact]
+    public void Anyone_reaches_the_component()
+        => Assert.Contains(
+            "global::ReadyM.Api.Mapping.Tags.IAlwaysPropagates",
+            Generated("[ArchetypeMixin(Replication.Anyone)]" + LocalSubject));
+
+    /// <summary>A shape has no master client to ask, and a value without a name would be sent with no rule at all.</summary>
+    [Theory]
+    [InlineData("[Archetype(Replication.MasterClientBased)]", "MasterClientBased")]
+    [InlineData("[Archetype(Replication = (Replication)42)]", "42")]
+    [InlineData("[ArchetypeMixin(Replication.MasterClientBased)]", "MasterClientBased")]
+    [InlineData("[ArchetypeMixin((Replication)42)]", "42")]
+    [InlineData("[ArchetypeMixin(Replication.MasterClientBased)]\n[ExplicitComponent(typeof(global::Core.LocalComponent))]", "MasterClientBased")]
+    public void A_replication_no_shape_supports_is_refused(string declared, string value)
+    {
+        var error = Assert.Single(Report(declared + LocalSubject));
+
+        Assert.Equal("READYM065", error.Id);
+        Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+        Assert.Contains($"'Subject' says Replication.{value}", error.GetMessage());
+    }
+
+    /// <summary>Not being sent is a claim about the component like any other.</summary>
+    [Theory]
+    [InlineData("[ArchetypeMixin(Replication.None)]")]
+    [InlineData("[ArchetypeMixin(Replication.None)]\n[ExplicitCollection(\"Items\")]")]
+    public void A_mixin_over_a_component_that_is_sent_must_say_so(string declared)
+    {
+        var component = declared.Contains("ExplicitCollection") ? "global::Core.SentListComponent" : Networked;
+        var error = Assert.Single(Report($$"""
+            {{declared}}
+            [ExplicitComponent(typeof({{component}}))]
+            public readonly partial struct Subject;
+            """));
+
+        Assert.Equal("READYM015", error.Id);
+        Assert.Contains("say Replication.OwnershipBased", error.GetMessage());
+    }
+
+    [Fact]
+    public void A_local_mixin_over_a_local_component_is_fine()
+        => Assert.Empty(Report("[ArchetypeMixin(Replication.None)]\n[ExplicitComponent(typeof(global::Core.LocalComponent))]" + LocalSubject));
 
     /// <summary>The component behind the shape decides, so the shape has to say what it decides.</summary>
     [Fact]

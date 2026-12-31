@@ -1,8 +1,7 @@
 ﻿namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// Whether a shape's values are sent to the other players, and if so, which way they travel between the game and the
-/// ECS and who may write them.
+/// Whether a shape's values are sent to the other players, and if so, who may write them.
 /// </summary>
 public enum Replication
 {
@@ -10,16 +9,8 @@ public enum Replication
     /// <example>A map marker each client keeps for itself.</example>
     None,
 
-    /// <summary>The game owns it. It is read into the ECS and replicated, and nothing writes it back.</summary>
-    /// <example>A flag that indicates whether an enemy is a boss.</example>
-    ToEcsOnly,
-
-    /// <summary>The ECS owns it. It is shown to the game, and the game is never read for it.</summary>
-    ToGameOnly,
-
-    /// <summary>Both ways, and anyone may set or override it.</summary>
-    /// <example>Any data you want to make settable by anyone.</example>
-    Both,
+    /// <summary>Any client, and the server. A client writes its own copy, and the server takes only the owner's change.</summary>
+    Anyone,
 
     /// <summary>Only the server sets it. A client reads it and applies it to the game state.</summary>
     /// <remarks>
@@ -29,7 +20,14 @@ public enum Replication
     /// <example>Custom rule flags that prohibit using certain abilities.</example>
     ServerAuthoritative,
 
-    /// <summary>Only whoever owns the entity may report or override it. The rest read it.</summary>
+    /// <summary>Whoever owns the entity, and the server. The rest read it.</summary>
     /// <example>Player HP, inventory, etc. Use in mods that trust the clients.</example>
-    OwnershipBased
+    OwnershipBased,
+
+    /// <summary>The master client of an area or a cell. Not supported on archetypes and mixins.</summary>
+    MasterClientBased,
+
+    /// <summary>The same as <see cref="Anyone"/>.</summary>
+    [Obsolete("Use Anyone.")]
+    Both = Anyone
 }

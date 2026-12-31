@@ -9,8 +9,7 @@ public interface IShapeMappingScope<TShape, out TContext>
 {
     /// <summary>
     /// Declare a mapping between a single shape field and a single context object. Leaving out the
-    /// push says the game owns the value and will not be told: a shape declaring
-    /// <c>Replication.ToEcsOnly</c> has nothing to push.
+    /// push says the game owns the value and will not be told.
     /// </summary>
     IShapeMappingScope<TShape, TContext> Map<TValue>(
         Value<TShape, TValue> value,

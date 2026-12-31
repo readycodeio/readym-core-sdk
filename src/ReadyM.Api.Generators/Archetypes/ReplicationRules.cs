@@ -84,6 +84,15 @@ internal static class ReplicationRules
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor ReplicationNotSupported = new(
+        "READYM065",
+        "Replication value is not supported on a shape",
+        "'{0}' says Replication.{1}, which a shape does not support. Write None, Anyone, ServerAuthoritative or "
+        + "OwnershipBased.",
+        "ReadyM",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     /// <summary>What a shape states about replicating, and whether it is in a position to state it.</summary>
     public static ImmutableArray<Diagnostic> CheckStated(DeclarationModel model)
     {
@@ -94,8 +103,12 @@ internal static class ReplicationRules
 
         if (model.IsArchetype && model.Networked == false)
         {
-            if (stated is not null)
+            if (stated is not (null or Replication.None))
                 found.Add(Diagnostic.Create(ReplicationOnLocalArchetype, at, model.Name));
+        }
+        else if (stated is { } value && value != Replication.None && PropagationContracts.Of(value) is null)
+        {
+            found.Add(Diagnostic.Create(ReplicationNotSupported, at, model.Name, value));
         }
         else if (model.IsArchetype && holdsValues && stated is null)
         {

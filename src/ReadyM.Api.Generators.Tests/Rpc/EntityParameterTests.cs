@@ -36,7 +36,7 @@ public class EntityParameterTests(ITestOutputHelper output)
         [Archetype]
         public readonly partial struct Hero { }
 
-        [ArchetypeMixin(Replication.Both)]
+        [ArchetypeMixin(Replication.Anyone)]
         public readonly partial struct Vitals
         {
             public partial int Hp { get; set; }

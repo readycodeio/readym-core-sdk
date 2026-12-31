@@ -10,9 +10,7 @@ internal static class PropagationContracts
 
     public static string? Of(Replication? replication) => replication switch
     {
-        Replication.ToEcsOnly => Tags + "IAlwaysPropagatesToEcsOnly",
-        Replication.ToGameOnly => Tags + "IAlwaysPropagatesToGameOnly",
-        Replication.Both => Tags + "IAlwaysPropagates",
+        Replication.Anyone => Tags + "IAlwaysPropagates",
         Replication.ServerAuthoritative => Tags + "IServerAuthoritative",
         Replication.OwnershipBased => Tags + "IOwnershipBased",
         _ => null
