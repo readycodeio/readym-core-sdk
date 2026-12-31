@@ -1,6 +1,7 @@
 namespace ReadyM.SDK.Attributes;
 
-/// <summary>Declares who can raise a network event. The server may always raise, so this applies only to clients.</summary>
+/// <summary>Who may raise a <see cref="NetworkedEventAttribute"/> event. The server always may.</summary>
+[Obsolete("Use Replication.")]
 public enum Policy
 {
     /// <summary>Any client.</summary>

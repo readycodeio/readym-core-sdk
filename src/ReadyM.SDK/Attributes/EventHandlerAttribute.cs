@@ -1,7 +1,7 @@
 namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// Declares a method as a network event handler.
+/// Declares a method as a game event handler.
 /// The project it is compiled into says which side runs it - game or server.
 /// </summary>
 /// <param name="stage">Which stage of event propagation this method handles.</param>

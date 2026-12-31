@@ -240,7 +240,7 @@ internal static class AttributeUtils
     /// <summary>
     /// Reads an enum-valued attribute argument into a generator-side mirror of that enum, matching BY NAME. A
     /// generator cannot reference the SDK assembly, so it keeps its own copy of enums like
-    /// <c>ReadyM.SDK.Attributes.Policy</c>; matching on the ordinal would silently change what every existing
+    /// <c>ReadyM.SDK.Attributes.EventScope</c>; matching on the ordinal would silently change what every existing
     /// declaration means the moment a member is inserted into the real enum. Names do not move, so this does not
     /// either. A value the mirror has never heard of falls back, which keeps the two drifting apart loud.
     /// </summary>

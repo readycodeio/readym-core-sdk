@@ -49,7 +49,7 @@ public class NetworkedEventRegistryTests
 
         public EventScope Scope => EventScope.Server;
 
-        public Policy Policy => Policy.Anyone;
+        public Replication Replication => Replication.Anyone;
 
         public EntityHandle? Subject(in Knock networkEvent) => null;
 

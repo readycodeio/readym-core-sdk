@@ -18,7 +18,7 @@ public enum ShoutReject
 }
 
 /// <summary>An event whose handlers throw at the stage it names, in the tests of what a throwing handler costs.</summary>
-[NetworkedEvent(EventScope.Server, Policy.Anyone, Reject = typeof(ShoutReject))]
+[GameEvent(Replication.Anyone, Scope = EventScope.Server, Reject = typeof(ShoutReject))]
 public partial struct ShoutEvent
 {
     public int ThrowsAt { get; set; }
@@ -33,7 +33,7 @@ public partial struct DeliveryReject : INetworkSerializable
 }
 
 /// <summary>An event with a member of every kind that is read in its own way.</summary>
-[NetworkedEvent(EventScope.Server, Policy.Anyone, Reject = typeof(DeliveryReject))]
+[GameEvent(Replication.Anyone, Scope = EventScope.Server, Reject = typeof(DeliveryReject))]
 public partial struct DeliveryEvent
 {
     public int Number { get; set; }

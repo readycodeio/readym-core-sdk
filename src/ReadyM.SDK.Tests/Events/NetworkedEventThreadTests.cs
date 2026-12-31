@@ -184,7 +184,7 @@ public class NetworkedEventThreadTests : IDisposable
 
         public EventScope Scope => EventScope.Server;
 
-        public Policy Policy => Policy.Anyone;
+        public Replication Replication => Replication.Anyone;
 
         public EntityHandle? Subject(in Ping networkEvent) => null;
 

@@ -397,7 +397,7 @@ public class RelayClientReceiveTests : IDisposable
 
         public EventScope Scope => EventScope.Global;
 
-        public SDK.Attributes.Policy Policy => SDK.Attributes.Policy.Anyone;
+        public Replication Replication => Replication.Anyone;
 
         public EntityHandle? Subject(in Hit e) => null;
 

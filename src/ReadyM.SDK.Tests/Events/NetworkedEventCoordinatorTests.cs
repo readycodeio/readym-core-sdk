@@ -90,14 +90,14 @@ public class NetworkedEventCoordinatorTests : IDisposable
     }
 
     /// <summary>Stands in for what the Common project generates beside the event struct.</summary>
-    private sealed class Contract(EventScope scope, Policy policy, EntityHandle? subject = null)
+    private sealed class Contract(EventScope scope, Replication replication, EntityHandle? subject = null)
         : INetworkedEventContract<Blow>
     {
         public RelayMessageCode Code => Wire;
 
         public EventScope Scope => scope;
 
-        public Policy Policy => policy;
+        public Replication Replication => replication;
 
         public EntityHandle? Subject(in Blow e) => subject;
 
@@ -153,8 +153,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
         => new NetworkedEventEntityReader(_world.CreateEntityApi(), new FailOnErrorLogger());
 
     /// <summary>A server-scoped event, so nothing is sent but refusals.</summary>
-    private ServerNetworkedEventCoordinator<Blow> OnServer(Policy policy, params Handlers[] mods)
-        => OnServer(new Contract(EventScope.Server, policy), mods);
+    private ServerNetworkedEventCoordinator<Blow> OnServer(Replication replication, params Handlers[] mods)
+        => OnServer(new Contract(EventScope.Server, replication), mods);
 
     private ServerNetworkedEventCoordinator<Blow> OnServer(Contract contract, params Handlers[] mods)
     {
@@ -176,14 +176,14 @@ public class NetworkedEventCoordinatorTests : IDisposable
             new FailOnErrorLogger());
     }
 
-    private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Policy.Anyone, mods);
+    private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Replication.Anyone, mods);
 
     private (ClientNetworkedEventCoordinator<Blow> Coordinator, FakeRpcClient Relay) OnClient(
         PredictedRaiseRegistry predictions, params Handlers[] mods)
     {
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
-            new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
+            new Contract(EventScope.Global, Replication.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
             new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
 
         coordinator.OnScopeStart();
@@ -382,7 +382,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_client_that_may_not_raise_it_gets_no_stage_but_rejected()
     {
-        OnServer(Policy.ServerAuthoritative, new Handlers("A", _ran), new Handlers("B", _ran))
+        OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran), new Handlers("B", _ran))
             .Dispatch(default, Somebody, checkPolicy: true, DimensionId.Main);
 
         Assert.Equal(["A:Rejected:0", "B:Rejected:0"], _ran);
@@ -392,7 +392,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void The_server_raising_as_a_player_is_not_asked_the_policy()
     {
-        OnServer(Policy.ServerAuthoritative, new Handlers("A", _ran)).Raise(default, Somebody);
+        OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran)).Raise(default, Somebody);
 
         Assert.Contains("A:Apply:0", _ran);
     }
@@ -419,7 +419,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var subject = _world.Create();
         _world.SetDimension(subject, new DimensionId(3));
         var mod = new Handlers("A", _ran);
-        var server = OnServer(new Contract(EventScope.Server, Policy.Anyone, new EntityHandle(subject, api)), mod);
+        var server = OnServer(new Contract(EventScope.Server, Replication.Anyone, new EntityHandle(subject, api)), mod);
 
         Assert.Throws<ArgumentException>(() => server.RaiseIn(default, PlayerId.Server, new DimensionId(4)));
         Assert.Empty(_ran);
@@ -486,7 +486,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_refusal_is_sent_to_the_origin()
     {
-        OnServer(Policy.ServerAuthoritative, new Handlers("A", _ran)).Dispatch(default, Somebody, checkPolicy: true, DimensionId.Main);
+        OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran)).Dispatch(default, Somebody, checkPolicy: true, DimensionId.Main);
 
         Assert.Equal([Somebody], _rpc.Sent.Select(sent => sent.Player));
     }

@@ -3,7 +3,7 @@ using ReadyM.Api.Idents;
 
 namespace ReadyM.SDK.Events;
 
-/// <summary>What a networked event handler is told about the event besides its members.</summary>
+/// <summary>What a game event handler is told about the event besides its members.</summary>
 public readonly struct EventContext
 {
     internal EventContext(PlayerId origin, bool isRaisingClient, EventCancellation cancellation, DimensionId dimension)

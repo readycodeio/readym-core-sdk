@@ -107,7 +107,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     internal void Dispatch(T networkEvent, PlayerId origin, bool checkPolicy, DimensionId dimension)
     {
         if (checkPolicy && !policy.Allows(
-                contract.Policy,
+                contract.Replication,
                 contract.Subject(in networkEvent),
                 contract.TryArea(in networkEvent, out var area) ? area : null,
                 contract.TryCell(in networkEvent, out var cell) ? cell : null,

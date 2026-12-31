@@ -20,9 +20,9 @@ public interface INetworkedEventContract<T> where T : struct, INetworkedEvent
     EventScope Scope { get; }
 
     /// <summary>Who may raise it.</summary>
-    Policy Policy { get; }
+    Replication Replication { get; }
 
-    /// <summary>The entity it is about, which the owner policy checks and a scoped audience falls back on.</summary>
+    /// <summary>The entity it is about, whose owner is checked and a scoped audience falls back on.</summary>
     EntityHandle? Subject(in T networkEvent);
 
     /// <summary>The area it names with <c>[Area]</c>, if any.</summary>

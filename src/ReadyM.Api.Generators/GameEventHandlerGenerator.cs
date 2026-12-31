@@ -15,7 +15,6 @@ namespace ReadyM.Api.Generators;
 [Generator]
 internal class GameEventHandlerGenerator : IIncrementalGenerator
 {
-    private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string EventHandlerAttribute = "EventHandlerAttribute";
     private const string EventsNamespace = "global::ReadyM.SDK.Events";
     private const string StageEnum = "global::ReadyM.SDK.Attributes.Stage";
@@ -347,10 +346,7 @@ public static class NetworkedEventHandlerDeclarations
             if (method.Parameters.Length == 0 || method.Parameters[0].Type is not INamedTypeSymbol declared)
                 return null;
 
-            var declaration = declared.GetAttributes()
-                .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == NetworkedEventAttribute);
-
-            if (declaration is null)
+            if (GameEventContractGenerator.DeclarationOf(declared) is not { } declaration)
                 return null;
 
             var stage = attribute.ConstructorArguments.Length > 0
