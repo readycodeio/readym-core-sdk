@@ -8,14 +8,25 @@ using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Events;
 
+/// <summary>Which event a contract is for, and where its code is.</summary>
+/// <exclude />
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface INetworkedEventContract
+{
+    Type EventType { get; }
+
+    /// <summary>The Id of the contract set the event is numbered in.</summary>
+    string ContractSet { get; }
+
+    /// <summary>The event's code within its set. On the wire it is moved by the offset the host gave the set.</summary>
+    RelayMessageCode CodeInSet { get; }
+}
+
 /// <summary>What the Common project generates beside an event struct.</summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface INetworkedEventContract<T> where T : struct, INetworkedEvent
+public interface INetworkedEventContract<T> : INetworkedEventContract where T : struct, INetworkedEvent
 {
-    /// <summary>This event's code on the wire.</summary>
-    RelayMessageCode Code { get; }
-
     /// <summary>Who receives it once it is accepted.</summary>
     EventScope Scope { get; }
 

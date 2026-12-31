@@ -46,6 +46,9 @@ internal static class ServerSdk
             GeneratedShapes.RegisterEntityHandlersFixMe(services, typeof(World).Assembly);
         }
 
+        // Every contract set's codes
+        services.RegisterSingleton<RpcContractRegistry>();
+
         // The networked event services
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
         services.RegisterSingleton<Events.ServerNetworkedEventScopes>();

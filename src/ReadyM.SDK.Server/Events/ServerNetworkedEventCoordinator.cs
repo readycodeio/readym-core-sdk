@@ -5,6 +5,7 @@ using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
@@ -26,8 +27,9 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     ServerNetworkedEventSender sender,
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
-    ILogger logger)
-    : NetworkedEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
+    ILogger logger,
+    RpcContractRegistry rpcContracts)
+    : NetworkedEventCoordinatorBase<T>(contract, handlers, rpcContracts), IHostedService, IServerNetworkedEventCoordinator
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
@@ -43,13 +45,13 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     public void OnScopeStart()
     {
         _onMessageReceived = OnMessageReceived;
-        relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived);
+        relay.AddServerRpcMessageHandler(Code, _onMessageReceived);
     }
 
     public void Dispose()
     {
         if (_onMessageReceived is { } handler)
-            relay.RemoveServerRpcMessageHandler(contract.Code, handler);
+            relay.RemoveServerRpcMessageHandler(Code, handler);
 
         _onMessageReceived = null;
     }
@@ -132,7 +134,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
         RunStage(Stage.Observe, ref networkEvent, context);
 
         if (TryResolveAudience(in networkEvent, out var audience))
-            sender.SendAccepted(contract.Code, audience, origin, Serialize(in networkEvent));
+            sender.SendAccepted(Code, audience, origin, Serialize(in networkEvent));
     }
 
     private void Refuse(ref T networkEvent, EventContext context)
@@ -141,7 +143,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
         payload.Put(context.CancelledBy);
         contract.WriteReason(payload, in _context, context.CancellationReason);
 
-        sender.SendRefusal(contract.Code, context.Origin, payload);
+        sender.SendRefusal(Code, context.Origin, payload);
         RunStage(Stage.Rejected, ref networkEvent, context);
     }
 

@@ -19,6 +19,7 @@ namespace ReadyM.Api.Generators;
 internal class ServerRpcContractGenerator : IIncrementalGenerator
 {
     private const string ManifestClassName = "ServerRpcManifest";
+    private const string RegistrationClassName = "GeneratedRpcContractRegistration";
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -253,8 +254,17 @@ static partial class {{className}}
         {
             var paramList = string.Join(", ", method.Parameters.Select(
                 p => $"{p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {p.Name}"));
+
+            // The attribute cannot be there twice, so a contract its author marked obsolete keeps that one
+            if (!method.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() == "System.ObsoleteAttribute"))
+            {
+                sb.AppendLine($$"""
+    [global::System.Obsolete("This only declares the RPC. Call Send{{method.Name}} on the class with [RpcHandlersFor(typeof({{className}}))].", error: true)]
+""");
+            }
+
             sb.AppendLine($$"""
-    {{Keyword(method.DeclaredAccessibility)}} static partial void {{method.Name}}({{paramList}}) { }
+    {{Keyword(method.DeclaredAccessibility)}} static partial void {{method.Name}}({{paramList}}) => throw new global::System.NotSupportedException();
 """);
         }
 
@@ -286,7 +296,7 @@ namespace {{ns}};
 /// <summary>
 /// Single source of truth for server RPC code assignment in this mod.
 /// Referenced by both the server handler and client event generators.
-/// The host sets both offsets once at mod startup, before any InitRpc() runs, from the one code space.
+/// The host gives the set its offsets in the one code space, by its Id.
 /// </summary>
 [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
 public static class {{ManifestClassName}}
@@ -296,16 +306,6 @@ public static class {{ManifestClassName}}
     /// assigned in Id order, so every process agrees regardless of mod load order.
     /// </summary>
     public const string Id = "{{manifestId}}";
-
-    /// <summary>How many codes this set's server RPCs take.</summary>
-    public const ushort TotalEventCount = {{serverNames.Count}};
-
-    public static ushort Offset { get; set; }
-
-    /// <summary>How many codes this set's client-to-clients RPCs take, numbered after every server-directed code.</summary>
-    public const ushort TotalClientEventCount = {{clientNames.Count}};
-
-    public static ushort ClientOffset { get; set; }
 
 """);
 
@@ -332,6 +332,13 @@ public static class {{ManifestClassName}}
 """);
 
         context.AddSource($"{ManifestClassName}.g.cs", sb.ToString());
+
+        // Both sets even when one is empty: a client's RPC class asks for the offsets of both
+        context.AddSource(
+            $"ReadyM.SDK.Generated.{RegistrationClassName}.g.cs",
+            RpcRegistrationEmitter.EmitContractSets(
+                RegistrationClassName, $"global::{ns}.{ManifestClassName}",
+                ("RegisterServerRpcs", serverNames), ("RegisterBetweenClientsRpcs", clientNames)));
     }
 
     private sealed class ContractClassInfo(INamedTypeSymbol symbol, List<IMethodSymbol> methods)

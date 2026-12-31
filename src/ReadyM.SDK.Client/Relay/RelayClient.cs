@@ -39,7 +39,7 @@ internal class RelayClient : IRelayClient
 
     // Proper implementations guaranteed to be thread-safe
     private readonly ILogger _logger;
-    private readonly RpcOffsetProvider _offsets;
+    private readonly RpcContractRegistry _rpcContracts;
     private readonly NetworkSessionStats _netStats;
     private readonly Func<CancellationToken, Task> _waitWhenIdle;
 
@@ -301,14 +301,14 @@ internal class RelayClient : IRelayClient
         int port,
         RelayConnectionOptions options,
         NetworkSessionStats netStats,
-        RpcOffsetProvider offsets,
+        RpcContractRegistry rpcContracts,
         Func<CancellationToken, Task> waitWhenIdle,
         ILogger logger,
         bool noDisconnect)
     {
         _logger = logger;
         _leakCheck = new ReceiveBufferLeakCheck(logger);
-        _offsets = offsets;
+        _rpcContracts = rpcContracts;
         _netStats = netStats;
         _waitWhenIdle = waitWhenIdle;
 
@@ -957,7 +957,7 @@ internal class RelayClient : IRelayClient
                     return false;
                 }
 
-                if (_offsets.IsRelayedBetweenClients(eventCode))
+                if (_rpcContracts.IsRelayedBetweenClients(eventCode))
                 {
                     if (InvokeClientHandlers(reader.GetCustomRelayEventHeader(eventCode), reader))
                         return true;

@@ -607,11 +607,11 @@ public sealed class RpcArgumentTests : IDisposable
 
         public World()
         {
-            Client.LateBind(_toServer, new StubInternedStrings(), _shared.Networked, _shared.Api, Log, _shared.Ecs);
+            Client.LateBind(_toServer, new StubInternedStrings(), _shared.Networked, _shared.Api, Log, _shared.Ecs, TestContracts.OfExternalMod(), ServerRpcManifest.Id);
             Client.OnScopeStart();
 
             _rpc = _toClient.CreateRpcApi(Log);
-            Server.LateBind(_rpc, new StubInternedStrings(), _shared.Networked, _shared.Api, Log);
+            Server.LateBind(_rpc, new StubInternedStrings(), _shared.Networked, _shared.Api, Log, TestContracts.OfExternalMod(), ServerRpcManifest.Id);
             Server.OnScopeStart();
         }
 
@@ -871,7 +871,7 @@ public sealed class RpcArgumentTests : IDisposable
             writer.Put(courier);
             writer.Put(other);
             writer.Put(42);
-            Deliver(toServer, code + ServerRpcManifest.Offset, writer.CopyData());
+            Deliver(toServer, TestContracts.ExternalModRpc(code), writer.CopyData());
         }
     }
 }

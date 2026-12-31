@@ -26,6 +26,9 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
     private const string RpcContextFqn = "global::ReadyM.Relay.Server.Sdk.Rpc.RpcContext";
     private const string PlayerIdFqn = "global::ReadyM.Api.Idents.PlayerId";
 
+    // What the base class's LateBind sets
+    private const string Offset = "ServerRpcOffset";
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var handlerClasses = context.SyntaxProvider
@@ -164,7 +167,7 @@ partial class {{className}}{{baseList}}
         foreach (var (eventName, request, response) in rpcs)
         {
             var codeRef = $"{manifestFqn}.{eventName}Code";
-            var codeRefWithOffset = $"{codeRef} + {manifestFqn}.Offset";
+            var codeRefWithOffset = $"{codeRef} + {Offset}";
 
             // s->c: emit the sender.
             if (response is not null)
@@ -180,11 +183,11 @@ partial class {{className}}{{baseList}}
 
                 if (initCalls.Length > 0) initCalls.AppendLine();
                 initCalls.Append($"""
-        Rpc.AddServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);
+        Rpc.AddServerRpcMessageHandler({codeRefWithOffset}, OnServerRpcEventHandler);
 """);
                 if (deinitCalls.Length > 0) deinitCalls.AppendLine();
                 deinitCalls.Append($"""
-        Rpc.RemoveServerRpcMessageHandler({codeRef} + {manifestFqn}.Offset, OnServerRpcEventHandler);
+        Rpc.RemoveServerRpcMessageHandler({codeRefWithOffset}, OnServerRpcEventHandler);
 """);
             }
         }
@@ -192,7 +195,7 @@ partial class {{className}}{{baseList}}
         sb.AppendLine($$"""
     private void OnServerRpcEventHandler(ServerEventHeader __header, global::ReadyM.Api.Idents.DimensionId __dimension, NetDataReader __reader)
     {
-        switch ((RelayMessageCode)(__header.EventCode - {{manifestFqn}}.Offset))
+        switch ((RelayMessageCode)(__header.EventCode - {{Offset}}))
         {
     {{dispatchCases}}
             default:
@@ -214,7 +217,7 @@ partial class {{className}}{{baseList}}
 {{buffers}}
 """);
 
-        RpcRegistrationEmitter.Emit(sb, classSymbol, BaseFqn);
+        RpcRegistrationEmitter.Emit(sb, classSymbol, BaseFqn, manifestFqn);
 
         sb.AppendLine("""
 }

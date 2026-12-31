@@ -18,6 +18,7 @@ using ReadyM.SDK.Entities;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client.Fixtures;
 using ReadyM.SDK.Client.Mapping;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -68,7 +69,8 @@ public class RpcEntitySerializationTests : IDisposable
         _container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
         _container.RegisterSingleton<IInternedStringIndex>(new StubInternedStrings());
         _container.RegisterSingleton<ReceiveSystem>();
-        RpcBase.Register<Handlers>(_container);
+        _container.RegisterSingleton(TestContracts.OfExternalMod());
+        RpcBase.Register<Handlers>(_container, ExternalMod.ServerRpcManifest.Id);
 
         _container.StartEntityLifecycle();
 

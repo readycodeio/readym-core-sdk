@@ -43,6 +43,13 @@ public static class GeneratedShapes
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     private const string RpcHandlerHelperFixMe = "ReadyM.SDK.Generated.GeneratedRpcHandlerRegistrationHelper";
 
+    // Found by their well-known names: an assembly has the one when it declares [RpcContracts], the other when it declares a
+    // [NetworkedEvent]
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    private const string RpcContractHelperFixMe = "ReadyM.SDK.Generated.GeneratedRpcContractRegistrationHelper";
+    private const string NetworkedEventContractHelperFixMe = "ReadyM.SDK.Generated.GeneratedNetworkedEventContractRegistrationHelper";
+
     /// <summary>
     /// Registers what the assembly's shapes bring, each concern's helper it has, into the container.
     /// </summary>
@@ -87,6 +94,18 @@ public static class GeneratedShapes
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static bool RegisterRpcHandlersFixMe(IDependencyContainer services, Assembly assembly)
         => Invoke(RpcHandlerHelperFixMe, services, assembly);
+
+    /// <summary>Registers the assembly's RPC and networked event contract sets, for the contract registry.</summary>
+    /// <returns>False when it declares none.</returns>
+    // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
+    // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
+    public static bool RegisterRpcContractsFixMe(IDependencyContainer services, Assembly assembly)
+    {
+        var rpcs = Invoke(RpcContractHelperFixMe, services, assembly);
+        var networkedEvents = Invoke(NetworkedEventContractHelperFixMe, services, assembly);
+
+        return rpcs || networkedEvents;
+    }
 
     /// <summary>Registers only what the assembly's shapes replicate, for a client's networked registry.</summary>
     public static bool RegisterReplication(IDependencyContainer services, Assembly assembly)

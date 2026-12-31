@@ -19,6 +19,7 @@ using ReadyM.SDK.Server.Entities;
 using ReadyM.SDK.Server.Events;
 using ReadyM.SDK.TestHarness;
 using Xunit;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Events;
 
@@ -84,8 +85,6 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         public int Damage { get; set; }
 
-        public RelayMessageCode Code => Wire;
-
         public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Damage);
     }
 
@@ -93,7 +92,11 @@ public class NetworkedEventCoordinatorTests : IDisposable
     private sealed class Contract(EventScope scope, Policy policy, EntityHandle? subject = null)
         : INetworkedEventContract<Blow>
     {
-        public RelayMessageCode Code => Wire;
+        public Type EventType => typeof(Blow);
+
+        public string ContractSet => TestContracts.HandwrittenSet;
+
+        public RelayMessageCode CodeInSet => Wire;
 
         public EventScope Scope => scope;
 
@@ -173,7 +176,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()),
             new StubInternedStrings(),
             new FakeNetworkedEntities(),
-            new FailOnErrorLogger());
+            new FailOnErrorLogger(),
+            TestContracts.OfHandwrittenEvent());
     }
 
     private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Policy.Anyone, mods);
@@ -184,7 +188,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<Blow>(
             new Contract(EventScope.Global, Policy.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
+            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs, TestContracts.OfHandwrittenEvent());
 
         coordinator.OnScopeStart();
 

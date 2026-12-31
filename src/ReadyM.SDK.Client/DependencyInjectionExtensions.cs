@@ -36,6 +36,7 @@ internal static class DependencyInjectionExtensions
         var networkedEvents = new NetworkedEventRegistry(logger);
         networkedEvents.DeclareGenerated(assemblies);
         networkedEvents.RegisterAll(container, RpcSide.Client, new ClientNetworkedEventCoordinatorRegistration());
+        networkedEvents.RegisterContracts(container);
     }
 
     /// <summary>The SDK's own declarations on the client, as ServerSdk.Register makes them on the managed mod side.</summary>
@@ -51,6 +52,7 @@ internal static class DependencyInjectionExtensions
         container.RegisterMapping<IServices, ServiceSwitchboard>();
         container.RegisterSingleton<ModSystemGate>();
         container.RegisterSingleton<ModSystemUpdates>();
+        container.RegisterSingleton<RpcContractRegistry>();
         container.RegisterSingleton<INetworkedEventEntityReader, NetworkedEventEntityReader>();
         container.RegisterSingleton<PredictionDeltaHooks>();
         container.RegisterSingleton<GuessedValueRegistry>();

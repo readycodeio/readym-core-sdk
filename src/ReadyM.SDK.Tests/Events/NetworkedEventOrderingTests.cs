@@ -23,8 +23,6 @@ public class NetworkedEventOrderingTests
 
     private struct Tick : INetworkedEvent
     {
-        public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
-
         public void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context)
         {
         }

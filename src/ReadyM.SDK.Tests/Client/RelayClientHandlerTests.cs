@@ -5,10 +5,10 @@ using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
-using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.SDK.Client.Relay;
 using ReadyM.SDK.Client.Relay.Utilities;
 using ReadyM.SDK.TestHarness;
+using ReadyM.SDK.Tests.Rpc;
 
 namespace ReadyM.SDK.Tests.Client;
 
@@ -44,7 +44,7 @@ public sealed class RelayClientHandlerTests : IDisposable
         Assert.True(_server.Start());
 
         _client = new RelayClient("localhost", _server.LocalPort, new RelayConnectionOptions(), new NetworkSessionStats("test", 0),
-            new RpcOffsetProvider(), token => Task.Delay(1, token), _errors, false);
+            TestContracts.Of(), token => Task.Delay(1, token), _errors, false);
         _client.Start();
         _client.RequestConnect();
         Assert.True(SpinWait.SpinUntil(() => _peer is not null && _client.PlayerId is not null, Timeout), "The client did not connect");

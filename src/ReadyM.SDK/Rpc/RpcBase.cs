@@ -18,7 +18,7 @@ namespace ReadyM.Api.Multiplayer.RPC;
 /// Base class for all client RPC handlers.
 /// </summary>
 /// <remarks>
-/// DI hands a handler class out with RelayClient, SerializationContext, Entities, Logger and the
+/// DI hands a handler class out with RelayClient, SerializationContext, Entities, Logger, its codes' offsets and the
 /// scheduler set by LateBind; they are not set inside the class's own constructor, and a class built with new has none of them.
 /// </remarks>
 public abstract class RpcBase : IHostedService
@@ -30,6 +30,14 @@ public abstract class RpcBase : IHostedService
     /// <summary>What RPC parameters are written and read with.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     protected NetworkSerializationContext SerializationContext;
+
+    /// <summary>What the codes of the class's contract set that go through the server are moved by on the wire.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected ushort ServerRpcOffset { get; private set; }
+
+    /// <summary>What the codes of the class's contract set that clients send each other are moved by on the wire.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected ushort BetweenClientsRpcOffset { get; private set; }
 
     /// <summary>Where entity parameters are looked up when a message arrives.</summary>
     internal IEntityApi Entities { get; private set; } = null!;
@@ -47,22 +55,27 @@ public abstract class RpcBase : IHostedService
         INetworkedEntityManager networkedEntities,
         IEntityApi entities,
         ILogger logger,
-        PendingActionScheduler<CommandBufferSynced> scheduler)
+        PendingActionScheduler<CommandBufferSynced> scheduler,
+        RpcContractRegistry rpcContracts,
+        string contractSet)
     {
         RelayClient = relayClient;
         SerializationContext = new NetworkSerializationContext(internedStrings, networkedEntities, logger, GetType().Name);
         Entities = entities;
         Logger = logger;
         Scheduler = scheduler;
+        ServerRpcOffset = rpcContracts.GetOffset(RpcContractKind.ServerRpc, contractSet);
+        BetweenClientsRpcOffset = rpcContracts.GetOffset(RpcContractKind.BetweenClientsRpc, contractSet);
     }
 
     /// <summary>Registers a handler class as a singleton DI builds and late-binds before handing it out.</summary>
+    /// <param name="contractSet">The Id of the contract set the class implements, from its generated manifest.</param>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static void Register<THandlers>(IDependencyContainer services) where THandlers : RpcBase
-        => services.RegisterLateBound<THandlers>(static (handlers, r) => handlers.LateBind(
+    public static void Register<THandlers>(IDependencyContainer services, string contractSet) where THandlers : RpcBase
+        => services.RegisterLateBound<THandlers>((handlers, r) => handlers.LateBind(
             r.Resolve<IRpcClient>(), r.Resolve<IInternedStringIndex>(),
             r.Resolve<INetworkedEntityManager>(), r.Resolve<IEntityApi>(), r.Resolve<ILogger>(),
-            r.Resolve<ReceiveSystem>().Scheduler));
+            r.Resolve<ReceiveSystem>().Scheduler, r.Resolve<RpcContractRegistry>(), contractSet));
 
     /// <summary>
     /// Initializes the RPC class, e.g. by registering RPC handlers.

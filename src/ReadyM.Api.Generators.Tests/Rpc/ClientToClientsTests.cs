@@ -75,16 +75,17 @@ public class ClientToClientsTests(ITestOutputHelper output)
         Assert.Contains("ScaleBossHpCode", manifest);
     }
 
-    /// <summary>The server's names and the peer-to-peer ones are separate blocks, each with its own size and offset.</summary>
+    /// <summary>The server's names and the peer-to-peer ones are separate sets, each registered with its names in code order.</summary>
     [Fact]
-    public void Each_block_carries_its_own_count_and_offset()
+    public void Each_block_is_registered_with_its_own_names()
     {
-        var manifest = Manifest();
+        var registration = Generated(ContractsRun(), "GeneratedRpcContractRegistration");
 
-        Assert.Contains("public const ushort TotalEventCount = 2;", manifest);
-        Assert.Contains("public static ushort Offset { get; set; }", manifest);
-        Assert.Contains("public const ushort TotalClientEventCount = 1;", manifest);
-        Assert.Contains("public static ushort ClientOffset { get; set; }", manifest);
+        Assert.Contains("registry.RegisterServerRpcs(global::Mod.Common.ServerRpcManifest.Id, \"BossHpScaled\", \"ScaleBossHp\");", registration);
+        Assert.Contains("registry.RegisterBetweenClientsRpcs(global::Mod.Common.ServerRpcManifest.Id, \"ChatMessage\");", registration);
+        Assert.Contains(
+            "services.RegisterSingleton<global::ReadyM.Api.Multiplayer.RPC.IRpcContractRegistration, GeneratedRpcContractRegistration>();",
+            registration);
     }
 
     // -- the client class --------------------------------------------------------------------------
@@ -107,7 +108,7 @@ public class ClientToClientsTests(ITestOutputHelper output)
 
         Assert.Contains("RelayMessage.ByRelayMode(", generated);
         Assert.Contains("(byte)2", generated);
-        Assert.Contains("ServerRpcManifest.ChatMessageCode + global::Mod.Common.ServerRpcManifest.ClientOffset", generated);
+        Assert.Contains("ServerRpcManifest.ChatMessageCode + BetweenClientsRpcOffset", generated);
     }
 
     /// <summary>The local player is the sender the message carries, so there is nothing to send without one.</summary>
