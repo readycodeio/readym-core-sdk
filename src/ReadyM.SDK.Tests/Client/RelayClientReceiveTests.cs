@@ -370,7 +370,7 @@ public class RelayClientReceiveTests : IDisposable
         public readonly void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Damage);
     }
 
-    private sealed class HitHandlers : INetworkedEventHandlers<Hit>
+    private sealed class HitHandlers : IGameEventHandlers<Hit>
     {
         public List<int> Applied { get; } = [];
 
@@ -397,7 +397,7 @@ public class RelayClientReceiveTests : IDisposable
 
         public EventScope Scope => EventScope.Global;
 
-        public SDK.Attributes.Policy Policy => SDK.Attributes.Policy.Anyone;
+        public Replication Replication => Replication.Anyone;
 
         public EntityHandle? Subject(in Hit e) => null;
 

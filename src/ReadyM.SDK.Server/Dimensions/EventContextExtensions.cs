@@ -3,7 +3,7 @@ using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Server.Dimensions;
 
-/// <summary>What a server handler of a networked event can read about its dimension.</summary>
+/// <summary>What a server handler of a game event can read about its dimension.</summary>
 public static class EventContextExtensions
 {
     extension(in EventContext context)

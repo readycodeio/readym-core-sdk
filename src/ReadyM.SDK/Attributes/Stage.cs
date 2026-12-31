@@ -1,7 +1,7 @@
 namespace ReadyM.SDK.Attributes;
 
 /// <summary>
-/// When a networked event handler runs. Stages run in this order and stopping one skips every later stage;
+/// When a game event handler runs. Stages run in this order and stopping one skips every later stage;
 /// Only one of <see cref="Observe"/> and <see cref="Rejected"/> runs, based on whether the event was cancelled or not.
 /// </summary>
 public enum Stage

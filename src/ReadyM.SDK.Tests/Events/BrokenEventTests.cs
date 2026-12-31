@@ -45,7 +45,7 @@ public sealed class BrokenEventTests : IDisposable
         _relay.RegisterShapes(typeof(FakeRelay).Assembly);
         _rpc = _toServer.CreateRpcApi(_world.Log);
         var api = _relay.CreateEntityApi();
-        var scopes = new ServerNetworkedEventScopes(api);
+        var scopes = new ServerEventScopes(api);
         var entities = new NetworkedEventEntityReader(_world.Api, _world.Log);
 
         _server = new ServerNetworkedEventCoordinator<DeliveryEvent>(
@@ -209,7 +209,7 @@ public sealed class BrokenEventTests : IDisposable
         }
     }
 
-    private sealed class Recorder : INetworkedEventHandlers<DeliveryEvent>
+    private sealed class Recorder : IGameEventHandlers<DeliveryEvent>
     {
         public List<(Stage Stage, DeliveryEvent Event, object? Reason)> Ran { get; } = [];
 

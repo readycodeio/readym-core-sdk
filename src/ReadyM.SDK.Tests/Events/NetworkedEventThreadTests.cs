@@ -50,7 +50,7 @@ public class NetworkedEventThreadTests : IDisposable
         // No shape is created here, so the harness's own assembly, which declares none, is enough
         _host.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = _host.CreateEntityApi();
-        var scopes = new ServerNetworkedEventScopes(api);
+        var scopes = new ServerEventScopes(api);
 
         _server.Init();
         _server.RegisterSingleton<IEntityApi>(api);
@@ -75,12 +75,12 @@ public class NetworkedEventThreadTests : IDisposable
         _archetypes.Dispose();
     }
 
-    private INetworkedEvents Client()
-        => new ClientNetworkedEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), _archetypes,
+    private IGameEvents Client()
+        => new ClientGameEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), _archetypes,
             new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
 
-    private IServerNetworkedEvents Server()
-        => new ServerNetworkedEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
+    private IServerGameEvents Server()
+        => new ServerGameEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -150,7 +150,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_of_an_event_no_assembly_declares_throws_naming_it()
     {
-        var events = new ServerNetworkedEvents([], _server.Resolve<IEntityApi>());
+        var events = new ServerGameEvents([], _server.Resolve<IEntityApi>());
 
         var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new Ping()));
 
@@ -184,7 +184,7 @@ public class NetworkedEventThreadTests : IDisposable
 
         public EventScope Scope => EventScope.Server;
 
-        public Policy Policy => Policy.Anyone;
+        public Replication Replication => Replication.Anyone;
 
         public EntityHandle? Subject(in Ping networkEvent) => null;
 
@@ -215,7 +215,7 @@ public class NetworkedEventThreadTests : IDisposable
         public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => null;
     }
 
-    private sealed class Handlers(List<string> ran) : INetworkedEventHandlers<Ping>
+    private sealed class Handlers(List<string> ran) : IGameEventHandlers<Ping>
     {
         public string Mod => "Pinger";
 

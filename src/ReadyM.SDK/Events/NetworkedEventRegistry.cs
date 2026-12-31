@@ -27,13 +27,13 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
         };
 
     public void AddHandlers<THandlers, T>(RpcSide side)
-        where THandlers : class, INetworkedEventHandlers<T>
+        where THandlers : class, IGameEventHandlers<T>
         where T : struct, INetworkedEvent
         => _handlers[typeof(THandlers)] = new HandlersEntry
         {
             Side = side,
             Event = typeof(T),
-            Register = container => container.RegisterSingleton<INetworkedEventHandlers<T>, THandlers>(),
+            Register = container => container.RegisterSingleton<IGameEventHandlers<T>, THandlers>(),
         };
 
     /// <summary>Runs the generated declarations of every assembly that has any. Declaring twice is harmless.</summary>

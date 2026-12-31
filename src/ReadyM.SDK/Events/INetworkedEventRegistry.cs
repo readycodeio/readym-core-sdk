@@ -13,6 +13,6 @@ public interface INetworkedEventRegistry
 
     /// <summary>Adds one mod's handlers for an event, on one side.</summary>
     void AddHandlers<THandlers, T>(RpcSide side)
-        where THandlers : class, INetworkedEventHandlers<T>
+        where THandlers : class, IGameEventHandlers<T>
         where T : struct, INetworkedEvent;
 }

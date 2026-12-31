@@ -5,18 +5,20 @@ using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Archetypes;
 
 namespace ReadyM.Api.Generators;
 
 /// <summary>
-/// Emits each <c>[NetworkedEvent]</c> struct's serialization and contract, the assembly's manifest of wire codes,
+/// Emits each <c>[GameEvent]</c> struct's serialization and contract, the assembly's manifest of wire codes,
 /// and the declarations the SDK runs. Every event takes one code from the server-directed space.
 /// </summary>
 [Generator]
-internal class NetworkedEventContractGenerator : IIncrementalGenerator
+internal class GameEventContractGenerator : IIncrementalGenerator
 {
     private const string ManifestClassName = "NetworkedEventManifest";
     private const string NetworkedEventInterface = "global::ReadyM.SDK.Events.INetworkedEvent";
+    private const string GameEventAttribute = "ReadyM.SDK.Attributes.GameEventAttribute";
     private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string AttributesNamespace = "global::ReadyM.SDK.Attributes";
     private const string ContractInterface = "global::ReadyM.SDK.Events.INetworkedEventContract";
@@ -55,11 +57,16 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
         if (context.SemanticModel.GetDeclaredSymbol(syntax) is not INamedTypeSymbol symbol)
             return null;
 
-        var declaration = symbol.GetAttributes()
-            .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == NetworkedEventAttribute);
-
-        return declaration is null ? null : new DeclaredEvent(symbol, declaration);
+        // Without its arguments the attribute does not compile, which is the one error to see
+        return DeclarationOf(symbol) is { ConstructorArguments.Length: > 0 } declaration ? new DeclaredEvent(symbol, declaration) : null;
     }
+
+    /// <summary>The attribute that declares a struct as an event: its <c>[GameEvent]</c>, or the obsolete <c>[NetworkedEvent]</c>.</summary>
+    internal static AttributeData? DeclarationOf(INamedTypeSymbol symbol)
+        => AttributeOf(symbol, GameEventAttribute) ?? AttributeOf(symbol, NetworkedEventAttribute);
+
+    private static AttributeData? AttributeOf(INamedTypeSymbol symbol, string attribute)
+        => symbol.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == attribute);
 
     private static void GenerateSources(
         SourceProductionContext context, ImmutableArray<DeclaredEvent?> declarations)
@@ -90,12 +97,28 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
         EmitDeclarations(context, sendable);
     }
 
-    /// <returns>Whether the event can be generated: false when a member cannot be serialized.</returns>
+    /// <returns>Whether the event can be generated: false when its declaration is incomplete or a member cannot be serialized.</returns>
     private static bool Validate(SourceProductionContext context, DeclaredEvent declared)
     {
         var sendable = true;
 
         var location = declared.Symbol.Locations.FirstOrDefault();
+
+        if (AttributeOf(declared.Symbol, GameEventAttribute) is not null && AttributeOf(declared.Symbol, NetworkedEventAttribute) is not null)
+            Report(context, location, "NEVT024", "Declared twice",
+                $"'{declared.Symbol.Name}' has both [GameEvent] and [NetworkedEvent], which declare the same thing. Remove [NetworkedEvent].");
+
+        if (declared.Replication is not null && declared.Scope is null)
+            Report(context, location, "NEVT022", "No Scope",
+                $"'{declared.Symbol.Name}' says {declared.StatedReplication} and states no Scope. Add Scope = EventScope.<who receives it>.");
+
+        if (declared.Replication is null)
+            Report(context, location, "NEVT016", "Replication value is not supported on an event",
+                $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which names nobody who may raise it. Write Replication.Anyone, ServerAuthoritative, OwnershipBased or MasterClientBased.");
+
+        // The rest of the checks ask what these say
+        if (declared.Replication is null || declared.Scope is null)
+            return false;
 
         if (declared.Subjects.Count > 1)
             Report(context, location, "NEVT005", "Two subjects",
@@ -114,13 +137,23 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             Report(context, location, "NEVT003", "No audience",
                 $"'{declared.Symbol.Name}' is EventScope.{declared.Scope} with no [Subject] to take its audience from. Mark a subject, or an [{declared.Scope}] member naming it.");
 
-        if (declared.Policy == Policy.AreaMaster && declared.AreaMember is null)
-            Report(context, location, "NEVT007", "No area to check",
-                $"'{declared.Symbol.Name}' says Policy.AreaMaster, which checks who is master of the area the event is in, so one member must be marked [Area] to name it. The sender is not named: the server already knows who sent it.");
+        if (declared.Replication == Replication.MasterClientBased)
+        {
+            // The obsolete policies say which of the two places they check
+            var (place, named) = declared.StatedReplication switch
+            {
+                "Policy.AreaMaster" => ("[Area]", declared.AreaMember is not null),
+                "Policy.CellMaster" => ("[Cell]", declared.CellMember is not null),
+                _ => ("[Area] or [Cell]", declared.AreaMember is not null || declared.CellMember is not null)
+            };
 
-        if (declared.Policy == Policy.CellMaster && declared.CellMember is null)
-            Report(context, location, "NEVT008", "No cell to check",
-                $"'{declared.Symbol.Name}' says Policy.CellMaster, which checks who is master of the cell the event is in, so one member must be marked [Cell] to name it. The sender is not named: the server already knows who sent it.");
+            if (!named)
+                Report(context, location, "NEVT007", "No area or cell to check",
+                    $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which checks who is master of the place the event is in, so one member must be marked {place} to name it. The sender is not named: the server already knows who sent it.");
+            else if (declared.AreaMember is not null && declared.CellMember is not null)
+                Report(context, location, "NEVT007", "Two places to check",
+                    $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which checks the master of one place, and it names both an [Area] and a [Cell]. Mark only the one whose master may raise it.");
+        }
 
         if (declared.AreaMember is { } area && PlaceMemberKindOf(area.Type, FullAreaId, AreaShape) is null)
             Report(context, area.Locations.FirstOrDefault() ?? location, "NEVT009", "Not a place",
@@ -130,9 +163,9 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
             Report(context, cell.Locations.FirstOrDefault() ?? location, "NEVT009", "Not a place",
                 $"'{declared.Symbol.Name}.{cell.Name}' is marked [Cell] but is '{cell.Type.ToDisplayString()}'. A cell is named by a FullCellId, or by a Cell, which may be absent.");
 
-        if (PolicyChecksSubject(declared.Policy) && declared.Subjects.Count == 0)
+        if (declared.Replication == Replication.OwnershipBased && declared.Subjects.Count == 0)
             Report(context, location, "NEVT004", "No subject to check",
-                $"'{declared.Symbol.Name}' says Policy.{declared.Policy}, which checks the subject, so one member must be marked [Subject].");
+                $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which checks the subject, so one member must be marked [Subject].");
 
         // Only properties travel, so a field would arrive as its default on every other side
         foreach (var field in declared.Symbol.GetMembers().OfType<IFieldSymbol>())
@@ -173,9 +206,6 @@ internal class NetworkedEventContractGenerator : IIncrementalGenerator
            || SerializationHelper.IsINetworkSerializable(type)
            || SerializationHelper.IsINetSerializable(type)
            || SerializationHelper.IsSerializablePrimitive(type.SpecialType);
-
-    /// <summary>The master policies read the named place instead, and compare its master with the origin.</summary>
-    private static bool PolicyChecksSubject(Policy policy) => policy == Policy.SubjectOwner;
 
     /// <summary>How a member names an area or cell. A nullable id is not one: it cannot be serialized.</summary>
     private enum PlaceMemberKind
@@ -268,10 +298,10 @@ public partial struct {{name}} : {{NetworkedEventInterface}}
 
         EmitContract(sb, declared);
 
-        context.AddSource($"{declared.Symbol.Name}.NetworkedEvent.g.cs", sb.ToString());
+        context.AddSource($"{declared.Symbol.Name}.GameEvent.g.cs", sb.ToString());
     }
 
-    /// <summary>The event's scope, policy, place members and deserialization, for its coordinator.</summary>
+    /// <summary>The event's scope, replication, place members and deserialization, for its coordinator.</summary>
     private static void EmitContract(StringBuilder sb, DeclaredEvent declared)
     {
         var name = declared.Symbol.Name;
@@ -293,7 +323,7 @@ public sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
 
     public {{AttributesNamespace}}.EventScope Scope => {{AttributesNamespace}}.EventScope.{{declared.Scope}};
 
-    public {{AttributesNamespace}}.Policy Policy => {{AttributesNamespace}}.Policy.{{declared.Policy}};
+    public {{AttributesNamespace}}.Replication Replication => {{AttributesNamespace}}.Replication.{{declared.Replication}};
 
     public {{EntityHandle}}? Subject(in {{type}} networkEvent)
         => {{SubjectExpression(subject)}};
@@ -654,20 +684,30 @@ public static class {{ManifestClassName}}
             new DiagnosticDescriptor(id, title, message, "NetworkedEvent", DiagnosticSeverity.Error, true),
             location));
 
-    /// <summary>One <c>[NetworkedEvent]</c> struct, with what its attribute and members say.</summary>
+    /// <summary>One declared event struct, with what its attribute and members say.</summary>
     private sealed class DeclaredEvent
     {
         public DeclaredEvent(INamedTypeSymbol symbol, AttributeData declaration)
         {
             Symbol = symbol;
 
-            Scope = declaration.ConstructorArguments.Length > 0
-                ? AttributeUtils.EnumArgument(declaration.ConstructorArguments[0], EventScope.Server)
-                : EventScope.Server;
+            // [NetworkedEvent] takes the scope and then the policy
+            var obsolete = declaration.AttributeClass?.ToDisplayString() == NetworkedEventAttribute;
+            var scope = obsolete
+                ? declaration.ConstructorArguments.Take(1)
+                : declaration.NamedArguments.Where(n => n.Key == "Scope").Select(n => n.Value);
+            var replication = obsolete ? declaration.ConstructorArguments.Skip(1) : declaration.ConstructorArguments;
 
-            Policy = declaration.ConstructorArguments.Length > 1
-                ? AttributeUtils.EnumArgument(declaration.ConstructorArguments[1], Policy.ServerAuthoritative)
-                : Policy.ServerAuthoritative;
+            foreach (var argument in scope)
+                Scope = AttributeUtils.EnumArgument(argument, EventScope.Server);
+
+            foreach (var argument in replication)
+            {
+                var name = AttributeUtils.EnumMemberName(argument);
+
+                Replication = ReplicationOf(name);
+                StatedReplication = name is null ? $"({argument.Type?.Name}){argument.Value}" : $"{argument.Type?.Name}.{name}";
+            }
 
             RejectType = declaration.NamedArguments
                 .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol;
@@ -681,9 +721,14 @@ public static class {{ManifestClassName}}
 
         public INamedTypeSymbol Symbol { get; }
 
-        public EventScope Scope { get; }
+        /// <summary>Null when the declaration states none.</summary>
+        public EventScope? Scope { get; }
 
-        public Policy Policy { get; }
+        /// <summary>Who may raise it. Null when the declaration's value names nobody, as None does.</summary>
+        public Replication? Replication { get; }
+
+        /// <summary>The value the declaration has, for the errors about it.</summary>
+        public string StatedReplication { get; } = "no Replication";
 
         /// <summary>The declared <c>Reject</c> type, or null.</summary>
         public INamedTypeSymbol? RejectType { get; }
@@ -700,6 +745,19 @@ public static class {{ManifestClassName}}
         /// <summary>The member marked <c>[Cell]</c>.</summary>
         public IPropertySymbol? CellMember { get; }
 
+        /// <summary>
+        /// By name, as <see cref="AttributeUtils.EnumArgument{TMirror}"/> reads an enum, so a value without one is told apart.
+        /// The names of the obsolete Policy are read as what they became.
+        /// </summary>
+        private static Replication? ReplicationOf(string? name) => name switch
+        {
+            "Anyone" => Archetypes.Replication.Anyone,
+            "ServerAuthoritative" => Archetypes.Replication.ServerAuthoritative,
+            "OwnershipBased" or "SubjectOwner" => Archetypes.Replication.OwnershipBased,
+            "MasterClientBased" or "AreaMaster" or "CellMaster" => Archetypes.Replication.MasterClientBased,
+            _ => null
+        };
+
         private static bool HasAttribute(ISymbol member, string attribute)
             => member.GetAttributes().Any(a => a.AttributeClass?.Name == attribute);
     }
@@ -712,15 +770,5 @@ public static class {{ManifestClassName}}
         Single,
         Area,
         Cell,
-    }
-
-    /// <summary>Mirrors <c>ReadyM.SDK.Attributes.Policy</c>. Read by name, so the order here is cosmetic.</summary>
-    private enum Policy
-    {
-        Anyone,
-        SubjectOwner,
-        CellMaster,
-        AreaMaster,
-        ServerAuthoritative,
     }
 }

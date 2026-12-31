@@ -1,6 +1,6 @@
 namespace ReadyM.SDK.Events;
 
-/// <summary>A networked event was raised on a thread other than the ECS thread.</summary>
+/// <summary>A game event was raised on a thread other than the ECS thread.</summary>
 public sealed class EventRaisedOffEcsThreadException : InvalidOperationException
 {
     internal EventRaisedOffEcsThreadException(Type networkEvent)

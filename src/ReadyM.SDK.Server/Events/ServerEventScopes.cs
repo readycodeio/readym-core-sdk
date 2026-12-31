@@ -6,8 +6,8 @@ using ReadyM.SDK.Server.Entities;
 
 namespace ReadyM.SDK.Server.Events;
 
-/// <summary>Finds the areas and cells a networked event names, or that its subject is in.</summary>
-internal sealed class ServerNetworkedEventScopes(IEntityApi api)
+/// <summary>Finds the areas and cells a game event names, or that its subject is in.</summary>
+internal sealed class ServerEventScopes(IEntityApi api)
 {
     public bool TryFindArea(FullAreaId id, out Area area) => TryFind(id, out area);
 
