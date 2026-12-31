@@ -5,6 +5,7 @@ using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.RPC;
+using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Entities;
@@ -17,18 +18,14 @@ namespace ReadyM.SDK.Entities;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class RpcShapeSerializationHelper
 {
-    /// <exception cref="InvalidOperationException">There is no live networked entity behind the shape.</exception>
-    public static void Write<T>(NetDataWriter writer, in T shape, string parameter) where T : struct, IArchetypeQueryable
-        => RpcEntitySerializationHelper.NetworkIdOf(shape, parameter).Serialize(writer);
+    /// <summary>Writes the shape's entity. One that is none, deleted or not networked arrives as no entity.</summary>
+    public static void Write<T>(NetDataWriter writer, in T shape, in NetworkSerializationContext context) where T : struct, IArchetypeQueryable
+        => EntityHandle.Of(shape).RawEntity.WriteNetwork(writer, in context);
 
-    /// <exception cref="InvalidOperationException">The shape is not null and there is no live networked entity behind it.</exception>
-    public static void WriteOptional<T>(NetDataWriter writer, in T? shape, string parameter) where T : struct, IArchetypeQueryable
-    {
-        if (shape is { } present)
-            Write(writer, present, parameter);
-        else
-            default(NetworkId).Serialize(writer);
-    }
+    /// <inheritdoc cref="Write{T}"/>
+    /// <remarks>Null is written the same way.</remarks>
+    public static void WriteOptional<T>(NetDataWriter writer, in T? shape, in NetworkSerializationContext context) where T : struct, IArchetypeQueryable
+        => Write(writer, shape.GetValueOrDefault(), in context);
 
     /// <summary>Reads a parameter and finds its entity.</summary>
     /// <param name="valid">False when the entity is not here or is not a <typeparamref name="T"/>. The shape is then the default.</param>

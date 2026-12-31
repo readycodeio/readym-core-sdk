@@ -329,6 +329,9 @@ What a parameter may be:
 A handler gets a collection only for the duration of the call: the next message fills the same memory again,
 so copy a collection to keep it.
 
+Sending never throws because of an entity. A default value, a deleted entity and one that is not networked are all sent as
+no entity: a nullable parameter then arrives as null, and any other as an entity that is not here.
+
 An entity a message names may be gone where it arrives, or be something else. The handler then runs with the default
 value, whose `IsValid` is false, or with null for a nullable parameter. `[RpcInvalidArg]` on the contract's parameter
 changes that:

@@ -188,6 +188,7 @@ public class PendingActionUpdaterThreadTests
     [Fact]
     public void What_is_still_queued_when_the_thread_ends_is_dropped_with_one_warning_and_every_waiter_is_told()
     {
+        SynchronizationContext.SetSynchronizationContext(null); // Else the test's context, and not SetThread, completes the calls
         foreach (var schedule in Schedules.Values)
             schedule(_updater);
         var awaited = Awaits.Values.Select(call => call(_updater)).ToList();

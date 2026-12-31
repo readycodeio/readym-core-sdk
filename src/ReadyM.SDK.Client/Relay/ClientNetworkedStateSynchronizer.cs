@@ -273,7 +273,11 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
             try
             {
                 var scopeNetId = reader0.Get<NetworkId>();
-                var metas = ReadMetas(reader0);
+                if (!TryReadMetas(reader0, out var metas))
+                {
+                    self.Logger.LogError("Dropped the snapshot of scope {Scope}: it is cut short or broken at its number of entities", scopeNetId);
+                    return;
+                }
 
                 // The snapshot of an area or a cell contains its scope entity. A player's scope entity was already received
                 // in the global snapshot.
@@ -320,7 +324,13 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
                     return;
                 }
 
-                var players = self.Create(scopeNetId, ReadMetas(reader0));
+                if (!TryReadMetas(reader0, out var metas))
+                {
+                    self.Logger.LogError("Dropped entities created in scope {Scope}: the message is cut short or broken at their number", scopeNetId);
+                    return;
+                }
+
+                var players = self.Create(scopeNetId, metas);
                 self.NetworkedComponentJobRegistry.ApplySnapshot(reader0);
                 foreach (var player in players)
                     self.State.PlayerEntityArrived(player);
@@ -332,12 +342,14 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         }, this, reader);
     }
 
-    private static MetadataComponent[] ReadMetas(NetDataReader reader)
+    // False when there cannot be as many as the message says
+    private static bool TryReadMetas(NetDataReader reader, out MetadataComponent[] metas)
     {
-        var metas = new MetadataComponent[reader.GetUInt()];
+        var ok = reader.TryGetUIntCount(out var count);
+        metas = new MetadataComponent[count];
         for (var i = 0; i < metas.Length; i++)
             metas[i] = MetadataComponent.Deserialize(reader);
-        return metas;
+        return ok;
     }
 
     // Applies every entity except the scope's own. Returns the player entities that did not exist here before.

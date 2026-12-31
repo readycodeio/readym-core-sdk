@@ -29,4 +29,17 @@ public static class NetDataReaderExtensions
         count = 0;
         return false;
     }
+
+    /// <summary>The same for a count that is a uint on the wire.</summary>
+    internal static bool TryGetUIntCount(this NetDataReader reader, out int count)
+    {
+        if (reader.TryGetUInt(out var sent) && sent <= reader.AvailableBytes)
+        {
+            count = (int)sent;
+            return true;
+        }
+
+        count = 0;
+        return false;
+    }
 }

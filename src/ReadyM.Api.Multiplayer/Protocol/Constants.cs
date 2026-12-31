@@ -1,11 +1,9 @@
 using System;
-using ReadyM.Api.Idents;
 
 namespace ReadyM.Api.Multiplayer.Protocol;
 
 internal static class Constants
 {
-    public static PlayerId UnsetPeerId = PlayerId.Invalid;
     public const string RoomPropertyAnnotationPrefix = "roomProperty/";
     public const string AssignedPlayerList = "assignedPlayers";
     public const string VirtualServerId = "serverId";

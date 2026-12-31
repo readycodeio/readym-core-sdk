@@ -95,7 +95,7 @@ public static class RpcEntitySerializationHelper
         return id;
     }
 
-    internal static NetworkId NetworkIdOf<T>(in T shape, string parameter) where T : struct, IArchetypeQueryable
+    private static NetworkId NetworkIdOf<T>(in T shape, string parameter) where T : struct, IArchetypeQueryable
     {
         var handle = EntityHandle.Of(shape);
 

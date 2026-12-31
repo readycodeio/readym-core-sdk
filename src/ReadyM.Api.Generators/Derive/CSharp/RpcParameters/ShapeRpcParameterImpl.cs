@@ -17,7 +17,7 @@ internal sealed class ShapeRpcParameterImpl : CSharpRpcParameterImplBase
         => [];
 
     public override void EmitWrite(ITypeSymbol type, CSharpEmitRpcParameterContext context)
-        => context.AppendLine($"{Serialization}.Write{Optional(type)}(__writer, {context.Name}, \"{context.Name}\");");
+        => context.AppendLine($"{Serialization}.Write{Optional(type)}(__writer, {context.Name}, in SerializationContext);");
 
     public override void EmitRead(ITypeSymbol type, CSharpEmitRpcParameterContext context)
     {

@@ -436,17 +436,48 @@ public sealed class RpcArgumentTests : IDisposable
         AssertInvalid(toServer, mode, [null, null, 42], LogLevel.Warning, "courier", "no entity");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void An_entity_that_is_gone_cannot_be_sent(bool toServer)
-    {
-        var (gone, here) = (_world.Spawn<Courier>(), _world.Spawn<Courier>());
-        _world.Entities.Delete(gone);
+    public enum Missing { Default, Deleted, NotNetworked }
 
-        Assert.Contains("'courier'", Assert.Throws<InvalidOperationException>(() => _world.SendCouriers(toServer, Mode.Unmarked, gone, null)).Message);
-        Assert.Contains("'courier'", Assert.Throws<InvalidOperationException>(() => _world.SendCouriers(toServer, Mode.Unmarked, default, null)).Message);
-        Assert.Contains("'other'", Assert.Throws<InvalidOperationException>(() => _world.SendCouriers(toServer, Mode.Unmarked, here, gone)).Message);
+    public static IEnumerable<object[]> EverythingMissing
+        => Everywhere.SelectMany(at => Enum.GetValues<Missing>().Select(missing => new[] { at[0], at[1], missing }));
+
+    [Theory]
+    [MemberData(nameof(EverythingMissing))]
+    public void A_required_entity_that_is_not_here_is_sent_as_none(bool toServer, Mode mode, Missing missing)
+    {
+        var here = _world.Spawn<Courier>();
+
+        _world.SendCouriers(toServer, mode, NotHere(missing), here);
+
+        AssertInvalid(toServer, mode, [null, Id(here), 42], LogLevel.Warning, "courier", "no entity");
+    }
+
+    [Theory]
+    [MemberData(nameof(EverythingMissing))]
+    public void An_optional_entity_that_is_not_here_is_sent_as_null(bool toServer, Mode mode, Missing missing)
+    {
+        var here = _world.Spawn<Courier>();
+
+        _world.SendCouriers(toServer, mode, here, NotHere(missing));
+
+        Assert.Equal([Id(here), null, 42], Assert.Single(_world.Received(toServer).Calls));
+        Assert.Empty(_world.Log.Entries);
+    }
+
+    private static T As<T>(EntityHandle handle) where T : struct, IArchetypeQueryable => new() { Handle = handle };
+
+    private Courier NotHere(Missing missing)
+    {
+        if (missing == Missing.Default)
+            return default;
+
+        // A mod cannot hold a local entity as a networked shape, so this forces one
+        if (missing == Missing.NotNetworked)
+            return As<Courier>(EntityHandle.Of(_world.Entities.Create<Client.Fixtures.Prop>()));
+
+        var courier = _world.Spawn<Courier>();
+        _world.Entities.Delete(courier);
+        return courier;
     }
 
     private void AssertInvalid(bool toServer, Mode mode, object?[] passed, LogLevel level, string parameter, string entity)

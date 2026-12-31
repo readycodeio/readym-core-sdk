@@ -49,6 +49,9 @@ internal sealed class ModNetworkedComponentRegistry
                 $"The managed mod side registers typed components only, so {typeFullName} cannot arrive as a mod component here.");
     }
 
+    // As large as the buffers the AOT side has a component written to
+    internal const int MaxComponentBytes = 1024 * 1024;
+
     // Keeps the serialization delegates alive - their IntPtrs live in AOT memory.
     private readonly PinnedDelegateStore _delegateStore;
 
@@ -127,7 +130,7 @@ internal sealed class ModNetworkedComponentRegistry
         where T : struct, INetworkedComponent
     {
         var writer = new NetDataWriter();
-        var readBuffer = new byte[1024 * 1024];
+        var readBuffer = new byte[MaxComponentBytes];
         var reader = new NetDataReader();
         var applying = new NetworkSerializationContext(_internedStrings, _entities, _logger, typeof(T).Name);
         var skipping = applying with { Entities = null };
@@ -147,6 +150,24 @@ internal sealed class ModNetworkedComponentRegistry
             return ref heap.GetRef(index);
         }
 
+        // The size is everything left in the message, of which the component is only the start
+        void StartReading(byte* message, int size)
+        {
+            // TODO: Replace with a span
+            var length = Math.Min(size, readBuffer.Length);
+            Marshal.Copy((IntPtr)message, readBuffer, 0, length);
+            reader.SetSource(readBuffer, 0, length);
+        }
+
+        // Nothing may throw across the boundary: the AOT side takes -1 and drops the rest of the message
+        int NotRead(int size)
+        {
+            if (size > readBuffer.Length)
+                _logger.LogError("Dropped a {Component}: it is broken or larger than {Limit} bytes, the most one component may take", typeof(T).FullName, readBuffer.Length);
+
+            return -1;
+        }
+
         var writeSnapshotDelegate = new WriteSnapshotDelegate((heapSelf, index, buffer, bufferSize) =>
         {
             writer.Reset();
@@ -163,16 +184,11 @@ internal sealed class ModNetworkedComponentRegistry
 
         var readSnapshotDelegate = new ReadSnapshotDelegate((heapSelf, index, buffer, bufferSize) =>
         {
-            // TODO: Replace with a span
-            if (bufferSize > readBuffer.Length)
-                throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
-
-            Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetSource(readBuffer, 0, bufferSize);
+            StartReading(buffer, bufferSize);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
             var data = default(T);
             if (!data.TryReadNetwork(reader, in context))
-                return -1;
+                return NotRead(bufferSize);
 
             Slot(heapSelf, index) = data;
             return reader.Position;
@@ -200,12 +216,7 @@ internal sealed class ModNetworkedComponentRegistry
 
         var readDeltaDelegate = new ReadDeltaDelegate((heapSelf, index, buffer, bufferSize, clearDirty, entityId, currentTime, lastObservedTime, resolveConflicts) =>
         {
-            // TODO: Replace with a span
-            if (bufferSize > readBuffer.Length)
-                throw new InvalidOperationException($"Buffer too small for snapshot of {typeof(T).Name}: need {bufferSize} bytes, have {readBuffer.Length} bytes");
-
-            Marshal.Copy((IntPtr)buffer, readBuffer, 0, bufferSize);
-            reader.SetSource(readBuffer, 0, bufferSize);
+            StartReading(buffer, bufferSize);
             ref var data = ref Slot(heapSelf, index);
             var context = heapSelf == IntPtr.Zero ? skipping : applying;
 
@@ -221,7 +232,7 @@ internal sealed class ModNetworkedComponentRegistry
             }
 
             if (!ok)
-                return -1;
+                return NotRead(bufferSize);
 
             if (clearDirty == 1)
             {
