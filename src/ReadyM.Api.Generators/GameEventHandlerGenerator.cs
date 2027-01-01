@@ -30,7 +30,7 @@ internal class GameEventHandlerGenerator : IIncrementalGenerator
     }
 
     private static bool Predicate(SyntaxNode node, CancellationToken _)
-        => node is ClassDeclarationSyntax { Members.Count: > 0 };
+        => node is TypeDeclarationSyntax { Members.Count: > 0 };
 
     private static INamedTypeSymbol? Transform(GeneratorSyntaxContext context, CancellationToken _)
     {
@@ -46,19 +46,34 @@ internal class GameEventHandlerGenerator : IIncrementalGenerator
     private static void Generate(
         SourceProductionContext context, (Compilation Compilation, ImmutableArray<INamedTypeSymbol?> Owners) input)
     {
-        var owners = input.Owners.Where(o => o is not null).Select(o => o!).ToList();
+        // Every part of a class is found, and each says what the whole class is
+        var owners = input.Owners.Where(o => o is not null).Select(o => o!)
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+            .ToList();
         if (owners.Count == 0)
             return;
 
         var onServer = ServerRpcHandlerGenerator.IsServerSide(input.Compilation);
         var mod = input.Compilation.AssemblyName ?? "this mod";
 
-        var handlers = owners
-            .SelectMany(owner => owner.GetMembers().OfType<IMethodSymbol>().Where(HasHandlerAttribute)
-                .Select(method => Handler.FromMethod(owner, method)))
-            .Where(h => h is not null)
-            .Select(h => h!)
-            .ToList();
+        var handlers = new List<Handler>();
+
+        foreach (var owner in owners)
+        {
+            foreach (var method in owner.GetMembers().OfType<IMethodSymbol>().Where(HasHandlerAttribute))
+            {
+                var handler = Handler.FromMethod(owner, method);
+
+                if (handler is null)
+                    Report(context, method.Locations.FirstOrDefault(), "NEVT033", "Handler takes no event",
+                        $"'{owner.Name}.{method.Name}' is an [EventHandler] and its first parameter is not an event, so nothing would call it. Take the [GameEvent] struct it handles first.");
+                else if (owner is not { TypeKind: TypeKind.Class, IsRecord: false })
+                    Report(context, method.Locations.FirstOrDefault(), "NEVT034", "Handler outside a class",
+                        $"'{owner.Name}.{method.Name}' is an [EventHandler], and '{owner.Name}' is not a plain class, so nothing would call it. Move it to a [Service] class.");
+                else
+                    handlers.Add(handler);
+            }
+        }
 
         foreach (var handler in handlers)
             Validate(context, handler, onServer);
@@ -77,7 +92,7 @@ namespace {mod}.Generated;
 """);
 
         foreach (var group in byEvent)
-            EmitHandlers(sb, (INamedTypeSymbol)group.Key!, [.. group], mod, onServer);
+            EmitHandlers(sb, (INamedTypeSymbol)group.Key!, NameOf(group.Key!, byEvent), [.. group], mod, onServer);
 
         context.AddSource("GameEventHandlers.g.cs", sb.ToString());
 
@@ -114,7 +129,7 @@ namespace {mod}.Generated;
     }
 
     private static void EmitHandlers(
-        StringBuilder sb, INamedTypeSymbol declared, List<Handler> handlers, string mod, bool onServer)
+        StringBuilder sb, INamedTypeSymbol declared, string name, List<Handler> handlers, string mod, bool onServer)
     {
         var type = declared.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var owners = handlers.Select(h => h.Owner).Distinct(SymbolEqualityComparer.Default).ToList();
@@ -122,13 +137,13 @@ namespace {mod}.Generated;
 
         sb.AppendLine($$"""
 /// <summary>This mod's handlers for {{declared.Name}}, grouped by stage.</summary>
-{{AccessibilityOf([.. owners, declared])}} sealed class {{declared.Name}}Handlers(
+{{AccessibilityOf([.. owners, declared])}} sealed class {{name}}Handlers(
 """);
 
         foreach (var owner in owners)
         {
             sb.AppendLine($"""
-    {owner!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(owner)},
+    {owner!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)} {FieldName(owner, owners)},
 """);
         }
 
@@ -162,7 +177,7 @@ namespace {mod}.Generated;
 """);
 
             for (var i = 0; i < staged.Count; i++)
-                EmitCall(sb, staged[i], mod, i, last: i == staged.Count - 1);
+                EmitCall(sb, staged[i], FieldName(staged[i].Owner, owners), mod, i, last: i == staged.Count - 1);
 
             sb.AppendLine("""
                 break;
@@ -178,11 +193,11 @@ namespace {mod}.Generated;
 """);
     }
 
-    private static void EmitCall(StringBuilder sb, Handler handler, string mod, int index, bool last)
+    private static void EmitCall(StringBuilder sb, Handler handler, string field, string mod, int index, bool last)
     {
         var stage = handler.Stage;
         var decides = stage is Stage.Validate or Stage.Filter;
-        var call = $"{FieldName(handler.Owner)}.{handler.Method.Name}({Arguments(handler, index)})";
+        var call = $"{field}.{handler.Method.Name}({Arguments(handler, index)})";
         var log = "global::Microsoft.Extensions.Logging.LoggerExtensions.LogError(handlerLogger, exception, "
                   + $"\"Event handler {{Handler}} of mod '{{Mod}}' threw at Stage.{stage} of {{Event}} from {{Origin}}, "
                   + (decides ? "the event is refused" : "it is skipped for this event")
@@ -263,7 +278,7 @@ public static class NetworkedEventHandlerDeclarations
         {
             var declared = (INamedTypeSymbol)group.Key!;
             var type = declared.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            var handlers = $"global::{mod}.Generated.{declared.Name}Handlers";
+            var handlers = $"global::{mod}.Generated.{NameOf(declared, byEvent)}Handlers";
 
             sb.AppendLine($"""
         registry.AddHandlers<{handlers}, {type}>(
@@ -289,7 +304,15 @@ public static class NetworkedEventHandlerDeclarations
         return handler.TakesContext ? $"{self}, context" : self;
     }
 
-    private static string FieldName(ISymbol owner) => char.ToLowerInvariant(owner.Name[0]) + owner.Name.Substring(1);
+    private static string FieldName(ISymbol owner, List<ISymbol?> owners)
+        => char.ToLowerInvariant(owner.Name[0]) + owner.Name.Substring(1) + Apart(owner, owners);
+
+    private static string NameOf(ISymbol declared, List<IGrouping<ISymbol?, Handler>> byEvent)
+        => declared.Name + Apart(declared, [.. byEvent.Select(group => group.Key)]);
+
+    /// <summary>What tells a type from the others of its name, which are in other namespaces: its place among all of them.</summary>
+    private static string Apart(ISymbol symbol, List<ISymbol?> all)
+        => all.Count(other => other!.Name == symbol.Name) > 1 ? all.FindIndex(other => SymbolEqualityComparer.Default.Equals(other, symbol)).ToString() : "";
 
     private static void Report(
         SourceProductionContext context, Location? location, string id, string title, string message)
