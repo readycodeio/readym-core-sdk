@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Archetypes;
 using ReadyM.Api.Generators.Derive.CSharp;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
@@ -20,9 +22,16 @@ internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var codeProvider = context.SyntaxProvider.CreateSyntaxProvider(Predicate, Transform);
+        context.RegisterSourceOutput(Marked("DeriveSavableComponentAttribute", isComponent: true), Add);
+        context.RegisterSourceOutput(Marked("DeriveSaveSerializableAttribute", isComponent: false), Add);
 
-        context.RegisterSourceOutput(codeProvider, (spc, result) =>
+        IncrementalValuesProvider<TransformResult> Marked(string attribute, bool isComponent)
+            => context.SyntaxProvider.ForAttributeWithMetadataName(
+                "ReadyM.Api.Generators." + attribute,
+                static (node, _) => node is TypeDeclarationSyntax,
+                (syntax, _) => Transform((INamedTypeSymbol)syntax.TargetSymbol, isComponent));
+
+        static void Add(SourceProductionContext spc, TransformResult result)
         {
             if (result.Exception is not null)
             {
@@ -40,44 +49,17 @@ internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
                 return;
             }
 
-            if (string.IsNullOrEmpty(result.GenName))
-                return;
-
-            spc.AddSource($"{result.GenName}.Save.g.cs", result.GenCode);
-        });
+            spc.AddSource(result.HintName, result.Code);
+        }
     }
 
-    private bool Predicate(SyntaxNode syntaxNode, CancellationToken ct)
-    {
-        if (ct.IsCancellationRequested)
-            return false;
-
-        if (syntaxNode is not StructDeclarationSyntax { AttributeLists.Count: > 0 } structDecl)
-            return false;
-
-        return structDecl.AttributeLists
-            .SelectMany(static x => x.Attributes)
-            .Any(x => x.Name is IdentifierNameSyntax
-            {
-                Identifier.Text: "DeriveSavableComponent" or "DeriveSavableComponentAttribute"
-                              or "DeriveSaveSerializable" or "DeriveSaveSerializableAttribute"
-            });
-    }
-
-    private TransformResult Transform(GeneratorSyntaxContext context, CancellationToken ct)
+    private static TransformResult Transform(INamedTypeSymbol symbol, bool isComponent)
     {
         try
         {
-            if (ct.IsCancellationRequested)
-                return default;
-
-            var symbol = DeriveUtils.GetTargetSymbol(context, ct);
-            var model = DeriveComponentUtils.GetTargetModel(false, symbol, context);
-            var isComponent = AttributeUtils.HasAttribute(symbol, "DeriveSavableComponentAttribute");
-            var code = GenerateSavableComponent(model, isComponent);
-            var name = DeriveUtils.GetGeneratedFileName(symbol);
-
-            return TransformResult.Success(name, code);
+            return TransformResult.Success(
+                ArchetypeNames.HintOf(symbol, isComponent ? "SavableComponent" : "SaveSerializable"),
+                GenerateSavableComponent(DeriveComponentUtils.GetSaveTargetModel(symbol), isComponent));
         }
         catch (Exception ex)
         {
@@ -85,7 +67,7 @@ internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
         }
     }
 
-    private string GenerateSavableComponent(DeriveTargetModel model, bool isComponent)
+    private static string GenerateSavableComponent(DeriveTargetModel model, bool isComponent)
     {
         var info = model.Source;
         var contract = isComponent ? "ISavableComponent" : "ISaveSerializable";
@@ -99,9 +81,14 @@ internal sealed class DeriveSavableComponentGenerator : IIncrementalGenerator
         sb.Append($$"""
 namespace {{info.Namespace}};
 
-partial struct {{info.Name}} : {{contract}}
+partial {{info.Keyword}} {{info.Name}} : {{contract}}
 {
 
+""");
+
+        foreach (var error in info.Errors.Concat(info.Members.SelectMany(member => member.Errors)).Concat(KeysSavedTwice(info)))
+            sb.AppendLine($"""
+    #error {error}
 """);
 
         if (isComponent)
@@ -145,7 +132,7 @@ using {ns};
         return sb.ToString();
     }
 
-    private void EmitWriteSave(StringBuilder sb, DeriveTargetModel model, CSharpClassState classState)
+    private static void EmitWriteSave(StringBuilder sb, DeriveTargetModel model, CSharpClassState classState)
     {
         sb.AppendLine("""
     /// <exclude />
@@ -158,9 +145,6 @@ using {ns};
         var methodState = new CSharpMethodState(classState);
         foreach (var member in model.Members)
         {
-            if (!ShouldSerialize(member))
-                continue;
-
             var context = new CSharpEmitSerializeContext(
                 new CSharpEmitState(sb, methodState),
                 CSharpFieldSupportRegistry.SaveSerializeVisitor,
@@ -181,7 +165,7 @@ using {ns};
 """);
     }
 
-    private void EmitReadSave(StringBuilder sb, DeriveTargetModel model, CSharpClassState classState)
+    private static void EmitReadSave(StringBuilder sb, DeriveTargetModel model, CSharpClassState classState)
     {
         sb.AppendLine("""
     /// <exclude />
@@ -194,9 +178,6 @@ using {ns};
         var methodState = new CSharpMethodState(classState);
         foreach (var member in model.Members)
         {
-            if (!ShouldSerialize(member))
-                continue;
-
             var context = new CSharpEmitDeserializeContext(
                 new CSharpEmitState(sb, methodState),
                 CSharpFieldSupportRegistry.SaveDeserializeVisitor,
@@ -219,11 +200,9 @@ using {ns};
 """);
     }
 
-    private static bool ShouldSerialize(DeriveMemberModel member)
-        => !IsIgnored(member);
-
-    private static bool IsIgnored(DeriveMemberModel member)
-        => AttributeUtils.HasAttribute(member.Source.Symbol, "SaveIgnoreAttribute");
+    private static IEnumerable<string> KeysSavedTwice(DeriveTargetInfo info)
+        => info.Members.GroupBy(member => SaveKey(member.Name)).Where(saved => saved.Count() > 1)
+            .Select(saved => $"{info.Name}: {string.Join(" and ", saved.Select(member => member.Name))} would be saved under one name, \"{saved.Key}\". Rename one of them");
 
     // The on-disk field key: strip a leading underscore and capitalise, so "_items" reads as "Items".
     private static string SaveKey(string fieldName)
@@ -255,15 +234,15 @@ using {ns};
         return 1;
     }
 
-    private struct TransformResult(string genName, string genCode, Exception? exception)
+    private struct TransformResult(string hintName, string code, Exception? exception)
     {
-        public string GenName { get; } = genName;
-        public string GenCode { get; } = genCode;
+        public string HintName { get; } = hintName;
+        public string Code { get; } = code;
         public Exception? Exception { get; } = exception;
 
-        public static TransformResult Success(string genName, string genCode)
-            => new(genName, genCode, null);
-        public static TransformResult FatalError(Exception? exception = null)
+        public static TransformResult Success(string hintName, string code)
+            => new(hintName, code, null);
+        public static TransformResult FatalError(Exception exception)
             => new(string.Empty, string.Empty, exception);
     }
 }

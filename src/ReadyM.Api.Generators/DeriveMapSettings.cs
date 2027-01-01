@@ -12,4 +12,7 @@ internal class DeriveMapSettings(
     public bool MapPrivate { get; } = mapPrivate;
     public bool MapPublic { get; } = mapPublic;
     public bool MapInternal { get; } = mapInternal;
+
+    /// <summary>Whether these are <c>SerializableMode.Default</c>, which a type has that names no mode. Any other says itself what it leaves out.</summary>
+    public bool IsDefault => MapFields && !MapProperties && MapPrivate && MapPublic && !MapInternal;
 }

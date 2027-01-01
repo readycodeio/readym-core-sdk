@@ -16,7 +16,19 @@ internal static class DeriveComponentUtils
         GeneratorSyntaxContext context,
         IReadOnlyList<AttributeData>? fieldAttributes = null)
     {
-        return GetTargetModel(isExternal, symbol, context, null, fieldAttributes);
+        return GetTargetModel(isExternal, symbol, context.SemanticModel.Compilation, null, fieldAttributes);
+    }
+
+    internal static DeriveTargetModel GetTargetModel(INamedTypeSymbol symbol, Compilation compilation)
+        => GetTargetModel(false, symbol, compilation, null, null);
+
+    /// <summary>What a struct saves: every field, unless it is marked <c>[SaveIgnore]</c>.</summary>
+    internal static DeriveTargetModel GetSaveTargetModel(INamedTypeSymbol symbol)
+    {
+        var everyField = DeriveUtils.GetMapSettings((1 << 0) | (1 << 2) | (1 << 3) | (1 << 4));
+        var targetInfo = DeriveUtils.GetTargetInfo(false, symbol, emitDirtyMask: false, emitBindDelete: false, everyField, DeriveFormat.Save);
+
+        return new DeriveTargetModel(targetInfo, GetMemberModelList(targetInfo, null), null);
     }
 
     internal static DeriveTargetModel GetTargetModel(
@@ -31,7 +43,7 @@ internal static class DeriveComponentUtils
     private static DeriveTargetModel GetTargetModel(
         bool isExternal,
         INamedTypeSymbol symbol,
-        GeneratorSyntaxContext? context,
+        Compilation? compilation,
         AttributeData? nativeComponentAttribute,
         IReadOnlyList<AttributeData>? fieldAttributes)
     {
@@ -97,17 +109,17 @@ internal static class DeriveComponentUtils
                 false);
         }
         
-        var targetInfo = DeriveUtils.GetTargetInfo(isExternal, symbol, emitDirtyMask, emitBindDelete, mapSettings);
+        var targetInfo = DeriveUtils.GetTargetInfo(isExternal, symbol, emitDirtyMask, emitBindDelete, mapSettings, DeriveFormat.Network);
         ExtendTargetInfo(targetInfo, fieldAttributes);
         var members = GetMemberModelList(targetInfo, fieldAttributes);
 
         DeriveMaskInfo? mask = null;
         if (isNetComponent)
         {
-            if (context == null)
-                throw new InvalidOperationException("GeneratorSyntaxContext is required to derive dirty mask information.");
+            if (compilation == null)
+                throw new InvalidOperationException("The compilation is required to derive dirty mask information.");
 
-            mask = GetMaskInfo(targetInfo, context.Value.SemanticModel.Compilation);
+            mask = GetMaskInfo(targetInfo, compilation);
         }
         
         return new DeriveTargetModel(targetInfo, members, mask);
