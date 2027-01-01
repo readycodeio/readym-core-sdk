@@ -13,13 +13,15 @@ internal static class DeriveDiscoverUtils
         INamedTypeSymbol symbol,
         AttributeData? attribute,
         Location? location,
-        GeneratorSyntaxContext? context)
+        GeneratorSyntaxContext? context,
+        IReadOnlyList<AttributeData>? fieldAttributes = null)
     {
         public bool IsExternal { get; } = isExternal;
         public INamedTypeSymbol Symbol { get; } = symbol;
         public AttributeData? Attribute { get; } = attribute;
         public Location? Location { get; } = location;
         public GeneratorSyntaxContext? Context { get; } = context;
+        public IReadOnlyList<AttributeData>? FieldAttributes { get; } = fieldAttributes;
     }
     
     internal sealed class AssemblyFieldAttributeCandidate(
@@ -32,21 +34,42 @@ internal static class DeriveDiscoverUtils
         public AttributeData Attribute { get; } = attribute;
     }
 
-    public static bool TypePredicate(
-        SyntaxNode syntaxNode,
-        CancellationToken cancellationToken,
-        params string[] attributeNames)
-    {
-        if (cancellationToken.IsCancellationRequested)
-            return false;
+    /// <summary>The structs that carry the attribute.</summary>
+    public static IncrementalValuesProvider<TargetCandidate?> MarkedTypes(
+        IncrementalGeneratorInitializationContext context,
+        string attributeName)
+        => context.SyntaxProvider.CreateSyntaxProvider(
+            (node, _) => node is StructDeclarationSyntax type && HasAttributeName(type, attributeName),
+            (syntax, ct) => TransformTypeLevel(syntax, ct, attributeName));
 
-        var structDecl = syntaxNode as StructDeclarationSyntax;
-        if (structDecl == null || structDecl.AttributeLists.Count == 0)
-            return false;
+    /// <summary>The types that the attribute names on the assembly, without those it skips.</summary>
+    public static IncrementalValuesProvider<TargetCandidate?> TypesMarkedByAssembly(
+        IncrementalGeneratorInitializationContext context,
+        string attributeName,
+        string skipAttributePropertyName)
+        => context.SyntaxProvider.CreateSyntaxProvider(
+            (node, ct) => AssemblyPredicate(node, ct, attributeName),
+            (syntax, ct) => TransformAssemblyLevel(syntax, ct, attributeName, skipAttributePropertyName));
 
-        var attributes = structDecl.AttributeLists.SelectMany(static x => x.Attributes).ToList();
-        return attributes.Any(x => IsAttributeName(x.Name, attributeNames));
-    }
+    public static IncrementalValuesProvider<TargetCandidate?> Concat(
+        this IncrementalValuesProvider<TargetCandidate?> first,
+        IncrementalValuesProvider<TargetCandidate?> second)
+        => first
+            .Collect()
+            .Combine(second.Collect())
+            .SelectMany((result, _) => result.Left.Concat(result.Right));
+
+    /// <summary>Adds the attributes that the assembly gives the fields of each type.</summary>
+    public static IncrementalValuesProvider<TargetCandidate?> WithAssemblyFieldAttributes(
+        this IncrementalValuesProvider<TargetCandidate?> candidates,
+        IncrementalGeneratorInitializationContext context)
+        => candidates
+            .Collect()
+            .Combine(context.SyntaxProvider.CreateSyntaxProvider(AssemblyFieldAttributePredicate, TransformAssemblyFieldAttribute).Collect())
+            .SelectMany((result, _) => result.Left.Select(candidate => AttachFieldAttributes(candidate, result.Right)));
+
+    private static bool HasAttributeName(TypeDeclarationSyntax type, string attributeName)
+        => type.AttributeLists.SelectMany(static x => x.Attributes).Any(x => IsAttributeName(x.Name, attributeName));
 
     public static bool AssemblyPredicate(
         SyntaxNode syntaxNode,
@@ -236,6 +259,27 @@ internal static class DeriveDiscoverUtils
                 SymbolEqualityComparer.Default.Equals(x.ForType, symbol))
             .Select(x => x!.Attribute)
             .ToArray();
+    }
+
+    private static TargetCandidate? AttachFieldAttributes(
+        TargetCandidate? candidate,
+        IEnumerable<AssemblyFieldAttributeCandidate?> fieldAttributes)
+    {
+        if (candidate == null)
+            return null;
+
+        var matchingFieldAttributes = GetAssemblyFieldAttributesFor(candidate.Symbol, fieldAttributes);
+
+        if (matchingFieldAttributes.Count == 0)
+            return candidate;
+
+        return new TargetCandidate(
+            candidate.IsExternal,
+            candidate.Symbol,
+            candidate.Attribute,
+            candidate.Location,
+            candidate.Context,
+            matchingFieldAttributes);
     }
 
     private static bool IsAttributeIdentifier(string identifier, IEnumerable<string> attributeNames)
