@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ReadyM.Api.Generators.Archetypes;
 
@@ -72,12 +73,63 @@ internal static class ShapeAttributeRules
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    public static readonly DiagnosticDescriptor NotGenerated = new(
+        "READYM066",
+        "Nothing is generated for the shape",
+        "'{0}' is {1}, where nothing is generated for a shape. Declare it as a partial struct directly in a namespace.",
+        "ReadyM",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    public static readonly DiagnosticDescriptor MarkedComputed = new(
+        "READYM067",
+        "A computed property is marked as a value",
+        "'{0}.{1}' is not one of the shape's values, so [{2}] on it says nothing. Mark a partial property.",
+        "ReadyM",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>The attributes that say something about a value.</summary>
+    private static readonly string[] ValueMarks =
+    [
+        "IndexAttribute", "PredictableAttribute", "ExplicitMemberAttribute", "InternedAttribute", .. QuantizedShapeRules.Attributes
+    ];
+
+    /// <summary>Reports every struct with the attribute that the generator of it passes over.</summary>
+    public static void ReportNotGenerated(IncrementalGeneratorInitializationContext context, string attribute)
+    {
+        var passedOver = context.SyntaxProvider.ForAttributeWithMetadataName(
+            attribute,
+            static (node, _) => node is TypeDeclarationSyntax,
+            static (syntax, _) => syntax.TargetSymbol switch
+            {
+                { ContainingType: { } outer } symbol => Passed(symbol, $"declared inside '{outer.Name}'"),
+                INamedTypeSymbol { IsRecord: true } symbol => Passed(symbol, "a record"),
+                _ => null
+            });
+
+        context.RegisterSourceOutput(passedOver, static (spc, problem) =>
+        {
+            if (problem is not null)
+                spc.ReportDiagnostic(problem);
+        });
+
+        static Diagnostic Passed(ISymbol symbol, string what)
+            => Diagnostic.Create(NotGenerated, symbol.Locations.FirstOrDefault(), symbol.Name, what);
+    }
+
     public static ImmutableArray<Diagnostic> Check(DeclarationModel model)
     {
         var found = new List<Diagnostic>();
 
         foreach (var guessable in model.Accessors.Where(accessor => accessor.IsPredictable))
             Predictable(found, model, guessable);
+
+        foreach (var property in model.Symbol.GetMembers().OfType<IPropertySymbol>().Where(property => !property.IsPartialDefinition))
+            foreach (var attribute in property.GetAttributes())
+                if (attribute.AttributeClass is { } mark && ValueMarks.Contains(mark.Name))
+                    found.Add(Diagnostic.Create(MarkedComputed, LocationOf(attribute, property), model.Name, property.Name,
+                        mark.Name.Replace("Attribute", "")));
 
         var indexes = model.Accessors.Where(accessor => accessor.IsIndex).ToList();
 
