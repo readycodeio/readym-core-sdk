@@ -27,6 +27,24 @@ public sealed class DefinitionTests : IDisposable
     private static string Generate(params string[] roots) => new LuaDefinitions().Render(SdkMetadata.Read(roots, []));
 
     [Fact]
+    public void Services_index_maps_an_interface_token_to_its_instance_type()
+    {
+        var sdk = Build("Contracts", """
+            public interface IEntities {}
+            public interface IServices {}
+            public class services {}
+            public struct EntityId {}
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("---@field [__ReadyMType_Entities] Entities\n", result);
+        Assert.Contains("---@field [__ReadyMType_Services] Services\n", result);
+        Assert.DoesNotContain("---@field [__ReadyMType_EntityId]", result);
+        Assert.Contains("---@type __ReadyMServices\nservices = {}", result);
+        Assert.Equal(1, result.Split("\nservices = ").Length - 1);
+        Assert.Contains("function inject(service) end", result);
+    }
+
+    [Fact]
     public void Service_and_catalog_share_one_token_and_no_code_runs()
     {
         var sdk = Build("Fixture", """

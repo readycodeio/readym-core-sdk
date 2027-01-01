@@ -61,6 +61,12 @@ internal sealed class LuaDefinitions
                 Field("On" + kind, $"fun(self:__ReadyMSeeding, handler:fun(shape:{kind})):fun()");
             _output.AppendLine("\n---@type __ReadyMService<__ReadyMSeeding>\nSeeding = {}\n");
         }
+        _output.AppendLine("---@class __ReadyMServices");
+        foreach (var (name, type) in sdk.Types)
+            if (type.TypeKind == TypeKind.Interface && !Reserved(name))
+                Field($"[{Token(name)}]", name);
+        _output.AppendLine("\n---@type __ReadyMServices\nservices = {}\n");
+
         var shapes = sdk.Types.Where(p => Shape(p.Value)).ToArray();
         if (shapes.Length != 0) Queries(shapes);
         foreach (var (name, type) in sdk.Types)
@@ -75,8 +81,7 @@ internal sealed class LuaDefinitions
                 _output.AppendLine();
             }
             // LuaGlobals.OnIndex resolves a type only when the script environment has no such key.
-            if (Declarations.Contains(name) || Constructors.Contains(name) ||
-                name is "Service" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding") continue;
+            if (Reserved(name)) continue;
             if (doc.Length > 0) _output.AppendLine("--- " + doc);
             var token = Token(name);
             _output.AppendLine($"---@class {token}");
@@ -102,6 +107,9 @@ internal sealed class LuaDefinitions
 
     internal static bool Shape(INamedTypeSymbol type) => type.TypeKind == TypeKind.Struct &&
         type.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IArchetypeQueryable");
+
+    private static bool Reserved(string name) => Declarations.Contains(name) || Constructors.Contains(name) ||
+        name is "Service" or "services" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding";
 
     private static string Token(string name) => "__ReadyMType_" + name;
 

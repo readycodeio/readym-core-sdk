@@ -221,6 +221,16 @@ public sealed class LuaMod : IDisposable
         _lua.Dispose();
     }
 
+    // Resolve against this mod at execution time. Keep T visible to the compiler, including
+    // the side-specific entity contract that the generated mod entry has already resolved.
+    internal T Resolve<T>()
+    {
+        var services = Started(_services);
+        if (typeof(IEntitiesBase).IsAssignableFrom(typeof(T)) && Entities.Base is T entities)
+            return entities;
+        return services.Resolve<T>();
+    }
+
     /// <summary>The C# object of a service, by its type.</summary>
     internal object? Inject(object service)
     {
@@ -275,11 +285,18 @@ public sealed class LuaMod : IDisposable
         }
     }
 
-    private LuaCompileOptions CompileOptions() => new()
+    private LuaCompileOptions CompileOptions()
     {
-        DebugEngine = LuaExceptionDebugger.Default,
-        BindIteration = _entities?.Base is ReadyM.SDK.Chunks.IChunkQueryProvider ? _queries.Bind : null,
-    };
+        var options = new LuaCompileOptions
+        {
+            DebugEngine = LuaExceptionDebugger.Default,
+            BindIteration = _entities?.Base is ReadyM.SDK.Chunks.IChunkQueryProvider ? _queries.Bind : null,
+            ResolveTypeName = _environment.ResolveTypeName
+        };
+        if (_environment.GetMemberValue("services", rawGet: true) is null)
+            options.RegisterGlobalMethod("services", typeof(LuaGlobals).GetMethod(nameof(LuaGlobals.Resolve))!);
+        return options;
+    }
 
     private string PathOf(string name)
     {

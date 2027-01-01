@@ -9,10 +9,12 @@ namespace ReadyM.SDK.Lua;
 /// </summary>
 internal sealed class LuaGlobals : LuaGlobal
 {
+    private readonly LuaMod _mod;
     private readonly LuaTypes _types;
 
     public LuaGlobals(Neo.IronLua.Lua lua, LuaMod mod, LuaTypes types) : base(lua)
     {
+        _mod = mod;
         _types = types;
         this["ModDirectory"] = mod.Directory;
         this["Config"] = new Func<LuaTable, LuaTable>(defaults => LuaConfig.Read(mod.Directory, defaults));
@@ -24,6 +26,13 @@ internal sealed class LuaGlobals : LuaGlobal
         this["ipairs"] = new Func<object, LuaResult>(Items);
         this["pairs"] = new Func<object, LuaResult>(all => all is LuaList ? Items(all) : LuaPairs(Table(all, "pairs")));
     }
+
+    [LuaProperty]
+    public T Resolve<T>() => _mod.Resolve<T>();
+
+    // Only the SDK catalog is stable. A script can reassign even a global that holds a type token.
+    internal Type? ResolveTypeName(string name) =>
+        GetMemberValue(name, rawGet: true) is null ? _types.Find(name)?.Type : null;
 
     protected override object? OnIndex(object key)
     {
