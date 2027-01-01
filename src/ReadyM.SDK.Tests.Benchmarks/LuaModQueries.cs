@@ -21,13 +21,8 @@ internal sealed class LuaModQueries : IDisposable
         _mod.Start(_services, "server");
     }
 
-    public T Compile<T>(string function, bool snapshot = false) where T : Delegate
-    {
-        var body = function.Replace("entities.Query[", "entities:Query[");
-        if (snapshot)
-            body = body.Replace("]() do", "]():Entities() do");
-        return (T)_mod.RunForTests($"local entities = services[Entities] return {body}")[0];
-    }
+    public T Compile<T>(string function) where T : Delegate
+        => (T)_mod.RunForTests($"local entities = services[Entities] return {function}")[0];
 
     public void Dispose()
     {

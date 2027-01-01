@@ -16,6 +16,50 @@ public sealed class ServerLuaServicesTests : ServerSdkTest
     [Fact]
     public void Server_resolves_the_server_contract() => ServiceLookup.Verify(Container, Entities, "server");
 
+    public sealed class Region(Server.Fixtures.TestArea area)
+    {
+        public Server.Fixtures.TestArea Area => area;
+        public List<Server.Fixtures.TestArea> Areas { get; } = [area];
+    }
+
+    [Fact]
+    public void Callback_shapes_remain_typed_across_scope_conversion_lists_and_entity_calls()
+    {
+        var area = Spawn<Server.Fixtures.TestArea>();
+        area.AreaId = 1;
+        Entities.Create<Server.Fixtures.Adventurer>(area);
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        var function = mod.RunForTests("""
+            local entities = services[Entities]
+            return function(context)
+                local seen = { [context.Area] = true }
+                local count = 0
+                for row in entities.Query[Adventurer]:InScope(context.Area) do count = count + 1 end
+                assert(seen[context.Area] and seen[context.Areas[0]])
+                assert(not entities:IsResident(context.Area))
+                return count
+            end
+            """)[0];
+        var visit = (Func<Region, int>)LuaDelegates.Create(typeof(Func<Region, int>), function);
+        Assert.Equal(1, visit(new Region(area)));
+    }
+
+    [Fact]
+    public void Shapes_from_lifecycle_callbacks_are_the_same_keys_as_entities_from_a_walk()
+    {
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        mod.RunForTests("""
+            seen = {}
+            entityEvents.OnCreated[Adventurer](function(player) seen[player] = true end)
+            """);
+        Entities.Create<Server.Fixtures.Adventurer>();
+        var result = mod.RunForTests("""
+            assert(next(seen) ~= nil)
+            for player in services[Entities].Query[Adventurer]:Entities() do return seen[player] end
+            """);
+        Assert.True(Assert.IsType<bool>(result[0]));
+    }
+
     public sealed class Encounter(Server.Fixtures.Adventurer player)
     {
         public Server.Fixtures.Adventurer Player { get; } = player;

@@ -8,7 +8,7 @@ namespace ReadyM.SDK.Lua;
 /// A C# type as a script holds it: called, it makes a value; its members are an enum's values, constants, static methods
 /// and nested types. There is one for each type, so two are equal when their types are.
 /// </summary>
-internal sealed class LuaTypeTable : LuaTable
+internal sealed class LuaTypeTable : LuaTable, IReflectableType
 {
     private static readonly ConcurrentDictionary<Type, LuaTypeTable> All = new();
 
@@ -17,6 +17,8 @@ internal sealed class LuaTypeTable : LuaTable
     internal LuaTypeTable(Type type, Type? catalog = null) => (Type, _catalog) = (type, catalog);
 
     public Type Type { get; }
+
+    TypeInfo IReflectableType.GetTypeInfo() => Type.GetTypeInfo();
 
     public static LuaTypeTable Of(Type type) => All.GetOrAdd(type, one => new LuaTypeTable(one));
 

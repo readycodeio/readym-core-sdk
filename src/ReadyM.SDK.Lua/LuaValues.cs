@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Neo.IronLua;
 using ReadyM.Native.Container;
-using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Lua;
 
@@ -19,7 +18,7 @@ internal static class LuaValues
     /// </summary>
     public static object? ToLua(object? value, Type declaredType)
     {
-        if (declaredType.IsValueType && value is not (null or INativeString or IArchetypeQueryable))
+        if (declaredType.IsValueType && value is not (null or INativeString))
             return ToLua(LuaArgument.ByValue(value, declaredType).Value);
 
         // A private implementation can still expose a public contract. Retain the
@@ -51,7 +50,6 @@ internal static class LuaValues
         INativeString text => text.ToManaged(),
         Type type => LuaTypeTable.Of(type),
         IList list => new LuaList(new ListItems(list)),
-        IArchetypeQueryable => new LuaObject(value),
         _ => value,
     };
 

@@ -54,24 +54,35 @@ public class LuaQueryBenchmarks
         _viewUntypedSum = Compile<Func<HeroQueries, double>>($"function(entities : {heroes}) : double local n = 0.0; for hero in entities:Query() do n = n + hero.Endurance end return n end");
 
         _mod = new LuaModQueries(_sdk);
-        const string sumCode = "function() : double local n : double = 0.0 for hero in entities.Query[Hero]() do n = n + hero.Endurance end return n end";
-        _direct = _mod.Compile<Func<double>>(sumCode);
-        _snapshot = _mod.Compile<Func<double>>(sumCode, snapshot: true);
-        _dynamicSum = _mod.Compile<Func<double>>(sumCode.Replace("local n : double", "local n"));
-        const string pair = """
+        const string views = "entities.Query[Hero]";
+        const string rows = "entities.Query[Hero]:Entities()";
+
+        static string Sum(string query, string hint = " : double") => $"""
             function() : double
-                local n : double = 0.0
-                for hero, stamina in entities.Query[Hero, Stamina]() do n = n + stamina.Endurance end
+                local n{hint} = 0.0
+                for hero in {query} do n = n + hero.Endurance end
                 return n
             end
             """;
-        _pair = _mod.Compile<Func<double>>(pair);
-        _pairSnapshot = _mod.Compile<Func<double>>(pair, snapshot: true);
-        const string retain = """
+        _direct = _mod.Compile<Func<double>>(Sum(views));
+        _snapshot = _mod.Compile<Func<double>>(Sum(rows));
+        _dynamicSum = _mod.Compile<Func<double>>(Sum(views, hint: ""));
+
+        static string Pair(string query) => $"""
+            function() : double
+                local n : double = 0.0
+                for hero, stamina in {query} do n = n + stamina.Endurance end
+                return n
+            end
+            """;
+        _pair = _mod.Compile<Func<double>>(Pair("entities.Query[Hero, Stamina]"));
+        _pairSnapshot = _mod.Compile<Func<double>>(Pair("entities.Query[Hero, Stamina]:Entities()"));
+
+        static string Retain(string query) => $$"""
             function() : Neo.IronLua.LuaTable
                 local saved = {}
                 local n : int = 0
-                for hero in entities.Query[Hero]() do
+                for hero in {{query}} do
                     if hero.Endurance == 0 then
                         n = n + 1
                         saved[n] = hero
@@ -80,12 +91,12 @@ public class LuaQueryBenchmarks
                 return saved
             end
             """;
-        _retain = _mod.Compile<Func<LuaTable>>(retain);
-        _retainSnapshot = _mod.Compile<Func<LuaTable>>(retain, snapshot: true);
+        _retain = _mod.Compile<Func<LuaTable>>(Retain(views));
+        _retainSnapshot = _mod.Compile<Func<LuaTable>>(Retain(rows));
         _append = _mod.Compile<Func<LuaTable>>("""
             function() : Neo.IronLua.LuaTable
                 local saved = {}
-                for hero in entities.Query[Hero]() do
+                for hero in entities.Query[Hero] do
                     if hero.Endurance == 0 then table.insert(saved, hero) end
                 end
                 return saved
@@ -254,9 +265,10 @@ public class LuaWriteBenchmarks
         _view = Compile<Action<HeroQueries>>("function(entities : ReadyM.SDK.Tests.Benchmarks.HeroQueries) : void for hero in entities:Query() do hero.Endurance = hero.Pace end end");
 
         _mod = new LuaModQueries(_sdk);
-        const string write = "function() : void for hero in entities.Query[Hero]() do hero.Endurance = hero.Pace end end";
-        _direct = _mod.Compile<Action>(write);
-        _snapshot = _mod.Compile<Action>(write, snapshot: true);
+        static string Write(string query) =>
+            $"function() : void for hero in {query} do hero.Endurance = hero.Pace end end";
+        _direct = _mod.Compile<Action>(Write("entities.Query[Hero]"));
+        _snapshot = _mod.Compile<Action>(Write("entities.Query[Hero]:Entities()"));
         foreach (var (name, arm) in new (string, Action)[] { (nameof(ModDirect), ModDirect), (nameof(ModSnapshot), ModSnapshot), (nameof(CSharp), CSharp), (nameof(LuaToday), LuaToday), (nameof(LuaView), LuaView) })
         {
             foreach (var hero in _sdk.Query<Hero>())

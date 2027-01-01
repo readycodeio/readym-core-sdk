@@ -47,16 +47,20 @@ internal sealed class LuaGlobals : LuaGlobal
     [LuaProperty]
     public T Resolve<T>() => _mod.Resolve<T>();
 
-    // Only the SDK catalog is stable. A script can reassign even a global that holds a type token.
+    // A module's own declarations become stable after its common assembly has been bound.
+    // A value assigned to a global still shadows a type, including in a later chunk.
+    private LuaDeclared? Declaration(string name) =>
+        _mod.Declared.FirstOrDefault(d => d.Type != null && d.Name == name);
+
     internal Type? ResolveTypeName(string name) =>
-        GetMemberValue(name, rawGet: true) is null ? _types.Find(name)?.Type : null;
+        GetMemberValue(name, rawGet: true) is null ? _types.Find(name)?.Type ?? Declaration(name)?.Type : null;
 
     protected override object? OnIndex(object key)
     {
         if (key is not string name)
             return base.OnIndex(key);
 
-        return _types.Find(name) ?? throw new MissingMemberException(
+        return (LuaTable?)_types.Find(name) ?? Declaration(name) ?? throw new MissingMemberException(
             $"There is no {name}{LuaNames.Closest(name, _types.Names.Concat(Members.Keys))}. A global has to be given a value before it is read.");
     }
 

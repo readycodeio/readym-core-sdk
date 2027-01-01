@@ -1,14 +1,17 @@
+using System.Reflection;
 using Neo.IronLua;
 using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Lua;
 
 /// <summary>A type a script declares. The C# type exists once the mod is built, before the game calls the script.</summary>
-public abstract class LuaDeclared(string name) : LuaTable
+public abstract class LuaDeclared(string name) : LuaTable, IReflectableType
 {
     public string Name { get; } = name;
 
     internal Type? Type { get; set; }
+
+    TypeInfo IReflectableType.GetTypeInfo() => LuaReading.TypeOf(this, Name).GetTypeInfo();
 
     public override string ToString() => Name;
 

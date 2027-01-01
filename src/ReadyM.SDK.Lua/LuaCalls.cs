@@ -11,11 +11,11 @@ namespace ReadyM.SDK.Lua;
 /// <summary>The SDK's generic methods for a script, which has a type as a value: one compiled delegate per type.</summary>
 internal static class LuaGenerics
 {
-    private static readonly ConcurrentDictionary<Type, Func<object, object?>> Casts = new();
+    private static readonly ConcurrentDictionary<Type, Func<EntityHandle, object?>> Casts = new();
 
     /// <summary>The entity as another shape, or nil when it is not one.</summary>
-    public static object? As(object shape, Type type)
-        => Casts.GetOrAdd(type, static to => Bind<Func<object, object?>>(nameof(AsShape), to))(shape);
+    public static object? As(EntityHandle handle, Type type)
+        => Casts.GetOrAdd(type, static to => Bind<Func<EntityHandle, object?>>(nameof(AsShape), to))(handle);
 
     /// <summary>The mod's handlers for one event, in the container.</summary>
     public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type networkEvent, LuaMod mod)
@@ -31,7 +31,6 @@ internal static class LuaGenerics
     private static T Bind<T>(string method, params Type[] types) where T : Delegate
         => typeof(LuaGenerics).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(types).CreateDelegate<T>();
 
-    private static object? AsShape<T>(object shape) where T : struct, IArchetypeQueryable
-        => shape is EntityHandle handle ? handle.TryAs(out T direct) ? direct : null
-            : shape is IArchetypeQueryable entity && entity.Handle.TryAs(out T found) ? found : null;
+    private static object? AsShape<T>(EntityHandle handle) where T : struct, IArchetypeQueryable
+        => handle.TryAs(out T found) ? LuaArgument.ByValue(found).Value : null;
 }
