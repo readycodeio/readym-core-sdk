@@ -15,7 +15,7 @@ public class NativeEventTests(ITestOutputHelper output)
     ];
 
     /// <summary>Puts an event over the struct C++ has a twin of.</summary>
-    private const string OverValues = "[ExplicitGameEventData(typeof(RungValues))]";
+    private const string OverData = "[ExplicitGameEventData(typeof(RungEventData))]";
 
     private const string Shapes = """
         using ReadyM.SDK.Attributes;
@@ -48,7 +48,7 @@ public class NativeEventTests(ITestOutputHelper output)
 
         var another = tag == "IOwnershipBased" ? "IAlwaysPropagates" : "IOwnershipBased";
         foreach (var tags in new[] { "System.IDisposable", another, $"{tag}, {another}" })
-            AssertOnlyError("NEVT029", $"so 'Other.Common.RungValues' has to implement {tag}", Native(replication, propagation, tags));
+            AssertOnlyError("NEVT029", $"so 'Other.Common.RungEventData' has to implement {tag}", Native(replication, propagation, tags));
     }
 
     [Theory]
@@ -64,7 +64,7 @@ public class NativeEventTests(ITestOutputHelper output)
 
     [Fact]
     public void A_propagation_without_a_name_is_an_error()
-        => AssertOnlyError("NEVT025", "says (Propagation)42", Declared("[GameEvent(Replication.None, Propagation = (Propagation)42)] " + OverValues));
+        => AssertOnlyError("NEVT025", "says (Propagation)42", Declared("[GameEvent(Replication.None, Propagation = (Propagation)42)] " + OverData));
 
     [Theory]
     [InlineData("")]
@@ -74,14 +74,14 @@ public class NativeEventTests(ITestOutputHelper output)
     [InlineData(", Propagation = Propagation.OwnershipBased")]
     public void A_native_event_of_the_master_client_is_an_error(string propagation)
         => AssertOnlyError("NEVT026", "raise the networked event from a local event that the game takes part in", Declared(
-            $"[GameEvent(Replication.MasterClientBased, Scope = EventScope.Server{propagation})] {OverValues}",
+            $"[GameEvent(Replication.MasterClientBased, Scope = EventScope.Server{propagation})] {OverData}",
             "[Area] public partial FullAreaId Where { get; set; }"));
 
     [Theory]
     [InlineData("Policy.AreaMaster", "[Area] public partial FullAreaId Where { get; set; }")]
     [InlineData("Policy.CellMaster", "[Cell] public partial FullCellId In { get; set; }")]
     public void A_native_event_of_a_former_master_policy_is_an_error(string policy, string place)
-        => AssertOnlyError("NEVT026", $"'Rung' says {policy}", Declared($"[NetworkedEvent(EventScope.Global, {policy})] {OverValues}", place));
+        => AssertOnlyError("NEVT026", $"'RungEvent' says {policy}", Declared($"[NetworkedEvent(EventScope.Global, {policy})] {OverData}", place));
 
     [Theory]
     [InlineData("[GameEvent(Replication.None, Propagation = Propagation.AllDirections)]")]
@@ -98,19 +98,19 @@ public class NativeEventTests(ITestOutputHelper output)
     [InlineData("[GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Server)]", "State another Scope")]
     [InlineData("[NetworkedEvent(EventScope.Server, Policy.Anyone)]", "Declare it with [GameEvent] and state Propagation = Propagation.GameToEcs, or state another Scope")]
     public void A_native_event_for_the_server_has_to_come_from_the_game(string declaration, string instead)
-        => AssertOnlyError("NEVT028", instead, Declared(declaration + OverValues));
+        => AssertOnlyError("NEVT028", instead, Declared(declaration + OverData));
 
     [Theory]
     [InlineData("[GameEvent(Replication.Anyone, Scope = EventScope.Server, Propagation = Propagation.GameToEcs)]", "IAlwaysPropagatesToEcsOnly")]
     [InlineData("[GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]", "IOwnershipBased")]
     public void A_native_event_the_game_reports_may_go_to_the_server(string declaration, string tag)
-        => AssertBuilds(Run(Declared(declaration + OverValues, tags: tag)));
+        => AssertBuilds(Run(Declared(declaration + OverData, tags: tag)));
 
     [Fact]
     public void A_native_event_of_the_former_attribute_is_the_one_of_the_equal_game_event()
         => Assert.Equal(
-            Generated(Run(Declared("[GameEvent(Replication.OwnershipBased, Scope = EventScope.Area)]" + OverValues, tags: "IOwnershipBased"))),
-            Generated(Run(Declared("[NetworkedEvent(EventScope.Area, Policy.SubjectOwner)]" + OverValues, tags: "IOwnershipBased"))));
+            Generated(Run(Declared("[GameEvent(Replication.OwnershipBased, Scope = EventScope.Area)]" + OverData, tags: "IOwnershipBased"))),
+            Generated(Run(Declared("[NetworkedEvent(EventScope.Area, Policy.SubjectOwner)]" + OverData, tags: "IOwnershipBased"))));
 
     // -- the data the game reads ----------------------------------------------------------------------
 
@@ -129,7 +129,7 @@ public class NativeEventTests(ITestOutputHelper output)
             namespace Other.Common;
             public enum Posture : byte { Sitting, Lying }
             [NativeEvent]
-            public struct RungValues : IOwnershipBased
+            public struct RungEventData : IOwnershipBased
             {
                 public RawEntity Who;
                 public RawEntity Beside;
@@ -141,8 +141,8 @@ public class NativeEventTests(ITestOutputHelper output)
                 public AreaId Area;
             }
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Single)]
-            [ExplicitGameEventData(typeof(RungValues))]
-            public partial struct Rung
+            [ExplicitGameEventData(typeof(RungEventData))]
+            public partial struct RungEvent
             {
                 [Subject] public partial Hero Who { get; set; }
                 public partial Hero? Beside { get; set; }
@@ -156,8 +156,8 @@ public class NativeEventTests(ITestOutputHelper output)
             """);
 
         AssertBuilds(result);
-        Assert.Contains("private global::Other.Common.RungValues _data;", Generated(result));
-        Assert.Equal(["Other.Common.Rung", "Other.Common.RungContract", "Other.Common.RungValues"], NamedLike(result, "Rung"));
+        Assert.Contains("private global::Other.Common.RungEventData _data;", Generated(result));
+        Assert.Equal(["Other.Common.RungEvent", "Other.Common.RungEventContract", "Other.Common.RungEventData"], NamedLike(result, "RungEvent"));
     }
 
     [Fact]
@@ -168,10 +168,10 @@ public class NativeEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [NativeEvent]
-            public struct RungValues : IAlwaysPropagates;
+            public struct RungEventData : IAlwaysPropagates;
             [GameEvent(Replication.None)]
-            [ExplicitGameEventData(typeof(RungValues))]
-            public partial struct Rung;
+            [ExplicitGameEventData(typeof(RungEventData))]
+            public partial struct RungEvent;
             """));
 
     [Theory]
@@ -185,16 +185,16 @@ public class NativeEventTests(ITestOutputHelper output)
     [InlineData("(int, int)", "(int, int)")]
     [InlineData("Moved", "Other.Common.Moved")]
     public void A_field_the_game_cannot_read_is_an_error(string type, string named)
-        => AssertOnlyError("NEVT019", $"'Other.Common.RungValues.Odd' is '{named}', which C++ cannot read", OddField(OverValues, type));
+        => AssertOnlyError("NEVT019", $"'Other.Common.RungEventData.Odd' is '{named}', which C++ cannot read", OddField(OverData, type));
 
     [Fact]
     public void Data_in_automatic_layout_is_an_error()
-        => AssertOnlyError("NEVT019", "'Other.Common.RungValues' has automatic layout", OddField(OverValues, "int")
+        => AssertOnlyError("NEVT019", "'Other.Common.RungEventData' has automatic layout", OddField(OverData, "int")
             .Replace("[NativeEvent]", "[NativeEvent] [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]"));
 
     [Fact]
     public void Data_the_game_does_not_read_may_hold_anything()
-        => AssertBuilds(Run(OddField(OverValues, "string").Replace("[NativeEvent]", "").Replace(" : IAlwaysPropagates", "")));
+        => AssertBuilds(Run(OddField(OverData, "string").Replace("[NativeEvent]", "").Replace(" : IAlwaysPropagates", "")));
 
     /// <summary>A tag says how C++ and the ECS hand the event to each other, so the mark was forgotten.</summary>
     [Theory]
@@ -202,8 +202,8 @@ public class NativeEventTests(ITestOutputHelper output)
     [InlineData("[GameEvent(Replication.None)]", "IAlwaysPropagates")]
     [InlineData("[GameEvent(Replication.None, Propagation = Propagation.GameToEcs)]", "IAlwaysPropagatesToEcsOnly")]
     public void A_tag_on_data_that_is_not_native_is_an_error(string declaration, string tag)
-        => AssertOnlyError("NEVT023", $"'Other.Common.RungValues' implements {tag}",
-            Declared(declaration + OverValues, tags: tag).Replace("[NativeEvent]", ""));
+        => AssertOnlyError("NEVT023", $"'Other.Common.RungEventData' implements {tag}",
+            Declared(declaration + OverData, tags: tag).Replace("[NativeEvent]", ""));
 
     /// <summary>C++ gets no struct for it from the mark of a component.</summary>
     [Fact]
@@ -221,7 +221,7 @@ public class NativeEventTests(ITestOutputHelper output)
                 using ReadyM.Api.Mapping.Tags;
                 namespace Other.Common;
                 [NativeEvent]
-                public struct RungValues : IAlwaysPropagatesToEcsOnly { public int Times; }
+                public struct RungEventData : IAlwaysPropagatesToEcsOnly { public int Times; }
                 """)],
             [], output, Common, assemblyName: "Other.Host");
 
@@ -230,8 +230,8 @@ public class NativeEventTests(ITestOutputHelper output)
                 using ReadyM.SDK.Attributes;
                 namespace Other.Common;
                 [GameEvent(Replication.None, Propagation = Propagation.GameToEcs)]
-                [ExplicitGameEventData(typeof(RungValues))]
-                public partial struct Rung { public partial int Times { get; set; } }
+                [ExplicitGameEventData(typeof(RungEventData))]
+                public partial struct RungEvent { public partial int Times { get; set; } }
                 """)],
             [new GameEventContractGenerator()], output, Common,
             alsoReferenceMetadata: [data.OutputCompilation.ToMetadataReference()],
@@ -241,43 +241,43 @@ public class NativeEventTests(ITestOutputHelper output)
     /// <summary>A local event may keep a field to itself, and here the game would never see it.</summary>
     [Fact]
     public void A_field_of_a_local_native_event_is_an_error()
-        => AssertOnlyError("NEVT015", "'Rung.Loose' is a field, and only an event's partial properties reach C++",
-            Declared("[GameEvent(Replication.None)]" + OverValues).Replace("[Subject]", "public int Loose; [Subject]"));
+        => AssertOnlyError("NEVT015", "'RungEvent.Loose' is a field, and only an event's partial properties reach C++",
+            Declared("[GameEvent(Replication.None)]" + OverData).Replace("[Subject]", "public int Loose; [Subject]"));
 
     [Theory]
     [InlineData("[GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]")]
     [InlineData("[GameEvent(Replication.None, Propagation = Propagation.OwnershipBased)]")]
     public void The_subject_whose_owner_is_asked_may_not_be_nullable(string declaration)
-        => AssertOnlyError("NEVT019", "'Rung.Who' is the [Subject] whose owner's game reports the event, so it may not be null",
-            Declared(declaration + OverValues, tags: "IOwnershipBased").Replace("Hero Who", "Hero? Who"));
+        => AssertOnlyError("NEVT019", "'RungEvent.Who' is the [Subject] whose owner's game reports the event, so it may not be null",
+            Declared(declaration + OverData, tags: "IOwnershipBased").Replace("Hero Who", "Hero? Who"));
 
     [Fact]
     public void A_subject_whose_owner_the_game_does_not_ask_for_may_be_nullable()
-        => AssertBuilds(Run(Declared("[GameEvent(Replication.None)]" + OverValues).Replace("Hero Who", "Hero? Who")));
+        => AssertBuilds(Run(Declared("[GameEvent(Replication.None)]" + OverData).Replace("Hero Who", "Hero? Who")));
 
     [Fact]
     public void A_propagation_by_the_owner_needs_a_subject()
-        => AssertOnlyError("NEVT004", "'Rung' says Propagation.OwnershipBased",
-            Declared("[GameEvent(Replication.None, Propagation = Propagation.OwnershipBased)]" + OverValues, tags: "IOwnershipBased").Replace("[Subject]", ""));
+        => AssertOnlyError("NEVT004", "'RungEvent' says Propagation.OwnershipBased",
+            Declared("[GameEvent(Replication.None, Propagation = Propagation.OwnershipBased)]" + OverData, tags: "IOwnershipBased").Replace("[Subject]", ""));
 
     [Fact]
     public void A_propagation_by_the_owner_needs_a_subject_that_is_an_entity()
-        => AssertOnlyError("NEVT004", "'Rung.Who' is marked [Subject] but is 'uint'",
-            Declared("[GameEvent(Replication.None, Propagation = Propagation.OwnershipBased)]" + OverValues, tags: "IOwnershipBased")
+        => AssertOnlyError("NEVT004", "'RungEvent.Who' is marked [Subject] but is 'uint'",
+            Declared("[GameEvent(Replication.None, Propagation = Propagation.OwnershipBased)]" + OverData, tags: "IOwnershipBased")
                 .Replace("Hero Who", "uint Who").Replace("RawEntity Who", "uint Who"));
 
     // -- what is declared -----------------------------------------------------------------------------
 
     [Fact]
     public void A_nested_native_event_is_the_one_error()
-        => AssertOnlyError("NEVT030", "'Rung' is declared inside 'Bell'", """
+        => AssertOnlyError("NEVT030", "'RungEvent' is declared inside 'Bell'", """
             using ReadyM.Api.Attributes;
             using ReadyM.Api.Mapping.Tags;
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [NativeEvent]
-            public struct RungValues : IAlwaysPropagates { public byte Reserved; }
-            public static class Bell { [GameEvent(Replication.None)] [ExplicitGameEventData(typeof(RungValues))] public partial struct Rung; }
+            public struct RungEventData : IAlwaysPropagates { public byte Reserved; }
+            public static class Bell { [GameEvent(Replication.None)] [ExplicitGameEventData(typeof(RungEventData))] public partial struct RungEvent; }
             """);
 
     /// <summary>Nothing about sending applies to it, so it may hold what cannot be sent.</summary>
@@ -289,7 +289,7 @@ public class NativeEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.None)]
-            public partial struct Rung
+            public partial struct RungEvent
             {
                 public int Loose;
                 [Subject] public partial Hero Who { get; set; }
@@ -299,9 +299,9 @@ public class NativeEventTests(ITestOutputHelper output)
             """);
 
         AssertBuilds(result);
-        Assert.Equal(["Who", "Bell", "Times"], TypeOf(result, "RungData").GetMembers().OfType<IFieldSymbol>().Select(f => f.Name));
-        Assert.Empty(TypeOf(result, "Rung").Interfaces);
-        foreach (var name in new[] { "Other.Common.RungContract", "Other.Common.NetworkedEventManifest", "ReadyM.SDK.Generated.NetworkedEventDeclarations" })
+        Assert.Equal(["Who", "Bell", "Times"], TypeOf(result, "RungEventData").GetMembers().OfType<IFieldSymbol>().Select(f => f.Name));
+        Assert.Empty(TypeOf(result, "RungEvent").Interfaces);
+        foreach (var name in new[] { "Other.Common.RungEventContract", "Other.Common.NetworkedEventManifest", "ReadyM.SDK.Generated.NetworkedEventDeclarations" })
             Assert.Null(result.OutputCompilation.GetTypeByMetadataName(name));
     }
 
@@ -312,13 +312,13 @@ public class NativeEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.None)]
-            public partial struct Local { public partial int Times { get; set; } }
+            public partial struct LocalEvent { public partial int Times { get; set; } }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Sent { public partial int Times { get; set; } }
+            public partial struct SentEvent { public partial int Times { get; set; } }
             """));
 
         Assert.Contains("public const ushort TotalEventCount = 1;", generated);
-        Assert.DoesNotContain("LocalCode", generated);
+        Assert.DoesNotContain("LocalEventCode", generated);
     }
 
     [Theory]
@@ -334,7 +334,7 @@ public class NativeEventTests(ITestOutputHelper output)
     [InlineData("[GameEvent(Replication.None, Scope = EventScope.Single)]")]
     [InlineData("[GameEvent(Replication.None, Scope = EventScope.Area)]")]
     [InlineData("[GameEvent(Replication.None, Scope = EventScope.Cell)]")]
-    [InlineData("[GameEvent(Replication.None, Scope = EventScope.Server)]" + OverValues)]
+    [InlineData("[GameEvent(Replication.None, Scope = EventScope.Server)]" + OverData)]
     public void A_scope_on_a_local_event_is_the_one_error(string declaration)
         => AssertOnlyError("NEVT022", "a Scope means nothing on it", Declared(declaration).Replace("[Subject]", ""));
 
@@ -351,7 +351,7 @@ public class NativeEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.None)]
-            public partial struct Rung { public int Times { get; set; } }
+            public partial struct RungEvent { public int Times { get; set; } }
             """)));
 
         Assert.Equal("NEVT017", error.Id);
@@ -365,10 +365,13 @@ public class NativeEventTests(ITestOutputHelper output)
         var scope = replication == "None" ? "" : ", Scope = EventScope.Area";
         var stated = propagation is null ? "" : $", Propagation = Propagation.{propagation}";
 
-        return Declared($"[GameEvent(Replication.{replication}{scope}{stated})]" + OverValues, tags: tags);
+        return Declared($"[GameEvent(Replication.{replication}{scope}{stated})]" + OverData, tags: tags);
     }
 
-    /// <summary>An event, and beside it the data that <see cref="OverValues"/> in its declaration names.</summary>
+    /// <summary>
+    /// An event, and beside it its data where the declaration names it with <see cref="OverData"/>. Where it does not,
+    /// the struct is left out, as the data generated for the event has the same name.
+    /// </summary>
     private static string Declared(string declaration, string member = "", string tags = "IAlwaysPropagates") => $$"""
         using Friflo.Engine.ECS;
         using ReadyM.Api.Attributes;
@@ -378,14 +381,18 @@ public class NativeEventTests(ITestOutputHelper output)
         using ReadyM.SDK.Attributes;
         namespace Other.Common;
         public enum HitReject { OutOfRange, Invulnerable }
-        [NativeEvent]
-        public struct RungValues : {{tags}} { public RawEntity Who; public FullAreaId Where; public FullCellId In; public void Dispose() { } }
+        {{(declaration.Contains(OverData) ? DataOf(tags) : "")}}
         {{declaration}}
-        public partial struct Rung
+        public partial struct RungEvent
         {
             [Subject] public partial Hero Who { get; set; }
             {{member}}
         }
+        """;
+
+    private static string DataOf(string tags) => $$"""
+        [NativeEvent]
+        public struct RungEventData : {{tags}} { public RawEntity Who; public FullAreaId Where; public FullCellId In; public void Dispose() { } }
         """;
 
     private static string OddField(string declaration, string type) => $$"""
@@ -398,10 +405,10 @@ public class NativeEventTests(ITestOutputHelper output)
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
         public struct Moved { public byte Kind; public int Count; }
         [NativeEvent]
-        public struct RungValues : IAlwaysPropagates { public int Times; public {{type}} Odd; }
+        public struct RungEventData : IAlwaysPropagates { public int Times; public {{type}} Odd; }
         [GameEvent(Replication.None)]
         {{declaration}}
-        public partial struct Rung { public partial int Times { get; set; } }
+        public partial struct RungEvent { public partial int Times { get; set; } }
         """;
 
     private static INamedTypeSymbol TypeOf(SourceGeneratorTestHelper.GeneratorRunResult result, string name)

@@ -7,7 +7,7 @@ namespace ReadyM.Api.Tests.TestEvents;
 
 [NativeEvent]
 [StructLayout(LayoutKind.Sequential)]
-public record struct OwnedNativeEvent : IOwnershipBased
+public record struct OwnedNativeEventData : IOwnershipBased
 {
     public RawEntity Subject;
     public int IntValue;

@@ -21,15 +21,15 @@ public class MappedEventManagerTests
     {
         public void Register(INativeComponentRegistry registry)
         {
-            registry.RegisterComponent<NativeEvent>();
-            registry.RegisterComponent<OwnedNativeEvent>();
+            registry.RegisterComponent<NativeEventData>();
+            registry.RegisterComponent<OwnedNativeEventData>();
         }
     }
 
     // The id the C++ side sets as T::Id: the event's index in the registry's component types
-    private static int NativeEventId() => NativeEventId<NativeEvent>();
+    private static int NativeEventDataId() => NativeEventDataId<NativeEventData>();
 
-    private static int NativeEventId<TEvent>()
+    private static int NativeEventDataId<TEvent>()
         => new NativeComponentRegistry([new TestEventsRegistration()]).GetComponentTypes().IndexOf(typeof(TEvent));
 
     // The test runs on the ECS thread
@@ -106,16 +106,16 @@ public class MappedEventManagerTests
         var (manager, _) = GetManager();
         var ecsHandled = false;
 
-        manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
+        manager.RegisterEcsEventHandler<ManagedEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             ecsHandled = true;
         });
 
-        manager.RegisterGameEventHandler<ManagedEvent>(ev => { Assert.Fail(); });
+        manager.RegisterGameEventHandler<ManagedEventData>(ev => { Assert.Fail(); });
 
         // Act
-        manager.NotifyEcsIfApplicable(new ManagedEvent
+        manager.NotifyEcsIfApplicable(new ManagedEventData
         {
             IntValue = 5,
             FloatValue = 0.0f
@@ -132,16 +132,16 @@ public class MappedEventManagerTests
         var (manager, _) = GetManager();
         var handled = false;
 
-        manager.RegisterGameEventHandler<ManagedEvent>(ev =>
+        manager.RegisterGameEventHandler<ManagedEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             handled = true;
         });
 
-        manager.RegisterEcsEventHandler<ManagedEvent>(ev => { Assert.Fail(); });
+        manager.RegisterEcsEventHandler<ManagedEventData>(ev => { Assert.Fail(); });
 
         // Act
-        manager.InvokeInGameIfApplicable(new ManagedEvent
+        manager.InvokeInGameIfApplicable(new ManagedEventData
         {
             IntValue = 5,
             FloatValue = 0.0f
@@ -159,20 +159,20 @@ public class MappedEventManagerTests
         var ecsHandled = false;
         var gameHandled = false;
 
-        manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
+        manager.RegisterEcsEventHandler<ManagedEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             ecsHandled = true;
         });
 
-        manager.RegisterGameEventHandler<ManagedEvent>(ev =>
+        manager.RegisterGameEventHandler<ManagedEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             gameHandled = true;
         });
 
         // Act
-        manager.InvokeInGameAndNotifyEcs(new ManagedEvent
+        manager.InvokeInGameAndNotifyEcs(new ManagedEventData
         {
             IntValue = 5,
             FloatValue = 0.0f
@@ -190,26 +190,26 @@ public class MappedEventManagerTests
         var (manager, _) = GetManager();
         var ecsHandled = false;
 
-        manager.RegisterEcsEventHandler<NativeEvent>(ev =>
+        manager.RegisterEcsEventHandler<NativeEventData>(ev =>
         {
             Assert.Equal(IntPtr.Zero, ev.Actor);
             Assert.Equal(5, ev.IntValue);
             ecsHandled = true;
         });
 
-        manager.RegisterGameEventHandler<NativeEvent>(ev => { Assert.Fail(); });
+        manager.RegisterGameEventHandler<NativeEventData>(ev => { Assert.Fail(); });
 
-        var ev = new NativeEvent
+        var ev = new NativeEventData
         {
             Actor = IntPtr.Zero,
             IntValue = 5,
         };
 
-        var evPtr = Marshal.AllocHGlobal(Marshal.SizeOf<NativeEvent>());
+        var evPtr = Marshal.AllocHGlobal(Marshal.SizeOf<NativeEventData>());
         try
         {
             Marshal.StructureToPtr(ev, evPtr, false);
-            manager.NotifyEcsIfApplicable(NativeEventId(), evPtr);
+            manager.NotifyEcsIfApplicable(NativeEventDataId(), evPtr);
         }
         finally
         {
@@ -227,16 +227,16 @@ public class MappedEventManagerTests
         var (manager, _) = GetManager();
         var ecsHandled = false;
 
-        manager.RegisterEcsEventHandler<NativeEvent>(ev =>
+        manager.RegisterEcsEventHandler<NativeEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             ecsHandled = true;
         });
 
-        manager.RegisterGameEventHandler<NativeEvent>(ev => { Assert.Fail(); });
+        manager.RegisterGameEventHandler<NativeEventData>(ev => { Assert.Fail(); });
 
         // Act
-        manager.NotifyEcsIfApplicable(new NativeEvent
+        manager.NotifyEcsIfApplicable(new NativeEventData
         {
             Actor = IntPtr.Zero,
             IntValue = 5,
@@ -253,14 +253,14 @@ public class MappedEventManagerTests
         var (manager, ecsScheduler) = GetManager();
         Thread? ranOn = null;
 
-        manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
+        manager.RegisterEcsEventHandler<ManagedEventData>(ev =>
         {
             Assert.Equal(5, ev.IntValue);
             ranOn = Thread.CurrentThread;
         });
 
         var propagated = false;
-        OnAnotherThread(() => propagated = manager.NotifyEcsIfApplicable(new ManagedEvent { IntValue = 5 }, default(EmptyContext)));
+        OnAnotherThread(() => propagated = manager.NotifyEcsIfApplicable(new ManagedEventData { IntValue = 5 }, default(EmptyContext)));
 
         Assert.True(propagated);
         Assert.Null(ranOn);
@@ -277,8 +277,8 @@ public class MappedEventManagerTests
         var (manager, _) = GetManager();
         var handled = false;
 
-        manager.RegisterEcsEventHandler<ManagedEvent>(_ => handled = true);
-        manager.NotifyEcsIfApplicable(new ManagedEvent { IntValue = 5 }, default(EmptyContext));
+        manager.RegisterEcsEventHandler<ManagedEventData>(_ => handled = true);
+        manager.NotifyEcsIfApplicable(new ManagedEventData { IntValue = 5 }, default(EmptyContext));
 
         Assert.True(handled);
     }
@@ -293,11 +293,11 @@ public class MappedEventManagerTests
         var (manager, ecsScheduler) = GetManager();
         bool? invokedInGame = null;
 
-        manager.RegisterGameEventHandler<ManagedEvent>(_ => Assert.Fail("The event looped back into the game."));
-        manager.RegisterEcsEventHandler<ManagedEvent>(ev =>
+        manager.RegisterGameEventHandler<ManagedEventData>(_ => Assert.Fail("The event looped back into the game."));
+        manager.RegisterEcsEventHandler<ManagedEventData>(ev =>
             invokedInGame = manager.InvokeInGameIfApplicable(ev, default(EmptyContext)));
 
-        OnAnotherThread(() => manager.NotifyEcsIfApplicable(new ManagedEvent { IntValue = 5 }, default(EmptyContext)));
+        OnAnotherThread(() => manager.NotifyEcsIfApplicable(new ManagedEventData { IntValue = 5 }, default(EmptyContext)));
         ecsScheduler.Update();
 
         Assert.False(invokedInGame);
@@ -310,15 +310,15 @@ public class MappedEventManagerTests
         var (manager, ecsScheduler) = GetManager();
         int? handledValue = null;
 
-        manager.RegisterEcsEventHandler<NativeEvent>(ev => handledValue = ev.IntValue);
+        manager.RegisterEcsEventHandler<NativeEventData>(ev => handledValue = ev.IntValue);
 
         OnAnotherThread(() =>
         {
-            var evPtr = Marshal.AllocHGlobal(Marshal.SizeOf<NativeEvent>());
+            var evPtr = Marshal.AllocHGlobal(Marshal.SizeOf<NativeEventData>());
             try
             {
-                Marshal.StructureToPtr(new NativeEvent { Actor = IntPtr.Zero, IntValue = 7 }, evPtr, false);
-                manager.NotifyEcsIfApplicable(NativeEventId(), evPtr);
+                Marshal.StructureToPtr(new NativeEventData { Actor = IntPtr.Zero, IntValue = 7 }, evPtr, false);
+                manager.NotifyEcsIfApplicable(NativeEventDataId(), evPtr);
             }
             finally
             {
@@ -370,9 +370,9 @@ public class MappedEventManagerTests
         var policies = container.Resolve<INativeMappingPolicyDirectory>();
         var asked = new List<Entity>();
 
-        container.Resolve<IMappingPolicyDirectoryRegistration>().RegisterEvent<OwnedNativeEvent>(Allow, Allow, Allow);
+        container.Resolve<IMappingPolicyDirectoryRegistration>().RegisterEvent<OwnedNativeEventData>(Allow, Allow, Allow);
 
-        var id = NativeEventId<OwnedNativeEvent>();
+        var id = NativeEventDataId<OwnedNativeEventData>();
 
         return (context => check switch
         {
@@ -392,7 +392,7 @@ public class MappedEventManagerTests
 
     private static unsafe bool WithEvent(Func<IntPtr, bool> ask)
     {
-        var ev = new OwnedNativeEvent { IntValue = 7 };
+        var ev = new OwnedNativeEventData { IntValue = 7 };
         return ask((IntPtr)(&ev));
     }
 }

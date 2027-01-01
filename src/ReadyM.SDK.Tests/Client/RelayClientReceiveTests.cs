@@ -330,9 +330,9 @@ public class RelayClientReceiveTests : IDisposable
     [Fact]
     public void An_event_runs_on_the_ecs_thread_and_its_message_is_given_back_once()
     {
-        var handlers = new HitHandlers();
-        using var coordinator = new ClientNetworkedEventCoordinator<Hit>(
-            new HitContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()),
+        var handlers = new HitEventHandlers();
+        using var coordinator = new ClientNetworkedEventCoordinator<HitEvent>(
+            new HitEventContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()),
             new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors, _ecs);
         coordinator.OnScopeStart();
 
@@ -361,7 +361,7 @@ public class RelayClientReceiveTests : IDisposable
         Send(message);
     }
 
-    private struct Hit : INetworkedEvent
+    private struct HitEvent : INetworkedEvent
     {
         public int Damage;
 
@@ -370,7 +370,7 @@ public class RelayClientReceiveTests : IDisposable
         public readonly void WriteNetwork(NetDataWriter writer, in NetworkSerializationContext context) => writer.Put(Damage);
     }
 
-    private sealed class HitHandlers : IGameEventHandlers<Hit>
+    private sealed class HitEventHandlers : IGameEventHandlers<HitEvent>
     {
         public List<int> Applied { get; } = [];
 
@@ -380,7 +380,7 @@ public class RelayClientReceiveTests : IDisposable
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref Hit e, EventContext ctx)
+        public void Run(Stage stage, ref HitEvent e, EventContext ctx)
         {
             RanOn.Add(Thread.CurrentThread);
             if (e.Damage < 0)
@@ -391,7 +391,7 @@ public class RelayClientReceiveTests : IDisposable
     }
 
     // The event names no entity, so nothing asks for a reader of them
-    private sealed class HitContract(RelayMessageCode code) : INetworkedEventContract<Hit>
+    private sealed class HitEventContract(RelayMessageCode code) : INetworkedEventContract<HitEvent>
     {
         public RelayMessageCode Code => code;
 
@@ -399,25 +399,25 @@ public class RelayClientReceiveTests : IDisposable
 
         public Replication Replication => Replication.Anyone;
 
-        public EntityHandle? Subject(in Hit e) => null;
+        public EntityHandle? Subject(in HitEvent e) => null;
 
-        public bool TryArea(in Hit e, out FullAreaId area)
+        public bool TryArea(in HitEvent e, out FullAreaId area)
         {
             area = default;
             return false;
         }
 
-        public bool TryCell(in Hit e, out FullCellId cell)
+        public bool TryCell(in HitEvent e, out FullCellId cell)
         {
             cell = default;
             return false;
         }
 
-        public PlayerId Target(in Hit e) => PlayerId.Invalid;
+        public PlayerId Target(in HitEvent e) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Hit e)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out HitEvent e)
         {
-            e = new Hit { Damage = reader.GetInt() };
+            e = new HitEvent { Damage = reader.GetInt() };
             return true;
         }
 

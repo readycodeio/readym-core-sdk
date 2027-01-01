@@ -221,7 +221,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             public partial class Watch
             {
                 [EventHandler(Stage.Rejected)]
-                public void Refused(in Placed e, HitReject reason) { }
+                public void Refused(in PlacedEvent e, HitReject reason) { }
             }
             """;
 
@@ -239,7 +239,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var error = Assert.Single(EventErrors(Placed("[GameEvent(Replication.Anyone)]")));
 
         Assert.Equal("NEVT022", error.Id);
-        Assert.Contains("'Placed' says Replication.Anyone and states no Scope.", error.GetMessage());
+        Assert.Contains("'PlacedEvent' says Replication.Anyone and states no Scope.", error.GetMessage());
     }
 
     /// <summary>The first value of the scope enum is a value as any other, not the same as saying none.</summary>
@@ -255,7 +255,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var error = Assert.Single(EventErrors(Placed(declaration)));
 
         Assert.Equal("NEVT016", error.Id);
-        Assert.Contains($"'Placed' says {value}", error.GetMessage());
+        Assert.Contains($"'PlacedEvent' says {value}", error.GetMessage());
     }
 
     /// <summary>The compiler says so, and nothing of ours repeats it.</summary>
@@ -288,7 +288,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Single)]
-            public partial struct Lonely { [Subject] public partial Hero Who { get; set; } }
+            public partial struct LonelyEvent { [Subject] public partial Hero Who { get; set; } }
             """);
 
     [Fact]
@@ -298,7 +298,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Archetypes.Core;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Cell)]
-            public partial struct Misaimed
+            public partial struct MisaimedEvent
             {
                 [Subject] public partial Hero Who { get; set; }
                 [Target] public partial Player To { get; set; }
@@ -311,7 +311,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Area)]
-            public partial struct Nowhere { public partial int What { get; set; } }
+            public partial struct NowhereEvent { public partial int What { get; set; } }
             """);
 
     [Fact]
@@ -320,7 +320,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Global)]
-            public partial struct Subjectless { public partial int What { get; set; } }
+            public partial struct SubjectlessEvent { public partial int What { get; set; } }
             """);
 
     /// <summary>The counterpart to NEVT004: a policy that checks nothing needs nothing to check.</summary>
@@ -330,7 +330,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Shout { public partial int What { get; set; } }
+            public partial struct ShoutEvent { public partial int What { get; set; } }
             """);
 
     /// <summary>
@@ -344,7 +344,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Server)]
-            public partial struct Weather
+            public partial struct WeatherEvent
             {
                 [Area] public partial FullAreaId Where { get; set; }
                 public partial int Kind { get; set; }
@@ -358,7 +358,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Server)]
-            public partial struct Respawn
+            public partial struct RespawnEvent
             {
                 [Cell] public partial FullCellId Where { get; set; }
             }
@@ -371,7 +371,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Server)]
-            public partial struct Unplaced { [Subject] public partial Hero Who { get; set; } }
+            public partial struct UnplacedEvent { [Subject] public partial Hero Who { get; set; } }
             """);
 
     [Theory]
@@ -383,7 +383,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             {{declaration}}
-            public partial struct Unplaced { [Subject] public partial Hero Who { get; set; } }
+            public partial struct UnplacedEvent { [Subject] public partial Hero Who { get; set; } }
             """);
 
     [Theory]
@@ -395,7 +395,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Server)]
-            public partial struct Bell { {{places}} }
+            public partial struct BellEvent { {{places}} }
             """);
 
     /// <summary>One master is asked, and nothing says which of the two it is.</summary>
@@ -425,7 +425,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Area)]
-            public partial struct Misnamed { [Area] public partial int Where { get; set; } }
+            public partial struct MisnamedEvent { [Area] public partial int Where { get; set; } }
             """);
 
     /// <summary>
@@ -439,7 +439,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Server)]
-            public partial struct Maybe { [Cell] public partial FullCellId? Where { get; set; } }
+            public partial struct MaybeEvent { [Cell] public partial FullCellId? Where { get; set; } }
             """);
 
     /// <summary>
@@ -453,7 +453,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Vague { public partial int? Volume { get; set; } }
+            public partial struct VagueEvent { public partial int? Volume { get; set; } }
             """);
 
     /// <summary>
@@ -466,7 +466,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Fielded { public int Volume; }
+            public partial struct FieldedEvent { public int Volume; }
             """);
 
     /// <summary>
@@ -481,7 +481,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Landing
+            public partial struct LandingEvent
             {
                 public partial Vector2 Flat { get; set; }
                 public partial Vector3 Where { get; set; }
@@ -510,7 +510,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
                 public bool TryReadNetwork(NetDataReader reader, in NetworkSerializationContext context) => reader.TryGetInt(out Grams);
             }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global, Reject = typeof(Weight))]
-            public partial struct Weighed
+            public partial struct WeighedEvent
             {
                 public partial Weight Load { get; set; }
                 public partial PlayerId By { get; set; }
@@ -532,7 +532,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Landing { public partial Vector3 Where { get; set; } }
+            public partial struct LandingEvent { public partial Vector3 Where { get; set; } }
             """);
 
     /// <summary>An enum travels as its underlying type, so a byte enum is one byte on the wire.</summary>
@@ -544,7 +544,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             namespace Other.Common;
             public enum Posture : byte { Standing, Sitting }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Sat { public partial Posture Posture { get; set; } }
+            public partial struct SatEvent { public partial Posture Posture { get; set; } }
             """));
 
         Assert.Contains("writer.Put((byte)Posture);", generated);
@@ -559,13 +559,13 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Vague { public partial int? Volume { get; set; } }
+            public partial struct VagueEvent { public partial int? Volume { get; set; } }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Clear { public partial int Volume { get; set; } }
+            public partial struct ClearEvent { public partial int Volume { get; set; } }
             """));
 
-        Assert.Contains("public sealed class ClearContract", generated);
-        Assert.DoesNotContain("public sealed class VagueContract", generated);
+        Assert.Contains("public sealed class ClearEventContract", generated);
+        Assert.DoesNotContain("public sealed class VagueEventContract", generated);
     }
 
     [Fact]
@@ -575,7 +575,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Cell)]
-            public partial struct Misnamed { [Cell] public partial AreaId Where { get; set; } }
+            public partial struct MisnamedEvent { [Cell] public partial AreaId Where { get; set; } }
             """);
 
     /// <summary>A cell-scoped event takes its audience from a cell, so naming an area does not give it one.</summary>
@@ -586,7 +586,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.ServerAuthoritative, Scope = EventScope.Cell)]
-            public partial struct Astray { [Area] public partial FullAreaId Where { get; set; } }
+            public partial struct AstrayEvent { [Area] public partial FullAreaId Where { get; set; } }
             """);
 
     /// <summary>
@@ -602,11 +602,11 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Archetypes.Core;
             namespace Other.Common;
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Area)]
-            public partial struct ById { [Area] public partial FullAreaId Where { get; set; } }
+            public partial struct ByIdEvent { [Area] public partial FullAreaId Where { get; set; } }
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Area)]
-            public partial struct ByShape { [Area] public partial Area Where { get; set; } }
+            public partial struct ByShapeEvent { [Area] public partial Area Where { get; set; } }
             [GameEvent(Replication.MasterClientBased, Scope = EventScope.Cell)]
-            public partial struct ByCell { [Cell] public partial FullCellId Where { get; set; } }
+            public partial struct ByCellEvent { [Cell] public partial FullCellId Where { get; set; } }
             """));
 
         Assert.Contains("area = networkEvent.Where;", generated);
@@ -620,7 +620,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Cell)]
-            public partial struct Twofold
+            public partial struct TwofoldEvent
             {
                 [Subject] public partial Hero One { get; set; }
                 [Subject] public partial Hero Two { get; set; }
@@ -633,7 +633,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Cell)]
-            public partial struct Unsendable
+            public partial struct UnsendableEvent
             {
                 [Subject] public partial Hero Who { get; set; }
                 public partial Prop Thing { get; set; }
@@ -692,14 +692,14 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Rung { public partial int Times { get; set; } }
+            public partial struct RungEvent { public partial int Times { get; set; } }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Silence;
+            public partial struct SilenceEvent;
             """);
 
         AssertCompiles(result);
-        Assert.Equal(["_data"], FieldsOf(result, "Rung"));
-        Assert.Empty(FieldsOf(result, "Silence"));
+        Assert.Equal(["_data"], FieldsOf(result, "RungEvent"));
+        Assert.Empty(FieldsOf(result, "SilenceEvent"));
     }
 
     [Fact]
@@ -709,7 +709,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Noted
+            public partial struct NotedEvent
             {
                 public required partial int Page { get; init; }
                 internal partial int Line { get; set; }
@@ -717,7 +717,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
                 public partial string? Text { get; set; }
             }
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]
-            public readonly partial struct Fixed
+            public readonly partial struct FixedEvent
             {
                 [Subject] public partial Hero Who { get; init; }
                 public partial bool Done { get; init; }
@@ -725,7 +725,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             """);
 
         AssertCompiles(result);
-        Assert.DoesNotContain(result.OutputDiagnostics, d => d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree?.FilePath.Contains("Noted") == true);
+        Assert.DoesNotContain(result.OutputDiagnostics, d => d.Severity == DiagnosticSeverity.Warning && d.Location.SourceTree?.FilePath.Contains("NotedEvent") == true);
         Assert.DoesNotContain(result.OutputDiagnostics, d => d.Id is "CS9256" or "CS8826" or "CS8619");
     }
 
@@ -737,7 +737,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Measured
+            public partial struct MeasuredEvent
             {
                 public partial int Metres { get; set; }
                 public int Doubled => Metres * 2;
@@ -762,7 +762,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Halfway
+            public partial struct HalfwayEvent
             {
                 public int Old {{accessors}}
                 public partial int New { get; set; }
@@ -771,7 +771,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
         var error = Assert.Single(result.CompilationDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
         Assert.Equal("NEVT017", error.Id);
-        Assert.Contains("'Halfway.Old'", error.GetMessage());
+        Assert.Contains("'HalfwayEvent.Old'", error.GetMessage());
         AssertCompiles(result);
     }
 
@@ -783,7 +783,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [NetworkedEvent(EventScope.Server, Policy.SubjectOwner)]
-            public partial struct Former
+            public partial struct FormerEvent
             {
                 [Subject] public Hero Who { get; set; }
                 public int Metres { get; set; }
@@ -794,8 +794,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var generated = Generated(result);
 
         AssertCompiles(result);
-        Assert.Empty(FieldsOf(result, "Former").Where(field => !field.StartsWith('<')));
-        Assert.Null(result.OutputCompilation.GetTypeByMetadataName("Other.Common.FormerData"));
+        Assert.Empty(FieldsOf(result, "FormerEvent").Where(field => !field.StartsWith('<')));
+        Assert.Null(result.OutputCompilation.GetTypeByMetadataName("Other.Common.FormerEventData"));
         Assert.Contains($"{EntitySerialization}.Write(writer, Who, \"Who\");", generated);
         Assert.Contains("writer.Put(Metres);", generated);
         Assert.Contains("writer.Put(Kilometres);", generated);
@@ -810,7 +810,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [NetworkedEvent(EventScope.Global, Policy.Anyone)]
-            public partial struct Former
+            public partial struct FormerEvent
             {
                 public int First { get; set; }
                 public partial int Second { get; set; }
@@ -835,7 +835,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             namespace Other.Common;
             public static class Scale { public static int Metres; }
             [NetworkedEvent(EventScope.Global, Policy.Anyone)]
-            public partial struct Former
+            public partial struct FormerEvent
             {
                 public partial int Metres { get; set; }
                 public partial int Metres { get => Scale.Metres; set => Scale.Metres = value; }
@@ -843,7 +843,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             """);
 
         AssertCompiles(result);
-        Assert.Empty(FieldsOf(result, "Former"));
+        Assert.Empty(FieldsOf(result, "FormerEvent"));
         Assert.Contains("writer.Put(Metres);", Generated(result));
         Assert.Contains("Metres = readMetres,", Generated(result));
     }
@@ -855,16 +855,16 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var result = RunCommon("""
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
-            public struct SplitValues { public int Count; }
+            public struct SplitEventData { public int Count; }
             [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
-            public partial struct Split { public partial int Count { get; set; } }
-            [ExplicitGameEventData(typeof(SplitValues))]
-            public partial struct Split;
+            public partial struct SplitEvent { public partial int Count { get; set; } }
+            [ExplicitGameEventData(typeof(SplitEventData))]
+            public partial struct SplitEvent;
             """, SourceGeneratorTestHelper.SdkInternalsAssembly);
         var generated = Generated(result);
 
         AssertCompiles(result);
-        Assert.Contains("private global::Other.Common.SplitValues _data;", generated);
+        Assert.Contains("private global::Other.Common.SplitEventData _data;", generated);
         Assert.Contains("public const ushort TotalEventCount = 1;", generated);
     }
 
@@ -879,12 +879,12 @@ public class NetworkedEventTests(ITestOutputHelper output)
             public partial class Bell
             {
                 {{declaration}}
-                public partial struct Rung { {{member}} }
+                public partial struct RungEvent { {{member}} }
             }
             """));
 
         Assert.Equal("NEVT030", error.Id);
-        Assert.Contains("'Rung' is declared inside 'Bell'", error.GetMessage());
+        Assert.Contains("'RungEvent' is declared inside 'Bell'", error.GetMessage());
     }
 
     [Theory]
@@ -896,7 +896,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             {{declaration}}
-            public partial struct Fielded { public int Volume; }
+            public partial struct FieldedEvent { public int Volume; }
             """));
 
         Assert.Equal("NEVT015", error.Id);
@@ -910,14 +910,14 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var error = Assert.Single(EventErrors("""
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
-            public struct FormerValues { public int Count; }
+            public struct FormerEventData { public int Count; }
             [NetworkedEvent(EventScope.Global, Policy.Anyone)]
-            [ExplicitGameEventData(typeof(FormerValues))]
-            public partial struct Former { public int Count { get; set; } }
+            [ExplicitGameEventData(typeof(FormerEventData))]
+            public partial struct FormerEvent { public int Count { get; set; } }
             """, SourceGeneratorTestHelper.SdkInternalsAssembly));
 
         Assert.Equal("NEVT018", error.Id);
-        Assert.Contains("'Former.Count' is not partial", error.GetMessage());
+        Assert.Contains("'FormerEvent.Count' is not partial", error.GetMessage());
     }
 
     /// <summary>The checks that ask for a [Subject] or a [Target] would say it is missing, when it is only not partial yet.</summary>
@@ -928,7 +928,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Archetypes.Core;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Single)]
-            public partial struct Old
+            public partial struct OldEvent
             {
                 [Subject] public Hero Who { get; set; }
                 [Target] public Player To { get; set; }
@@ -943,11 +943,11 @@ public class NetworkedEventTests(ITestOutputHelper output)
             using ReadyM.SDK.Attributes;
             namespace Other.Common;
             [GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]
-            internal partial struct Whispered { [Subject] public partial Hero Who { get; set; } }
+            internal partial struct WhisperedEvent { [Subject] public partial Hero Who { get; set; } }
             """);
 
         AssertCompiles(result);
-        Assert.Contains("internal sealed class WhisperedContract", Generated(result));
+        Assert.Contains("internal sealed class WhisperedEventContract", Generated(result));
     }
 
     [Fact]
@@ -957,12 +957,12 @@ public class NetworkedEventTests(ITestOutputHelper output)
                 using ReadyM.SDK.Attributes;
                 namespace Other.Server;
                 [GameEvent(Replication.Anyone, Scope = EventScope.Server)]
-                internal partial struct Rung { public partial int Times { get; set; } }
+                internal partial struct RungEvent { public partial int Times { get; set; } }
                 [Service]
                 public partial class Ringer
                 {
                     [EventHandler(Stage.Apply)]
-                    internal void Ring(in Rung e) { }
+                    internal void Ring(in RungEvent e) { }
                 }
                 """)],
             [new GameEventContractGenerator(), new GameEventHandlerGenerator()], output, Server));
@@ -971,7 +971,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
         using Friflo.Engine.ECS;
         using ReadyM.SDK.Attributes;
         namespace Other.Common;
-        public struct SwungData
+        public struct SwungEventData
         {
             public byte Hard;
             public RawEntity Who;
@@ -979,8 +979,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
             public float Angle;
         }
         [GameEvent(Replication.OwnershipBased, Scope = EventScope.Server)]
-        [ExplicitGameEventData(typeof(SwungData))]
-        public partial struct Swung
+        [ExplicitGameEventData(typeof(SwungEventData))]
+        public partial struct SwungEvent
         {
             [Subject] public partial Hero Who { get; set; }
             public partial Hero? At { get; set; }
@@ -997,8 +997,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
         var generated = Generated(result);
 
         AssertCompiles(result);
-        Assert.Contains("private global::Other.Common.SwungData _data;", generated);
-        Assert.DoesNotContain("struct SwungData", generated);
+        Assert.Contains("private global::Other.Common.SwungEventData _data;", generated);
+        Assert.DoesNotContain("struct SwungEventData", generated);
         Assert.Contains("get => _world.Read<global::Other.Common.Hero>(_data.Who);", generated);
         Assert.Contains("get => _data.Hard != 0;", generated);
         Assert.True(
@@ -1007,13 +1007,13 @@ public class NetworkedEventTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("public RawEntity Who;", "", "'Swung.Who'", "field 'Who' of type 'Friflo.Engine.ECS.RawEntity'")]
-    [InlineData("public RawEntity At;", "public Hero At;", "'Swung.At'", "field 'At' of type 'Friflo.Engine.ECS.RawEntity'")]
-    [InlineData("public byte Hard;", "public bool Hard;", "'Swung.Hard'", "field 'Hard' of type 'byte'")]
-    [InlineData("public float Angle;", "public double Angle;", "'Swung.Angle'", "field 'Angle' of type 'float'")]
-    [InlineData("public float Angle;", "public float Angle { get; set; }", "'Swung.Angle'", "field 'Angle' of type 'float'")]
-    [InlineData("public float Angle;", "public readonly float Angle;", "'Swung.Angle'", "field 'Angle' of type 'float'")]
-    [InlineData("public float Angle;", "private float Angle;", "'Swung.Angle'", "field 'Angle' of type 'float'")]
+    [InlineData("public RawEntity Who;", "", "'SwungEvent.Who'", "field 'Who' of type 'Friflo.Engine.ECS.RawEntity'")]
+    [InlineData("public RawEntity At;", "public Hero At;", "'SwungEvent.At'", "field 'At' of type 'Friflo.Engine.ECS.RawEntity'")]
+    [InlineData("public byte Hard;", "public bool Hard;", "'SwungEvent.Hard'", "field 'Hard' of type 'byte'")]
+    [InlineData("public float Angle;", "public double Angle;", "'SwungEvent.Angle'", "field 'Angle' of type 'float'")]
+    [InlineData("public float Angle;", "public float Angle { get; set; }", "'SwungEvent.Angle'", "field 'Angle' of type 'float'")]
+    [InlineData("public float Angle;", "public readonly float Angle;", "'SwungEvent.Angle'", "field 'Angle' of type 'float'")]
+    [InlineData("public float Angle;", "private float Angle;", "'SwungEvent.Angle'", "field 'Angle' of type 'float'")]
     public void Data_without_a_field_for_a_member_is_the_one_error(string field, string instead, string member, string missing)
     {
         var result = RunCommon(ByHand.Replace(field, instead), SourceGeneratorTestHelper.SdkInternalsAssembly);
@@ -1027,7 +1027,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     [Fact]
     public void Data_has_to_be_a_struct()
-        => Assert.Contains(EventErrors(ByHand.Replace("public struct SwungData", "public class SwungData"), SourceGeneratorTestHelper.SdkInternalsAssembly),
+        => Assert.Contains(EventErrors(ByHand.Replace("public struct SwungEventData", "public class SwungEventData"), SourceGeneratorTestHelper.SdkInternalsAssembly),
             error => error.Id == "NEVT018");
 
     private static IEnumerable<string> FieldsOf(SourceGeneratorTestHelper.GeneratorRunResult result, string name)
@@ -1609,7 +1609,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
         namespace Other.Common;
         public enum HitReject { OutOfRange, Invulnerable }
         {{declaration}}
-        public partial struct Placed
+        public partial struct PlacedEvent
         {
             [Subject] public partial Hero Who { get; set; }
             {{place}}

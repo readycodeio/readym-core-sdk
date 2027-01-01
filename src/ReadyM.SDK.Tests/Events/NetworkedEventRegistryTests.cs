@@ -34,7 +34,7 @@ public class NetworkedEventRegistryTests
 
     private readonly NetworkedEventRegistry _registry = new(new FailOnErrorLogger());
 
-    private struct Knock : INetworkedEvent
+    private struct KnockEvent : INetworkedEvent
     {
         public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
 
@@ -43,7 +43,7 @@ public class NetworkedEventRegistryTests
         }
     }
 
-    private sealed class Contract : INetworkedEventContract<Knock>
+    private sealed class Contract : INetworkedEventContract<KnockEvent>
     {
         public RelayMessageCode Code => RelayMessageCode.MinAnyCustomEvent;
 
@@ -51,23 +51,23 @@ public class NetworkedEventRegistryTests
 
         public Replication Replication => Replication.Anyone;
 
-        public EntityHandle? Subject(in Knock networkEvent) => null;
+        public EntityHandle? Subject(in KnockEvent networkEvent) => null;
 
-        public bool TryArea(in Knock networkEvent, out FullAreaId area)
+        public bool TryArea(in KnockEvent networkEvent, out FullAreaId area)
         {
             area = default;
             return false;
         }
 
-        public bool TryCell(in Knock networkEvent, out FullCellId cell)
+        public bool TryCell(in KnockEvent networkEvent, out FullCellId cell)
         {
             cell = default;
             return false;
         }
 
-        public PlayerId Target(in Knock networkEvent) => PlayerId.Invalid;
+        public PlayerId Target(in KnockEvent networkEvent) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Knock networkEvent)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out KnockEvent networkEvent)
         {
             networkEvent = default;
 
@@ -85,13 +85,13 @@ public class NetworkedEventRegistryTests
     /// Stands in for what a mod generates. The container builds it, so it takes what it needs the way a real
     /// one takes its handler classes.
     /// </summary>
-    private abstract class Handlers(Ran ran) : IGameEventHandlers<Knock>
+    private abstract class Handlers(Ran ran) : IGameEventHandlers<KnockEvent>
     {
         public abstract string Mod { get; }
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref Knock networkEvent, EventContext context)
+        public void Run(Stage stage, ref KnockEvent networkEvent, EventContext context)
         {
             if (stage == Stage.Apply)
                 ran.Steps.Add(Mod);
@@ -151,9 +151,9 @@ public class NetworkedEventRegistryTests
 
         for (var i = 0; i < declarations; i++)
         {
-            _registry.Declare<Knock>(new Contract());
-            _registry.AddHandlers<Owner, Knock>(RpcSide.Server);
-            _registry.AddHandlers<Rules, Knock>(RpcSide.Server);
+            _registry.Declare<KnockEvent>(new Contract());
+            _registry.AddHandlers<Owner, KnockEvent>(RpcSide.Server);
+            _registry.AddHandlers<Rules, KnockEvent>(RpcSide.Server);
         }
 
         _registry.RegisterAll(container, side, registration);
@@ -169,7 +169,7 @@ public class NetworkedEventRegistryTests
         using var container = OnServer();
 
         Assert.Same(
-            container.Resolve<ServerNetworkedEventCoordinator<Knock>>(), container.Resolve<ServerNetworkedEventCoordinator<Knock>>());
+            container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>(), container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>());
     }
 
     /// <summary>
@@ -181,7 +181,7 @@ public class NetworkedEventRegistryTests
     {
         using var container = OnServer();
 
-        container.Resolve<ServerNetworkedEventCoordinator<Knock>>().Raise(default, PlayerId.Server);
+        container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }
@@ -194,7 +194,7 @@ public class NetworkedEventRegistryTests
 
         container.StartHostedServices();
 
-        Assert.NotNull(container.Resolve<ServerNetworkedEventCoordinator<Knock>>());
+        Assert.NotNull(container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>());
     }
 
     /// <summary>An assembly loaded into two contexts declares its events twice.</summary>
@@ -204,7 +204,7 @@ public class NetworkedEventRegistryTests
         using var container = Registered(
             RpcSide.Server, new ServerNetworkedEventCoordinatorRegistration(), declarations: 2);
 
-        container.Resolve<ServerNetworkedEventCoordinator<Knock>>().Raise(default, PlayerId.Server);
+        container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }
@@ -221,7 +221,7 @@ public class NetworkedEventRegistryTests
 
         container.StartHostedServices();
 
-        Assert.NotNull(container.Resolve<ClientNetworkedEventCoordinator<Knock>>());
-        Assert.Empty(container.ResolveAll<IGameEventHandlers<Knock>>());
+        Assert.NotNull(container.Resolve<ClientNetworkedEventCoordinator<KnockEvent>>());
+        Assert.Empty(container.ResolveAll<IGameEventHandlers<KnockEvent>>());
     }
 }

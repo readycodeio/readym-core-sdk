@@ -17,11 +17,11 @@ namespace ReadyM.SDK.Tests.Events;
 public class NetworkedEventOrderingTests
 {
     private static List<string> Sorted(params (string Mod, string[] After)[] mods)
-        => GameEventCoordinatorBase<Tick>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
+        => GameEventCoordinatorBase<TickEvent>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
             .Select(handlers => handlers.Mod)
             .ToList();
 
-    private struct Tick : INetworkedEvent
+    private struct TickEvent : INetworkedEvent
     {
         public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
 
@@ -30,13 +30,13 @@ public class NetworkedEventOrderingTests
         }
     }
 
-    private sealed class Handlers(string mod, string[] after) : IGameEventHandlers<Tick>
+    private sealed class Handlers(string mod, string[] after) : IGameEventHandlers<TickEvent>
     {
         public string Mod => mod;
 
         public IReadOnlyList<string> After => after;
 
-        public void Run(Stage stage, ref Tick networkEvent, EventContext context)
+        public void Run(Stage stage, ref TickEvent networkEvent, EventContext context)
         {
         }
     }
