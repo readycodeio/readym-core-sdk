@@ -20,14 +20,19 @@ internal class SchedulerSystemGroup : SystemGroup, IDisposable
         SafeEndDelay();
     }
 
-    protected override void OnUpdateGroupBegin()
+    // Not OnUpdateGroupBegin and OnUpdateGroupEnd: those of every sibling group run before the first and after the last of
+    // them updates, so the scheduler would run queued actions inside the query loops of the groups after this one.
+    protected override void OnUpdateGroup()
     {
         SafeEndDelay();
-    }
-
-    protected override void OnUpdateGroupEnd()
-    {
-        SafeBeginDelay();
+        try
+        {
+            base.OnUpdateGroup();
+        }
+        finally
+        {
+            SafeBeginDelay();
+        }
     }
     
     private void SafeBeginDelay()
