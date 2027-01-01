@@ -17,7 +17,7 @@ internal sealed class LuaTypes
 
     private readonly ILookup<string, Type> _byName;
 
-    private readonly Dictionary<string, LuaTypeTable> _catalogs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (Type Service, Type Catalog)> _catalogs = new(StringComparer.Ordinal);
 
     public LuaTypes(IEnumerable<Assembly> assemblies) : this(assemblies.SelectMany(Shown))
     {
@@ -32,7 +32,7 @@ internal sealed class LuaTypes
             var service = group.FirstOrDefault(type => type.IsInterface && type.Name == "I" + group.Key);
             var catalog = group.FirstOrDefault(type => type.IsAbstract && type.IsSealed);
             if (service != null && catalog != null)
-                _catalogs.Add(group.Key, new LuaTypeTable(service, catalog));
+                _catalogs.Add(group.Key, (service, catalog));
         }
     }
 
@@ -51,11 +51,11 @@ internal sealed class LuaTypes
     }
 
     /// <exception cref="InvalidOperationException">Two types have the name.</exception>
-    public LuaTypeTable? Find(string name) => _byName[name].ToList() switch
+    public LuaTypeTable? Find(string name, LuaBindings bindings) => _byName[name].ToList() switch
     {
         [] => null,
-        [var one] => LuaTypeTable.Of(one),
-        _ when _catalogs.TryGetValue(name, out var pair) => pair,
+        [var one] => bindings.TypeTable(one),
+        _ when _catalogs.TryGetValue(name, out var pair) => bindings.TypeTable(pair.Service, pair.Catalog),
         var several => throw new InvalidOperationException($"{name} is the name of {string.Join(" and of ", several.Select(type => type.FullName))}"),
     };
 

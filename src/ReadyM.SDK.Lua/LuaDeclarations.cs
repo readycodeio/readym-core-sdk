@@ -15,14 +15,16 @@ public abstract class LuaDeclared(string name) : LuaTable, IReflectableType
 
     public override string ToString() => Name;
 
-    protected override object OnIndex(object key) => LuaTypeTable.Of(LuaReading.TypeOf(this, Name))[key];
+    internal LuaBindings Bindings { get; set; } = null!;
+
+    protected override object OnIndex(object key) => Bindings.TypeTable(LuaReading.TypeOf(this, Name))[key];
 
     protected override LuaResult OnCall(object[] args)
     {
         if (args is not [LuaTable members] || this is LuaEnum)
             throw new ArgumentException($"{Name} takes a table of fields");
         var type = LuaReading.TypeOf(this, Name);
-        return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, type), type));
+        return new LuaResult(Bindings.ToLua(Bindings.FromTable(members, type), type));
     }
 }
 
@@ -244,8 +246,8 @@ internal static class LuaReading
         if (field["Quantize"] is { } range)
         {
             if (Sequence(range, what).ToArray() is not [var a, var b, var count]
-                || !LuaValues.TryConvert(a, typeof(float), out var min) || min is not float low || !float.IsFinite(low)
-                || !LuaValues.TryConvert(b, typeof(float), out var max) || max is not float high || !float.IsFinite(high) || low >= high)
+                || !LuaBindings.TryNumber(a, typeof(float), out var min) || min is not float low || !float.IsFinite(low)
+                || !LuaBindings.TryNumber(b, typeof(float), out var max) || max is not float high || !float.IsFinite(high) || low >= high)
                 throw new ArgumentException($"{what}.Quantize takes a minimum, a larger maximum and a bit count");
             quantize = (low, high, Bits(count));
         }
@@ -255,7 +257,7 @@ internal static class LuaReading
 
         int Bits(object value, bool angle = false)
         {
-            if (LuaValues.TryConvert(value, typeof(int), out var converted) && converted is int n
+            if (LuaBindings.TryNumber(value, typeof(int), out var converted) && converted is int n
                 && (n is 8 or 16 || (!angle && n == 24)))
                 return n;
             throw new ArgumentException($"{what} requires {(angle ? "8 or 16" : "8, 16 or 24")} bits");
@@ -263,7 +265,7 @@ internal static class LuaReading
     }
 
     public static T Named<T>(object? value, string what) where T : struct, Enum
-        => LuaValues.Unwrap(value) is T direct && Enum.IsDefined(direct) ? direct
+        => LuaBindings.Unwrap(value) is T direct && Enum.IsDefined(direct) ? direct
             : throw new ArgumentException($"{what} is one of {string.Join(", ", Enum.GetNames<T>())}, got {value ?? "nil"}");
 
     public static Type TypeOf(object? value, string what) => value switch

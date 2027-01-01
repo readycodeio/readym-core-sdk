@@ -29,7 +29,7 @@ internal sealed class LuaGlobals : LuaGlobal
         this["Service"] = new Func<string, LuaTable?, LuaService>(mod.Service);
         _services = new ServiceLookup(mod);
         this["subscribe"] = new Func<object, object, Action>(mod.Subscribe);
-        this["track"] = new Func<object, Action>(item => LuaValues.UnwrapAdapter(item) is IDisposable registration
+        this["track"] = new Func<object, Action>(item => LuaBindings.UnwrapAdapter(item) is IDisposable registration
             ? mod.Track(registration.Dispose)
             : throw new ArgumentException("track expects a disposable registration"));
         this["callback"] = new Func<object, object, Delegate>((delegateType, function) =>
@@ -38,7 +38,7 @@ internal sealed class LuaGlobals : LuaGlobal
             var type = LuaReading.TypeOf(delegateType, "callback");
             if (!type.IsSubclassOf(typeof(MulticastDelegate)) || type.GetMethod("Invoke")!.ReturnType != typeof(void))
                 throw new ArgumentException("callback expects a delegate type that returns void");
-            return LuaDelegates.CreateHandler(type, arguments => mod.InvokeHandler(function, arguments));
+            return mod.Bindings.CreateHandler(type, arguments => mod.InvokeHandler(function, arguments));
         });
         this["require"] = new Func<string, object?>(mod.Require);
         // Keep the argument list in Lua until the SDK can format values or assign them to typed parameters.
@@ -50,7 +50,7 @@ internal sealed class LuaGlobals : LuaGlobal
     }
 
     internal object Callback(Action<object?[]> action)
-        => LuaDelegates.Invoke(_forward, new Receiver(action))!;
+        => _mod.Bindings.Invoke(_forward, new Receiver(action))!;
 
     // OnCall receives Lua values, including immutable snapshots and trailing nils. Ordinary CLR
     // object[] parameters would request mutable boxes before the SDK gets to inspect the arguments.
@@ -72,7 +72,7 @@ internal sealed class LuaGlobals : LuaGlobal
         _mod.Declared.FirstOrDefault(d => d.Type != null && d.Name == name);
 
     internal Type? ResolveTypeName(string name) =>
-        GetMemberValue(name, rawGet: true) is null ? _types.Find(name)?.Type ?? Declaration(name)?.Type : null;
+        GetMemberValue(name, rawGet: true) is null ? _types.Find(name, _mod.Bindings)?.Type ?? Declaration(name)?.Type : null;
 
     protected override object? OnIndex(object key)
     {
@@ -81,7 +81,7 @@ internal sealed class LuaGlobals : LuaGlobal
 
         if (name == "services")
             return _services;
-        return (LuaTable?)_types.Find(name) ?? Declaration(name) ?? throw new MissingMemberException(
+        return (LuaTable?)_types.Find(name, _mod.Bindings) ?? Declaration(name) ?? throw new MissingMemberException(
             $"There is no {name}{LuaNames.Closest(name, _types.Names.Concat(Members.Keys))}. A global has to be given a value before it is read.");
     }
 
@@ -97,13 +97,13 @@ internal sealed class LuaGlobals : LuaGlobal
     }
 
     private static LuaTable Table(object? value, string function) => value as LuaTable
-        ?? throw new ArgumentException($"{function} takes a table or a list, got {LuaValues.Shown(value)}");
+        ?? throw new ArgumentException($"{function} takes a table or a list, got {LuaBindings.Shown(value)}");
 }
 
 /// <summary>The types of a mod a script requires by its id.</summary>
-internal sealed class LuaModTypes(string id, LuaTypes types) : LuaTable
+internal sealed class LuaModTypes(string id, LuaTypes types, LuaBindings bindings) : LuaTable
 {
-    protected override object OnIndex(object key) => key is string name && types.Find(name) is { } type
+    protected override object OnIndex(object key) => key is string name && types.Find(name, bindings) is { } type
         ? type
         : throw new MissingMemberException($"{id} has no public type {key}{LuaNames.Closest(key as string, types.Names)}");
 }

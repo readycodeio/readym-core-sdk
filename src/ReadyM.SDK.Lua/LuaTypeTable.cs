@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Reflection;
 using Neo.IronLua;
 
@@ -10,17 +9,15 @@ namespace ReadyM.SDK.Lua;
 /// </summary>
 internal sealed class LuaTypeTable : LuaTable, IReflectableType
 {
-    private static readonly ConcurrentDictionary<Type, LuaTypeTable> All = new();
+    private readonly LuaBindings _bindings;
 
     private readonly Type? _catalog;
 
-    internal LuaTypeTable(Type type, Type? catalog = null) => (Type, _catalog) = (type, catalog);
+    internal LuaTypeTable(LuaBindings bindings, Type type, Type? catalog) => (_bindings, Type, _catalog) = (bindings, type, catalog);
 
     public Type Type { get; }
 
     TypeInfo IReflectableType.GetTypeInfo() => Type.GetTypeInfo();
-
-    public static LuaTypeTable Of(Type type) => All.GetOrAdd(type, one => new LuaTypeTable(one));
 
     public override string ToString() => Type.Name;
 
@@ -31,11 +28,11 @@ internal sealed class LuaTypeTable : LuaTable, IReflectableType
             throw new InvalidOperationException($"{Type.Name} is {(Type.IsEnum ? "an enum: take one of its values" : Type.IsInterface ? "a service: use services[Type]" : "abstract")}, so it cannot be called");
 
         if (args is [LuaTable members] && members.GetType() == typeof(LuaTable))
-            return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, Type), Type));
+            return new LuaResult(_bindings.ToLua(_bindings.FromTable(members, Type), Type));
         if (args is null or [] && Type.IsValueType)
-            return new LuaResult(LuaValues.ToLua(Activator.CreateInstance(Type), Type));
+            return new LuaResult(_bindings.ToLua(Activator.CreateInstance(Type), Type));
 
-        return new LuaResult(LuaCall.Invoke(Type.Name, Type.GetConstructors(), null, args ?? [])[0]);
+        return new LuaResult(_bindings.CallClr(Type.Name, Type.GetConstructors(), null, args ?? [])[0]);
     }
 
     protected override object? OnIndex(object key)
@@ -43,22 +40,22 @@ internal sealed class LuaTypeTable : LuaTable, IReflectableType
         if (key is not string name)
             throw Missing(key);
         if (_catalog != null)
-            return Of(_catalog)[name];
+            return _bindings.TypeTable(_catalog)[name];
         if (Type.IsEnum)
-            return Enum.TryParse(Type, name, out var value) && Enum.GetNames(Type).Contains(name) ? LuaValues.ToLua(value, Type) : throw Missing(name);
+            return Enum.TryParse(Type, name, out var value) && Enum.GetNames(Type).Contains(name) ? _bindings.ToLua(value, Type) : throw Missing(name);
 
         const BindingFlags shared = BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
         if (Type.GetNestedType(name) is { } nested)
-            return Of(nested);
+            return _bindings.TypeTable(nested);
         if (Type.GetField(name, shared) is { } field)
-            return LuaValues.ToLua(field.GetValue(null), field.FieldType);
+            return _bindings.ToLua(field.GetValue(null), field.FieldType);
         if (Type.GetProperty(name, shared) is { } property)
-            return LuaValues.ToLua(property.GetValue(null, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
+            return _bindings.ToLua(property.GetValue(null, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
 
         var methods = Type.GetMethods(shared).Where(method => method.Name == name).ToList();
         return methods.Count == 0
             ? throw Missing(name)
-            : new LuaBoundMethod(Type, name, [], methods);
+            : new LuaBoundMethod(_bindings, Type, name, [], methods);
     }
 
     protected override bool OnNewIndex(object key, object value)

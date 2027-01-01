@@ -3,6 +3,7 @@ using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Components;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.Lua;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 using ReadyM.SDK.Tests.Client.Fixtures;
@@ -96,6 +97,57 @@ public class EntityHandlerRegistryTests : ClientSdkTest
         container.RegisterSingleton<EntityHandlerRegistry>();
         register(container);
         return container;
+    }
+
+    [Fact]
+    public void Lua_shape_handlers_run_in_shape_order_until_the_mod_stops()
+    {
+        var log = new Log();
+        using var container = With(services =>
+        {
+            services.RegisterSingleton<CreateHandlerRegistration>(new Created("watch create", false, log));
+            services.RegisterSingleton<DeleteHandlerRegistration>(new Deleted("watch delete", false, log));
+        });
+        var handle = Stamped();
+        EntityHandlerRegistry registry;
+        using (var mod = new LuaMod("Hooks", AppContext.BaseDirectory, new LuaTypes([typeof(Stamped).Assembly]), new FailOnErrorLogger()))
+        {
+            mod.Globals["record"] = new Action<string>(log.Entries.Add);
+            var shape = new LuaShape("Stamped", true, []) { Type = typeof(Stamped), Bindings = mod.Bindings };
+            shape["OnCreated"] = mod.RunForTests("return function(self) self.Mark = 17 record('create') end")[0];
+            shape["OnDeleted"] = mod.RunForTests("return function(self) assert(self.Mark == 17) record('delete') end")[0];
+            mod.Declared.Add(shape);
+            mod.Bind(shape);
+            mod.Register<EntityHandlerRegistryTests>(container);
+            registry = container.Resolve<EntityHandlerRegistry>();
+            registry.RunCreateHandlers(handle);
+            registry.Deleting(handle);
+        }
+        registry.RunCreateHandlers(handle);
+        registry.Deleting(handle);
+
+        Assert.Equal(["create", "watch create", "watch delete", "delete", "watch create", "watch delete"], log.Entries);
+    }
+
+    [Fact]
+    public void Failed_registration_detaches_already_registered_shape_handlers()
+    {
+        using var container = With(_ => { });
+        using var mod = new LuaMod("Hooks", AppContext.BaseDirectory, new LuaTypes([typeof(Stamped).Assembly]), new FailOnErrorLogger());
+        var first = new LuaShape("Stamped", true, []) { Type = typeof(Stamped), Bindings = mod.Bindings };
+        var second = new LuaShape("Wanderer", false, []) { Type = typeof(Wanderer), Bindings = mod.Bindings };
+        var calls = 0;
+        mod.Globals["record"] = new Action(() => calls++);
+        first["OnCreated"] = mod.RunForTests("return function(self) record() end")[0];
+        second["OnCreated"] = 42;
+        mod.Declared.AddRange([first, second]);
+        mod.Bind(first);
+        mod.Bind(second);
+
+        Assert.Throws<ArgumentException>(() => mod.Register<EntityHandlerRegistryTests>(container));
+        container.Resolve<EntityHandlerRegistry>().RunCreateHandlers(Stamped());
+        Assert.Equal(0, calls);
+        Assert.Empty(mod.Bindings.Shapes);
     }
 
     [Fact]

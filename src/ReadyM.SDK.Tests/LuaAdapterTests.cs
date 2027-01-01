@@ -125,7 +125,7 @@ public sealed class LuaAdapterTests
         using (var mod = new LuaMod("Hooks", AppContext.BaseDirectory, new LuaTypes([typeof(EventContext).Assembly]),
             Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, client: true))
         {
-            mod.Globals["hooks"] = new LuaObject(listener);
+            mod.Globals["hooks"] = new LuaObject(mod.Bindings, listener);
             mod.RunForTests("""
                 local called = false
                 local subscription = hooks:Subscribe(callback(clr.System.Action, function() called = true end))
@@ -147,7 +147,7 @@ public sealed class LuaAdapterTests
         var listener = new Listener();
         using (var mod = new LuaMod("Hooks", AppContext.BaseDirectory, new LuaTypes([typeof(EventContext).Assembly]), log, client: true))
         {
-            mod.Globals["hooks"] = new LuaObject(listener);
+            mod.Globals["hooks"] = new LuaObject(mod.Bindings, listener);
             mod.RunForTests("""
                 local handler = callback(clr.System.Action, function() error("failed during registration") end)
                 stop = track(hooks:Subscribe(handler))
@@ -192,7 +192,7 @@ public sealed class LuaAdapterTests
         var handler = new Transport();
         var rpc = new LuaRpc("Results", new LuaTable
         {
-            ["Winner"] = new LuaMessage(LuaDirection.ServerToClient, null, [LuaTypeTable.Of(typeof(PlayerId))]),
+            ["Winner"] = new LuaMessage(LuaDirection.ServerToClient, null, [mod.Bindings.TypeTable(typeof(PlayerId))]),
         });
         rpc.Bind(mod, handler);
         mod.Globals["rpc"] = rpc;
@@ -239,11 +239,12 @@ public sealed class LuaAdapterTests
     public void Reflected_values_match_native_keys_and_keep_existing_boxes_distinct()
     {
         using var lua = new Neo.IronLua.Lua();
+        var bindings = new LuaBindings(lua, new LuaMods());
         var env = lua.CreateEnvironment();
         var source = new Source();
-        env["adapter"] = new LuaObject(source);
+        env["adapter"] = new LuaObject(bindings, source);
         env["direct"] = source;
-        env["context"] = LuaValues.ToLua(Event(7), typeof(EventContext));
+        env["context"] = bindings.ToLua(Event(7), typeof(EventContext));
         var result = env.DoChunk("""
             local hits = { [context.Origin] = 10 }
             local found, id = adapter:TryRead()
@@ -273,7 +274,7 @@ public sealed class LuaAdapterTests
                 return hits[ctx.Origin]
             end
             """, "events.lua")[0];
-        var count = (Func<EventContext, int>)LuaDelegates.Create(typeof(Func<EventContext, int>), callback);
+        var count = (Func<EventContext, int>)new LuaBindings(lua, new LuaMods()).Create(typeof(Func<EventContext, int>), callback);
         Assert.Equal(1, count(Event(7)));
         Assert.Equal(1, count(Event(9)));
         Assert.Equal(2, count(Event(7)));
@@ -303,8 +304,9 @@ public sealed class LuaAdapterTests
     public void List_iteration_preserves_value_keys_and_zero_based_indexes()
     {
         using var lua = new Neo.IronLua.Lua();
+        var bindings = new LuaBindings(lua, new LuaMods());
         var env = lua.CreateEnvironment();
-        env["adapter"] = new LuaObject(new Source());
+        env["adapter"] = new LuaObject(bindings, new Source());
         env.DoChunk("""
             local ids = adapter.Ids
             assert(#ids == 2 and ids[2] == nil)
