@@ -7,8 +7,8 @@ using ReadyM.Api.Mapping.Tags;
 namespace ReadyM.Api.Mapping.Events;
 
 /// <remarks>
-/// An ECS handler always runs on the ECS thread: at once when the game reports an event there, and on the next ECS
-/// tick when it reports it from any other thread.
+/// An ECS handler always runs on the ECS thread: at once when the event is reported while that thread runs what was
+/// scheduled for it, and otherwise on the next ECS tick, so never inside the query loop of a system that reported it.
 /// </remarks>
 internal class MappedEventManager(
     DataSideChannel sideChannel,
