@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Neo.IronLua;
+using ReadyM.SDK.Services;
 
 namespace ReadyM.SDK.Lua;
 
@@ -40,7 +41,7 @@ internal sealed class LuaMembers
     // Of the SDK's and the mods', for as long as the process lives
     private static readonly ConcurrentDictionary<Assembly, IReadOnlyList<MethodInfo>> Added = new()
     {
-        [typeof(LuaMembers).Assembly] = [typeof(LuaAdditions).GetMethod(nameof(LuaAdditions.Has))!],
+        [typeof(LuaMembers).Assembly] = typeof(LuaAdditions).GetMethods(BindingFlags.Public | BindingFlags.Static),
     };
 
     private readonly ConcurrentDictionary<string, IReadOnlyList<MethodInfo>> _methods = new(StringComparer.Ordinal);
@@ -54,8 +55,6 @@ internal sealed class LuaMembers
 
     public Type Type { get; }
 
-    internal EventInfo? Event(string name) => Value(name) as EventInfo;
-
     public static LuaMembers Of(Type type) => All.GetOrAdd(type, one => new LuaMembers(one));
 
     /// <summary>What the assembly's static classes add to other types. A type looked at before is looked at again.</summary>
@@ -65,7 +64,7 @@ internal sealed class LuaMembers
             Added.GetOrAdd(assembly, static one =>
                 [.. one.GetExportedTypes().Where(type => type is { IsAbstract: true, IsSealed: true, IsGenericTypeDefinition: false })
                     .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)).Where(IsAdded)]);
-        // Native CLR values use the same registered extension methods as legacy SDK adapters.
+        // Make the same extensions available on native CLR values and callback payloads.
         foreach (var method in Added.Values.SelectMany(methods => methods).Where(method => method.IsDefined(typeof(ExtensionAttribute))))
             LuaType.RegisterMethodExtension(method);
         All.Clear();
@@ -80,7 +79,7 @@ internal sealed class LuaMembers
             case FieldInfo field:
                 return LuaValues.ToLua(field.GetValue(target), field.FieldType);
             case EventInfo raised:
-                return new LuaObject(new LuaEventOf(target, raised));
+                return new LuaEventOf(target, raised);
         }
 
         if (AddedMethods("get_" + name) is [var getter, ..])
@@ -121,10 +120,10 @@ internal sealed class LuaMembers
         LuaValues.Set(target, member, value);
     }
 
-    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, LuaMod? owner = null)
+    public object? Call(object target, string name, object?[] arguments, Type[]? types = null)
     {
         if (Methods(name) is { Count: > 0 } own)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, owner: owner));
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types));
         if (AddedMethods(name) is { Count: > 0 } added)
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types));
         if (types is { Length: > 0 })
@@ -208,4 +207,17 @@ internal sealed record LuaEventOf(object Target, EventInfo Raised);
 public static class LuaAdditions
 {
     public static bool Has(this Enum value, Enum flag) => value.HasFlag(flag);
+
+    // Script services share a CLR type. Their service key identifies each declaration.
+    public static void Enable(this IServices services, LuaTable service)
+        => Board(services).Request(LuaService.KeyOf(service), true);
+
+    public static void Disable(this IServices services, LuaTable service)
+        => Board(services).Request(LuaService.KeyOf(service), false);
+
+    public static bool IsEnabled(this IServices services, LuaTable service)
+        => Board(services).IsEnabled(LuaService.KeyOf(service));
+
+    private static ServiceSwitchboard Board(IServices services) => services as ServiceSwitchboard
+        ?? throw new InvalidOperationException("Script services require the SDK service switchboard.");
 }

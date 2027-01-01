@@ -58,6 +58,11 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
+        _environment["gameEvents"] = new LuaTable
+        {
+            ["On"] = new LuaSelection(value => new Func<object, object, LuaTable?, Action>(
+                (stage, function, options) => On(value, stage, function, options)))
+        };
         _environment["entityEvents"] = new LuaTable
         {
             ["OnCreated"] = EntityEvent(created: true),
@@ -81,6 +86,7 @@ public sealed class LuaMod : IDisposable
         _environment["List"] = new Func<object, LuaContainer>(element => new(LuaReading.Reference(element, "List")));
         _environment["Dictionary"] = new Func<object, object, LuaContainer>((key, value) =>
             new(LuaReading.Reference(value, "Dictionary value"), LuaReading.Reference(key, "Dictionary key")));
+        _environment["GameEvent"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("GameEvent", LuaReading.Event(name, options)));
         _environment["NetworkedEvent"] = new Func<string, LuaTable, LuaEvent>((name, options) => Declare("NetworkedEvent", LuaReading.Event(name, options)));
         _environment["Enum"] = new Func<string, LuaTable, LuaEnum>((name, values) => Declare("Enum", new LuaEnum(name, values)));
     }
@@ -114,7 +120,7 @@ public sealed class LuaMod : IDisposable
     /// <typeparam name="TMod">That entry, a type no other mod has.</typeparam>
     public void Register<TMod>(IDependencyRegistrar services)
     {
-        foreach (var type in LuaMods.NetworkedEvents())
+        foreach (var type in LuaMods.GameEvents())
             _handlers[type] = LuaGenerics.RegisterHandlers<TMod>(services, type, this);
     }
 
@@ -151,7 +157,6 @@ public sealed class LuaMod : IDisposable
         }
     }
 
-    internal bool IsClient => _client;
     internal LuaTable Globals => _environment;
 
     internal string Directory => _folder;
@@ -211,8 +216,20 @@ public sealed class LuaMod : IDisposable
         foreach (var handlers in _handlers.Values)
             handlers.Clear();
         foreach (var stop in _subscriptions.ToArray())
-            stop();
+            ReleaseSubscription(stop);
         _subscriptions.Clear();
+    }
+
+    private void ReleaseSubscription(Action stop)
+    {
+        try
+        {
+            stop();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[{Mod}] failed to release a subscription during shutdown.", Id);
+        }
     }
 
     public void Dispose()
@@ -223,25 +240,17 @@ public sealed class LuaMod : IDisposable
 
     internal T Resolve<T>() => Started(_services).Resolve<T>();
 
-    /// <summary>The C# object of a service, by its type.</summary>
-    internal object? Inject(object service)
+    internal object? Resolve(object key)
     {
-        if (service is LuaService own && _own.GetValueOrDefault(own.Key.Name) == own)
-            return own;
-        var type = LuaReading.TypeOf(service, "inject");
+        var services = Started(_services);
+        if (key is LuaService script)
+            return _own.GetValueOrDefault(script.Key.Name) == script ? script
+                : throw new ArgumentException("This service belongs to another mod.");
+        var type = LuaReading.TypeOf(key, "services");
         if (type == typeof(LuaSeeding))
-        {
-            Started(_services);
             return _seeding ?? throw new InvalidOperationException("Seeding runs on the server");
-        }
-        if (type == typeof(IServices))
-            return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
-        if (typeof(IEntitiesBase).IsAssignableFrom(type))
-            throw new ArgumentException("Use services[Entities] instead of inject(Entities).");
-        var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
-            Started(_services), [], types: [type])[0];
-        return instance is LuaObject wrapped ? wrapped.WithOwner(this)
-            : instance is null ? null : new LuaObject(instance, this);
+        return typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!
+            .MakeGenericMethod(type).Invoke(services, System.Reflection.BindingFlags.DoNotWrapExceptions, null, null, null);
     }
 
     internal void Print(LogLevel level, object?[] values)
@@ -304,8 +313,12 @@ public sealed class LuaMod : IDisposable
     /// <returns>A function that takes it off again.</returns>
     internal Action Subscribe(object target, object function)
     {
-        if (LuaValues.Unwrap(target) is not LuaEventOf { Target: var instance, Raised: var raised })
-            throw new ArgumentException($"subscribe takes a C# object's event, such as events.OnPlayerConnected, got {LuaValues.Shown(target)}");
+        var (instance, raised) = target switch
+        {
+            Neo.IronLua.LuaEvent { Instance: { } source } member when member.Type.GetEvent(member.Name) is { } info => (source, info),
+            LuaEventOf contract => (contract.Target, contract.Raised),
+            _ => throw new ArgumentException($"subscribe takes a C# object's event, such as events.OnPlayerConnected, got {LuaValues.Shown(target)}"),
+        };
         if (!Neo.IronLua.Lua.RtInvokeable(function))
             throw new ArgumentException($"subscribe to {raised.Name} takes a function, got {LuaValues.Shown(function)}");
 
@@ -313,7 +326,7 @@ public sealed class LuaMod : IDisposable
         {
             try
             {
-                LuaDelegates.Invoke(function, arguments);
+                InvokeHandler(function, arguments);
             }
             catch (Exception ex)
             {
@@ -346,6 +359,13 @@ public sealed class LuaMod : IDisposable
 
     internal Action Track(Action detach)
     {
+        // A synchronous callback can stop the mod before registration returns.
+        if (_detached)
+        {
+            ReleaseSubscription(detach);
+            return static () => { };
+        }
+
         void Stop()
         {
             if (_subscriptions.Remove(Stop))
@@ -353,14 +373,6 @@ public sealed class LuaMod : IDisposable
         }
         _subscriptions.Add(Stop);
         return Stop;
-    }
-
-    internal object? SpecialMember(object target, string name)
-    {
-        if (target is INetworkedEvents && name == "On")
-            return new LuaSelection(value => new Func<object, object, LuaTable?, Action>(
-                (stage, function, options) => On(value, stage, function, options)));
-        return null;
     }
 
     private LuaSelection EntityEvent(bool created) => new(value => new Func<object, Action>(function =>
@@ -395,6 +407,7 @@ public sealed class LuaMod : IDisposable
 
     private Action On(object networkEvent, object stage, object function, LuaTable? options)
     {
+        Started(_services);
         var type = LuaReading.TypeOf(networkEvent, "On");
         if (!_handlers.TryGetValue(type, out var handlers))
             throw new ArgumentException($"{type.Name} is no networked event");

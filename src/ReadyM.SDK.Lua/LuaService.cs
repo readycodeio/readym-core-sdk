@@ -67,13 +67,6 @@ internal sealed class LuaService(LuaMod mod, string name, LuaTable? options) : L
         if (_started)
             CallHook("Stop");
     }
-
-    internal static LuaTable Switches(ServiceSwitchboard board) => new()
-    {
-        ["Enable"] = new LuaSelection(value => new Action(() => board.Request(KeyOf(value), true))),
-        ["Disable"] = new LuaSelection(value => new Action(() => board.Request(KeyOf(value), false))),
-        ["IsEnabled"] = new LuaSelection(value => new Func<bool>(() => board.IsEnabled(KeyOf(value)))),
-    };
 }
 
 /// <summary>Bracket selection for helpers that can also take a script declaration.</summary>

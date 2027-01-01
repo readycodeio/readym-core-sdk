@@ -12,6 +12,13 @@ internal sealed class LuaGlobals : LuaGlobal
     private readonly LuaMod _mod;
     private readonly LuaTypes _types;
     private readonly object _forward;
+    private readonly ServiceLookup _services;
+
+    // Static keys compile to Resolve<T>(). Aliases, imported types and script services use the same syntax.
+    private sealed class ServiceLookup(LuaMod mod) : LuaTable
+    {
+        protected override object? OnIndex(object key) => mod.Resolve(key);
+    }
 
     public LuaGlobals(Neo.IronLua.Lua lua, LuaMod mod, LuaTypes types) : base(lua)
     {
@@ -20,7 +27,19 @@ internal sealed class LuaGlobals : LuaGlobal
         this["ModDirectory"] = mod.Directory;
         this["Config"] = new Func<LuaTable, LuaTable>(defaults => LuaConfig.Read(mod.Directory, defaults));
         this["Service"] = new Func<string, LuaTable?, LuaService>(mod.Service);
-        this["inject"] = new Func<object, object?>(mod.Inject);
+        _services = new ServiceLookup(mod);
+        this["subscribe"] = new Func<object, object, Action>(mod.Subscribe);
+        this["track"] = new Func<object, Action>(item => LuaValues.UnwrapAdapter(item) is IDisposable registration
+            ? mod.Track(registration.Dispose)
+            : throw new ArgumentException("track expects a disposable registration"));
+        this["callback"] = new Func<object, object, Delegate>((delegateType, function) =>
+        {
+            LuaMod.CheckFunction(function);
+            var type = LuaReading.TypeOf(delegateType, "callback");
+            if (!type.IsSubclassOf(typeof(MulticastDelegate)) || type.GetMethod("Invoke")!.ReturnType != typeof(void))
+                throw new ArgumentException("callback expects a delegate type that returns void");
+            return LuaDelegates.CreateHandler(type, arguments => mod.InvokeHandler(function, arguments));
+        });
         this["require"] = new Func<string, object?>(mod.Require);
         // Keep the argument list in Lua until the SDK can format values or assign them to typed parameters.
         _forward = DoChunk("return function(target) return function(...) target(...) end end", "sdk-callback.lua")[0];
@@ -60,6 +79,8 @@ internal sealed class LuaGlobals : LuaGlobal
         if (key is not string name)
             return base.OnIndex(key);
 
+        if (name == "services")
+            return _services;
         return (LuaTable?)_types.Find(name) ?? Declaration(name) ?? throw new MissingMemberException(
             $"There is no {name}{LuaNames.Closest(name, _types.Names.Concat(Members.Keys))}. A global has to be given a value before it is read.");
     }

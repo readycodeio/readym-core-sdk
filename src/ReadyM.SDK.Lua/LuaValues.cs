@@ -70,7 +70,7 @@ internal static class LuaValues
     /// <summary>A value a script passes, as the type a parameter or a member has.</summary>
     /// <exception cref="ArgumentException">A table names a member the type does not have, or gives it the wrong value.</exception>
     /// <exception cref="InvalidOperationException">A text is too long for the type.</exception>
-    public static bool TryConvert(object? value, Type target, out object? converted, LuaMod? owner = null)
+    public static bool TryConvert(object? value, Type target, out object? converted)
     {
         converted = value = target == typeof(LuaTable) ? value : Unwrap(value);
         var type = Nullable.GetUnderlyingType(target) ?? target;
@@ -81,7 +81,7 @@ internal static class LuaValues
 
         if (typeof(Delegate).IsAssignableFrom(type) && Neo.IronLua.Lua.RtInvokeable(value))
         {
-            converted = LuaDelegates.Create(type, value, owner);
+            converted = LuaDelegates.Create(type, value);
             return true;
         }
 

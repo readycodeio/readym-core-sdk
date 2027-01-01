@@ -9,7 +9,7 @@ namespace ReadyM.SDK.Lua;
 internal static class LuaCall
 {
     public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
-        object? self = null, Type[]? types = null, LuaMod? owner = null)
+        object? self = null, Type[]? types = null)
     {
         string? refusal = null;
         // Only a call in the final argument position supplies all of its results.
@@ -43,11 +43,7 @@ internal static class LuaCall
 
         // Delegate ranking and generic inference to NeoLua. Preserve Lua integers until binding.
         var signatures = candidates.OfType<MethodInfo>().ToArray();
-        // A client subscription needs an owner-bound callback and disposal on unload.
-        // Prepare its delegate through the same path as a single registration overload.
-        var registrations = owner != null && signatures.All(method => method.ReturnType == typeof(IDisposable)
-            && method.GetParameters().Any(p => typeof(Delegate).IsAssignableFrom(p.ParameterType)));
-        if (!registrations && signatures.Length > 0 && (signatures.Length > 1 || signatures[0].ContainsGenericParameters))
+        if (signatures.Length > 0 && (signatures.Length > 1 || signatures[0].ContainsGenericParameters))
         {
             var methods = new LuaOverloadedMethod(instance, signatures);
             var result = (LuaResult)Neo.IronLua.Lua.RtInvoke(methods, [.. arguments.Select(arg =>
@@ -65,16 +61,8 @@ internal static class LuaCall
         {
             if (method is MethodInfo { ReturnType: { IsByRefLike: true } stack })
                 refusal = $"it returns a {stack.Name}, which a script cannot hold";
-            else if (Prepare(method, arguments, owner) is { } passed)
-            {
-                var results = Invoke(method, instance, passed);
-                // Client registrations such as key binds return a removable subscription.
-                if (owner != null && method is MethodInfo info && info.ReturnType == typeof(IDisposable)
-                    && passed.Any(p => p is Delegate) && results is [var returned]
-                    && LuaValues.UnwrapAdapter(returned) is IDisposable subscription)
-                    owner.Track(subscription.Dispose);
-                return results;
-            }
+            else if (Prepare(method, arguments) is { } passed)
+                return Invoke(method, instance, passed);
         }
 
         throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
@@ -95,7 +83,7 @@ internal static class LuaCall
     public static object? ToLua(IReadOnlyList<object?> results)
         => results is [var only] ? only : new LuaResult([.. results]);
 
-    private static object?[]? Prepare(MethodBase overload, object?[] arguments, LuaMod? owner)
+    private static object?[]? Prepare(MethodBase overload, object?[] arguments)
     {
         var parameters = overload.GetParameters();
         var given = parameters.Where(parameter => !parameter.IsOut).ToList();
@@ -115,7 +103,7 @@ internal static class LuaCall
                 continue;
             }
 
-            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position], owner))
+            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position]))
                 return null;
         }
 

@@ -10,6 +10,7 @@ internal sealed class LuaDefinitions
     private static readonly string[] Constructors = ["ClientToServer", "ClientToClients", "ServerToClient", "List", "Dictionary"];
     private readonly StringBuilder _output = new();
     private SdkMetadata _sdk = null!;
+    private int _eventArity;
 
     public string Render(SdkMetadata sdk)
     {
@@ -19,14 +20,24 @@ internal sealed class LuaDefinitions
             ---@meta
             -- Generated from SDK metadata for Lua Language Server. Do not execute.
 
-            ---@class __ReadyMService<T>
+            ---@class __ReadyMShape<T,V>
 
-            ---@class __ReadyMShape<T>
+            ---@param registration any A CLR IDisposable to release when the mod stops.
+            ---@return fun()
+            function track(registration) end
 
-            ---@generic T
-            ---@param service __ReadyMService<T>
-            ---@return T
-            function inject(service) end
+            ---@type any CLR namespaces are resolved dynamically.
+            clr = nil
+
+            ---@class __ReadyMEventOptions
+            ---@field After? string
+            ---@field SkipOnRaisingClient? boolean
+
+            ---@class __ReadyMGameEvents
+            ---@field On __ReadyMGameHandlers
+
+            ---@type __ReadyMGameEvents
+            gameEvents = {}
 
             ---@generic T
             ---@param defaults T
@@ -50,23 +61,32 @@ internal sealed class LuaDefinitions
             ModDirectory = ""
 
             """);
+        Subscriptions();
         foreach (var global in Declarations)
             _output.AppendLine($"---@param name string\n---@param options table\n---@return table\nfunction {global}(name, options) end\n");
         foreach (var global in Constructors)
             _output.AppendLine($"---@return table\nfunction {global}(...) end\n");
-        if (sdk.Types.ContainsKey("ServerEvents"))
+        var seeding = sdk.Types.ContainsKey("ServerEvents");
+        if (seeding)
         {
             _output.AppendLine("---@class __ReadyMSeeding");
             foreach (var kind in new[] { "World", "Dimension", "Area", "Cell" })
                 Field("On" + kind, $"fun(self:__ReadyMSeeding, handler:fun(shape:{kind})):fun()");
-            _output.AppendLine("\n---@type __ReadyMService<__ReadyMSeeding>\nSeeding = {}\n");
+            _output.AppendLine("\n---@class __ReadyMType_Seeding\nSeeding = {}\n");
         }
         var shapes = sdk.Types.Where(p => Shape(p.Value)).ToArray();
         _output.AppendLine("---@class __ReadyMServices");
+        if (seeding) Field($"[{Token("Seeding")}]", "__ReadyMSeeding");
         foreach (var (name, type) in sdk.Types)
             if (type.TypeKind == TypeKind.Interface && !Reserved(name))
                 Field($"[{Token(name)}]", name);
         _output.AppendLine("\n---@type __ReadyMServices\nservices = {}\n");
+
+        _output.AppendLine("---@class __ReadyMGameHandlers");
+        foreach (var (name, type) in sdk.Types)
+            if (type.TypeKind == TypeKind.Struct && type.AllInterfaces.Any(i => i.Name == "INetworkedEvent"))
+                Field($"[{Token(name)}]", $"fun(stage:Stage, handler:fun(event:{name}, context:EventContext), options?:__ReadyMEventOptions):fun()");
+        _output.AppendLine();
 
         if (shapes.Length != 0) Queries(shapes);
         foreach (var (name, type) in sdk.Types)
@@ -94,10 +114,8 @@ internal sealed class LuaDefinitions
             }
             // LuaLS infers generic arguments from a direct type, but loses them through inheritance.
             // Keep the nominal token too so indexers and static catalog members still resolve.
-            if (type.TypeKind == TypeKind.Interface && name != "Entities")
-                _output.AppendLine($"---@type __ReadyMService<{name}>|{token}");
-            else if (Shape(type))
-                _output.AppendLine($"---@type __ReadyMShape<{name}>|{token}");
+            if (Shape(type))
+                _output.AppendLine($"---@type __ReadyMShape<{name},{View(name)}>|{token}");
             // A service may also carry static catalog fields. An empty table would claim to initialize them.
             var initializer = sdk.Catalogs.ContainsKey(name) ? "nil" : "{}";
             _output.AppendLine($"{name} = {initializer}\n");
@@ -109,20 +127,68 @@ internal sealed class LuaDefinitions
         type.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IArchetypeQueryable");
 
     private static bool Reserved(string name) => Declarations.Contains(name) || Constructors.Contains(name) ||
-        name is "Service" or "services" or "entityEvents" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding";
+        name is "Service" or "services" or "entityEvents" or "gameEvents" or "subscribe" or "track" or "callback" or "clr" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding";
 
     private static string Token(string name) => "__ReadyMType_" + name;
+
+    private void Subscriptions()
+    {
+        foreach (var (name, type) in _sdk.Types)
+        {
+            // callback() requires void, and LuaDelegates passes each argument through object storage.
+            if (type.DelegateInvokeMethod is not { ReturnsVoid: true } invoke ||
+                invoke.Parameters.Any(p => p.RefKind != RefKind.None || p.Type.IsRefLikeType ||
+                    p.Type.TypeKind is TypeKind.Pointer or TypeKind.FunctionPointer))
+                continue;
+            var signature = LuaNames.Signature(invoke, _sdk, null, false, delegateSignature: true);
+            _output.AppendLine($"---@overload fun(delegateType:{Token(name)}, handler:{signature}):{signature}");
+        }
+        _output.AppendLine("""
+            ---@param delegateType any Void CLR delegate with by-value inputs.
+            ---@param handler function
+            ---@return function
+            function callback(delegateType, handler) end
+
+            """);
+
+        // LuaLS can infer callback parameters individually, but not a whole delegate
+        // signature from a generic argument. Lua reads missing arguments as nil.
+        _eventArity = _sdk.Types.Values.SelectMany(t => t.GetMembers().OfType<IEventSymbol>())
+            .Where(e => !e.IsStatic && Visible(e))
+            .Select(e => (e.Type as INamedTypeSymbol)?.DelegateInvokeMethod?.Parameters.Length ?? 0)
+            .Append(1).Max();
+        var types = Enumerable.Range(1, _eventArity).Select(i => $"T{i}").ToArray();
+        var arguments = types.Select((type, i) => $"arg{i + 1}:{type}");
+        _output.AppendLine($"---@class __ReadyMEvent<{string.Join(",", types)}>\n");
+        _output.AppendLine($"---@generic {string.Join(", ", types)}");
+        _output.AppendLine($"---@param event __ReadyMEvent<{string.Join(",", types)}>");
+        _output.AppendLine($"---@param handler fun({string.Join(", ", arguments)})");
+        _output.AppendLine("---@return fun()\nfunction subscribe(event, handler) end\n");
+    }
+
+    private string View(string shape) =>
+        _sdk.Types.TryGetValue(shape + "View", out var view) && view.IsRefLikeType &&
+        view.GetMembers("Keep").OfType<IMethodSymbol>().Any(m =>
+            SymbolEqualityComparer.Default.Equals(m.ReturnType, _sdk.Types[shape]))
+            ? view.Name : shape;
 
     private void Queries(KeyValuePair<string, INamedTypeSymbol>[] shapes)
     {
         // The plugin calls this helper only in LuaLS's copy of a multi-shape query.
         _output.AppendLine("""
-            ---@generic A, B
+            ---@generic A, B, X, Y
             ---@param entities Entities
-            ---@param first __ReadyMShape<A>
-            ---@param second __ReadyMShape<B>
-            ---@return fun():A,B
+            ---@param first __ReadyMShape<A,X>
+            ---@param second __ReadyMShape<B,Y>
+            ---@return fun():X,Y
             function __readymQueryPair(entities, first, second) end
+
+            ---@generic A, B, X, Y
+            ---@param entities Entities
+            ---@param first __ReadyMShape<A,X>
+            ---@param second __ReadyMShape<B,Y>
+            ---@return fun():A,B
+            function __readymEntityPair(entities, first, second) end
 
             """);
         var scopes = shapes.Where(p => p.Value.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IScope"))
@@ -133,13 +199,14 @@ internal sealed class LuaDefinitions
                 m.ReturnType is INamedTypeSymbol query && query.GetMembers("InDimension").Any(Visible));
         foreach (var (name, _) in shapes)
         {
+            var view = View(name);
             var scoped = "__ReadyMScopedQuery_" + name;
-            _output.AppendLine($"---@class {scoped}\n---@overload fun():{name}");
+            _output.AppendLine($"---@class {scoped}\n---@overload fun():{view}");
             Field("Entities", $"fun(self:{scoped}):fun():{name}");
             _output.AppendLine();
 
             var query = "__ReadyMQuery_" + name;
-            _output.AppendLine($"---@class {query}\n---@overload fun():{name}");
+            _output.AppendLine($"---@class {query}\n---@overload fun():{view}");
             Field("Entities", $"fun(self:{query}):fun():{name}");
             Field("InScope", $"fun(self:{query}, within:__ReadyMScope):{scoped}");
             if (hasInDimension)
@@ -207,8 +274,9 @@ internal sealed class LuaDefinitions
                     Add(property.Name, LuaNames.Type(property.Type, _sdk), property);
                     break;
                 case IEventSymbol { Type: INamedTypeSymbol { DelegateInvokeMethod: { } invoke } } raised when !shared:
-                    var handler = LuaNames.Signature(invoke, _sdk, null, false, delegateSignature: true);
-                    Add(raised.Name, $"fun(self:{owner}, handler:{handler}):fun()", raised);
+                    var parameters = invoke.Parameters.Select(p => LuaNames.Type(p.Type, _sdk))
+                        .Concat(Enumerable.Repeat("nil", Math.Max(0, _eventArity - invoke.Parameters.Length)));
+                    Add(raised.Name, $"__ReadyMEvent<{string.Join(",", parameters)}>", raised);
                     break;
                 case IMethodSymbol { MethodKind: MethodKind.Ordinary } method
                     when method.Name is not ("Equals" or "GetHashCode" or "GetType" or "ToString"):
@@ -230,6 +298,12 @@ internal sealed class LuaDefinitions
         }
         foreach (var group in methods.GroupBy(m => m.Method.Name))
         {
+            if (!shared && owner == "Services" && group.Key is "Enable" or "Disable" or "IsEnabled")
+            {
+                var result = group.Key == "IsEnabled" ? ":boolean" : "";
+                Add(group.Key, $"fun(self:Services, service:table){result}", group.First().Method);
+                continue;
+            }
             var signatures = group.SelectMany(m => LuaNames.MethodSignatures(m.Method, _sdk, shared ? null : owner, m.Extension))
                 .Distinct().Order(StringComparer.Ordinal).ToArray();
             Add(group.Key, signatures.Length == 1 ? signatures[0] : "(" + string.Join(")|(", signatures) + ")", group.First().Method);

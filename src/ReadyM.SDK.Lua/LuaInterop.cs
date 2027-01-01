@@ -7,11 +7,8 @@ namespace ReadyM.SDK.Lua;
 /// <summary>A script's function as a delegate of any type. It gets as many of the arguments as it names.</summary>
 internal static class LuaDelegates
 {
-    public static Delegate Create(Type type, object function, LuaMod? owner = null)
+    public static Delegate Create(Type type, object function)
     {
-        if (owner != null && type.GetMethod("Invoke")!.ReturnType == typeof(void))
-            return CreateHandler(type, args => owner.InvokeHandler(function, args));
-
         var (signature, parameters, values) = Signature(type);
         var result = Expression.Call(
             typeof(LuaDelegates).GetMethod(nameof(Call), BindingFlags.NonPublic | BindingFlags.Static)!,

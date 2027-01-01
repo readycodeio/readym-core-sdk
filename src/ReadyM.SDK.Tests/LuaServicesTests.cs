@@ -16,6 +16,34 @@ public sealed class ServerLuaServicesTests : ServerSdkTest
     [Fact]
     public void Server_resolves_the_server_contract() => ServiceLookup.Verify(Container, Entities, "server");
 
+    [Fact]
+    public void Service_aliases_return_the_same_instance_and_there_is_no_second_lookup_API()
+    {
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        Assert.Null(mod.Globals.GetMemberValue("inject", rawGet: true));
+        var values = mod.RunForTests("""
+            local token = Entities
+            local function resolve(key) return services[key] end
+            return services[Entities], services[token], resolve(Entities)
+            """);
+        Assert.Equal(3, values.Count);
+        Assert.All(values.Values, value => Assert.Same(Entities, value));
+    }
+
+    [Fact]
+    public void Script_services_use_the_same_lookup_and_can_be_switched_by_instance()
+    {
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        var values = mod.RunForTests("""
+            local clock = Service("Clock")
+            local control = services[Services]
+            control:Disable(clock)
+            return services[clock], clock, control:IsEnabled(clock)
+            """);
+        Assert.Same(values[1], values[0]);
+        Assert.True((bool)values[2]); // Requests take effect at the next switch phase.
+    }
+
     public sealed class Region(Server.Fixtures.TestArea area)
     {
         public Server.Fixtures.TestArea Area => area;
@@ -291,7 +319,7 @@ internal static class ServiceLookup
     internal static LuaMod Start<T>(IDependencyResolver services, T entities, string side) where T : class, IEntitiesBase
     {
         var mod = new LuaMod("Queries", Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
-            new LuaTypes([typeof(T).Assembly, typeof(ServiceLookup).Assembly]), new FailOnErrorLogger(), client: side == "client");
+            new LuaTypes([typeof(T).Assembly, typeof(IServices).Assembly, typeof(ServiceLookup).Assembly]), new FailOnErrorLogger(), client: side == "client");
         mod.Start(services, side);
         return mod;
     }

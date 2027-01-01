@@ -28,7 +28,7 @@ internal sealed class LuaTypeTable : LuaTable, IReflectableType
     protected override LuaResult OnCall(object[] args)
     {
         if (Type.IsEnum || Type.IsAbstract)
-            throw new InvalidOperationException($"{Type.Name} is {(Type.IsEnum ? "an enum: take one of its values" : Type.IsInterface ? "a service: inject it" : "abstract")}, so it cannot be called");
+            throw new InvalidOperationException($"{Type.Name} is {(Type.IsEnum ? "an enum: take one of its values" : Type.IsInterface ? "a service: use services[Type]" : "abstract")}, so it cannot be called");
 
         if (args is [LuaTable members] && members.GetType() == typeof(LuaTable))
             return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, Type), Type));

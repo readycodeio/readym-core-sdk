@@ -5,11 +5,9 @@ using Neo.IronLua;
 
 namespace ReadyM.SDK.Lua;
 
-/// <summary>Adapter for SDK service hooks and generated shape members. Ordinary values go straight to NeoLua.</summary>
-internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contract = null) : DynamicObject, IEnumerable
+/// <summary>Exposes a public contract or generated shape members for a callback payload. Service lookups return the original CLR instance.</summary>
+internal sealed class LuaObject(object value, Type? contract = null) : DynamicObject, IEnumerable
 {
-    internal LuaObject WithOwner(LuaMod mod) => new(value, mod, contract);
-
     internal object Value => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
 
     public override string ToString() => value.ToString() ?? "";
@@ -21,7 +19,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contra
     public override bool TryGetMember(GetMemberBinder binder, out object? result)
     {
         var target = Value;
-        result = owner?.SpecialMember(target, binder.Name) ?? LuaMembers.Of(contract ?? target.GetType()).Get(target, binder.Name);
+        result = LuaMembers.Of(contract ?? target.GetType()).Get(target, binder.Name);
         return true;
     }
 
@@ -36,9 +34,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contra
     {
         var target = Value;
         var members = LuaMembers.Of(contract ?? target.GetType());
-        result = owner is not null && args is [var function] && members.Event(binder.Name) is { } raised
-            ? owner.Subscribe(new LuaEventOf(target, raised), function!)
-            : members.Call(target, binder.Name, args ?? [], owner: owner is { IsClient: true } ? owner : null);
+        result = members.Call(target, binder.Name, args ?? []);
         return true;
     }
 }

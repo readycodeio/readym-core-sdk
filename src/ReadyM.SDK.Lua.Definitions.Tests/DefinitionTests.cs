@@ -27,6 +27,34 @@ public sealed class DefinitionTests : IDisposable
     private static string Generate(params string[] roots) => new LuaDefinitions().Render(SdkMetadata.Read(roots, []));
 
     [Fact]
+    public void Game_events_expose_partial_properties_and_keep_the_former_declaration_and_policy()
+    {
+        var sdk = Build("Game", """
+            public enum Replication { OwnershipBased }
+            [System.Obsolete] public enum Policy { SubjectOwner }
+            public interface INetworkedEvent {}
+            public interface IGameEvents { void Raise<T>(T change) where T : struct, INetworkedEvent; }
+            public partial struct HealthChangedEvent : INetworkedEvent {
+                public partial float Amount { get; set; }
+            }
+            public partial struct HealthChangedEvent {
+                private float amount;
+                public partial float Amount { get => amount; set => amount = value; }
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("function GameEvent(name, options) end", result);
+        Assert.Contains("function NetworkedEvent(name, options) end", result);
+        Assert.DoesNotContain("\nNetworkedEvent = ", result);
+        Assert.Contains("---@field OwnershipBased Replication", result);
+        Assert.Contains("---@field SubjectOwner Policy", result);
+        Assert.Contains("---@field Raise fun(self:GameEvents, change:any)", result);
+        Assert.Contains("---@class HealthChangedEvent\n---@field Amount number", result);
+        Assert.Contains("---@field [__ReadyMType_HealthChangedEvent] fun(stage:Stage, handler:fun(event:HealthChangedEvent, context:EventContext), options?:__ReadyMEventOptions):fun()", result);
+        Assert.Contains("---@type __ReadyMGameEvents\ngameEvents = {}", result);
+    }
+
+    [Fact]
     public void Trailing_out_parameters_form_an_additional_result_signature()
     {
         var sdk = Build("Outputs", """
@@ -90,8 +118,26 @@ public sealed class DefinitionTests : IDisposable
         Assert.Contains("---@class Queries\n---@field [__ReadyMType_Npc] __ReadyMQuery_Npc\n", result);
         Assert.Contains("---@class __ReadyMQuery_Npc\n---@overload fun():Npc\n", result);
         Assert.Contains("---@field [__ReadyMType_Npc] fun(self:any):Npc\n", result);
-        Assert.DoesNotContain("__ReadyMService<Entities>", result);
+        Assert.DoesNotContain("__ReadyMService<", result);
         Assert.DoesNotContain("__ReadyMAdapter", result);
+    }
+
+    [Fact]
+    public void Bare_queries_offer_the_generated_view_while_Entities_returns_handles()
+    {
+        var sdk = Build("Views", """
+            public interface IEntities {}
+            namespace ReadyM.SDK.Archetypes {
+                public interface IArchetypeQueryable {}
+                public struct Npc : IArchetypeQueryable {}
+                public readonly ref struct NpcView { public Npc Keep() => default; }
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("---@class __ReadyMQuery_Npc\n---@overload fun():NpcView\n", result);
+        Assert.Contains("---@class __ReadyMScopedQuery_Npc\n---@overload fun():NpcView\n", result);
+        Assert.Contains("---@field Entities fun(self:__ReadyMQuery_Npc):fun():Npc\n", result);
+        Assert.Contains("---@field Keep fun(self:NpcView):Npc\n", result);
     }
 
     [Fact]
@@ -127,7 +173,49 @@ public sealed class DefinitionTests : IDisposable
         Assert.DoesNotContain("---@field [__ReadyMType_EntityId]", result);
         Assert.Contains("---@type __ReadyMServices\nservices = {}", result);
         Assert.Equal(1, result.Split("\nservices = ").Length - 1);
-        Assert.Contains("function inject(service) end", result);
+        Assert.DoesNotContain("function inject(", result);
+    }
+
+    [Fact]
+    public void Service_tokens_cover_arbitrary_interfaces_and_the_service_controller()
+    {
+        var sdk = Build("Interfaces", """
+            public interface IStorage { bool Ready { get; } }
+            public interface IServices { void Enable<T>(); void Disable<T>(); bool IsEnabled<T>(); }
+            """);
+        var result = Generate(sdk);
+        Assert.Contains("---@field [__ReadyMType_Storage] Storage\n", result);
+        Assert.Contains("---@field Enable fun(self:Services, service:table)", result);
+        Assert.Contains("---@field Disable fun(self:Services, service:table)", result);
+        Assert.Contains("---@field IsEnabled fun(self:Services, service:table):boolean", result);
+        Assert.DoesNotContain("---@field Enable fun(self:Services)", result);
+    }
+
+    [Fact]
+    public void Client_callbacks_and_registrations_have_lifetime_helpers()
+    {
+        var sdk = Build("ReadyM.SDK.Client", "public delegate void Handler(string data);");
+        string result = Generate(sdk);
+        Assert.Contains("---@return fun()\nfunction track(registration) end", result);
+        Assert.Contains("function callback(delegateType, handler) end", result);
+        Assert.Contains("---@overload fun(delegateType:__ReadyMType_Handler, handler:fun(data:string)):fun(data:string)", result);
+    }
+
+    [Fact]
+    public void Callback_only_advertises_void_delegates_with_ordinary_inputs()
+    {
+        var sdk = Build("CallbackContracts", """
+            public delegate void Notify(int value);
+            public delegate bool Predicate(int value);
+            public delegate void Edit(ref int value);
+            public delegate void Produce(out int value);
+            public delegate void Read(in int value);
+            public delegate void View(System.Span<int> values);
+            """);
+        string result = Generate(sdk);
+        var overload = Assert.Single(result.Split('\n'), line => line.StartsWith("---@overload fun(delegateType:"));
+        Assert.Contains("__ReadyMType_Notify,", overload);
+        Assert.Contains("---@class __ReadyMType_Predicate", result);
     }
 
     [Fact]
@@ -137,6 +225,7 @@ public sealed class DefinitionTests : IDisposable
             public interface IBase { int Count { get; } }
             public interface IItems : IBase {
                 event System.Action<int, string> Added;
+                event System.Action<int> Removed;
                 string? Search(int id);
             }
             public static class Items {
@@ -153,7 +242,10 @@ public sealed class DefinitionTests : IDisposable
         Assert.Equal(1, result.Split("\nItems = ").Length - 1);
         Assert.Contains("---@field Count integer", result);
         Assert.Contains("---@field Gold integer", result);
-        Assert.Contains("---@field Added fun(self:Items, handler:fun(", result);
+        Assert.Contains("---@field Added __ReadyMEvent<integer,string>", result);
+        Assert.Contains("---@field Removed __ReadyMEvent<integer,nil>", result);
+        Assert.Contains("---@param handler fun(arg1:T1, arg2:T2)", result);
+        Assert.Contains("function subscribe(event, handler) end", result);
         Assert.Contains("---@field Contains fun(self:Items, key:string):boolean", result);
         Assert.Contains("---@field Search fun(self:Items, id:integer):string|nil", result);
         Assert.DoesNotContain("PrivateThing", result);
@@ -264,6 +356,8 @@ public sealed class DefinitionTests : IDisposable
         var server = Build("ReadyM.SDK.Server", "public interface IServerEvents {}");
         var client = Build("ReadyM.SDK.Client", "public interface IClientEvents {}");
         Assert.DoesNotContain("ClientEvents", Generate(server));
+        Assert.Contains("---@field [__ReadyMType_Seeding] __ReadyMSeeding", Generate(server));
+        Assert.DoesNotContain("Seeding", Generate(client));
         Assert.DoesNotContain("ServerEvents", Generate(client));
         Assert.Throws<InvalidOperationException>(() => Generate(server, client));
     }
