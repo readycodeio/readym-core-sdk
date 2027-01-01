@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using DryIoc;
 using Microsoft.Extensions.Logging;
 
@@ -68,31 +69,42 @@ internal abstract class DependencyContainerBase : IDependencyContainer, IDisposa
     private static IfAlreadyRegistered? RegistrationMode(bool replace)
         => replace ? IfAlreadyRegistered.Replace : null;
 
+    /// <summary>Starts the mod side's hosted services, the SDK's <see cref="IHostedService"/>.</summary>
     public void StartHostedServices()
+        => StartEach<IHostedService>(service => service.OnScopeStart());
+
+    /// <summary>
+    /// Starts the core's hosted services, Microsoft's <see cref="Microsoft.Extensions.Hosting.IHostedService"/>, as the
+    /// relay core's host starts its own. The container disposes them; nothing calls their StopAsync.
+    /// </summary>
+    public void StartCoreHostedServices()
+        => StartEach<Microsoft.Extensions.Hosting.IHostedService>(service => service.StartAsync(CancellationToken.None).GetAwaiter().GetResult());
+
+    private void StartEach<TService>(Action<TService> start)
     {
         Container = Container.WithNoMoreRegistrationAllowed();
 
         var logger = Container.Resolve<ILogger<DependencyContainerBase>>();
 
         var hostedServices = Container.GetServiceRegistrations()
-            .Where(r => typeof(IHostedService).IsAssignableFrom(r.Factory.ImplementationType ?? r.ServiceType))
+            .Where(r => typeof(TService).IsAssignableFrom(r.Factory.ImplementationType ?? r.ServiceType))
             .Where(r => r.Factory.Reuse is null or SingletonReuse)
             .OrderBy(r => r.FactoryRegistrationOrder)
             .GroupBy(r => r.FactoryRegistrationOrder, (_, r) => r.First());
 
         // One instance can sit behind several registrations, as a mod's RPC handlers do when it also registers them as
         // the API they implement. Started twice, they would subscribe to their messages twice.
-        var started = new List<IHostedService>();
+        var started = new List<TService>();
 
         foreach (var r in hostedServices)
         {
-            var service = (IHostedService)Container.Resolve(r.ServiceType, r.OptionalServiceKey);
+            var service = (TService)Container.Resolve(r.ServiceType, r.OptionalServiceKey);
 
             if (started.Any(other => ReferenceEquals(other, service)))
                 continue;
 
             started.Add(service);
-            service.OnScopeStart();
+            start(service);
             logger.LogDebug("Started hosted service: {ServiceType}", r.ServiceType.FullName);
         }
     }
