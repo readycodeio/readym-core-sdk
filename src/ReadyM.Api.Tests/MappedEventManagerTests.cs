@@ -11,12 +11,15 @@ using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Mapping.Policies.Event;
 using ReadyM.Api.Mapping.Policies.Event.Common;
 using ReadyM.Api.Mapping.Tags;
+using ReadyM.Api.Tests.Async;
 using ReadyM.Api.Tests.TestEvents;
 
 namespace ReadyM.Api.Tests;
 
 public class MappedEventManagerTests
 {
+    private readonly CapturingLogger _log = new();
+
     private class TestEventsRegistration : INativeComponentRegistration
     {
         public void Register(INativeComponentRegistry registry)
@@ -55,7 +58,7 @@ public class MappedEventManagerTests
         var loggerFactory = LoggerFactory.Create(builder => { builder.AddConsole(); });
         container.RegisterInstance(loggerFactory);
         container.Register(typeof(ILogger<>), typeof(Logger<>), ifAlreadyRegistered: IfAlreadyRegistered.Replace);
-        container.RegisterInstance(loggerFactory.CreateLogger("Tests"));
+        container.RegisterInstance<ILogger>(_log);
 
         container.Register<INativeComponentRegistration, TestEventsRegistration>();
 
@@ -355,8 +358,11 @@ public class MappedEventManagerTests
         var raw = deleted.RawEntity;
         deleted.DeleteEntity();
 
+        // An actor without an entity is reported by the game side when it raises the event, an entity that is gone is an error here
         Assert.False(ask(default));
+        Assert.Empty(_log.Entries);
         Assert.False(ask(raw));
+        Assert.Equal(LogLevel.Error, Assert.Single(_log.Entries).Level);
 
         // The same id, which another entity has by now
         Assert.Equal(raw.Id, world.CreateEntity().Id);

@@ -5,6 +5,7 @@ using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Helpers;
+using ReadyM.Api.Mapping.Events;
 using ReadyM.Api.Mapping.Policies.Data;
 using ReadyM.Api.Mapping.Policies.Event;
 using ReadyM.Api.Mapping.Tags;
@@ -114,12 +115,8 @@ internal class NativeMappingPolicyDirectory(
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        var entity = world.GetEntityByRawEntity(context);
-        if (entity.IsNull)
-        {
-            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+        if (!world.TryGetEventContext(context, eventId, type, logger, out var entity))
             return false;
-        }
 
         return ForEvent<Entity>(type).CanGameEventNotifyEcs(entity);
     }
@@ -142,12 +139,8 @@ internal class NativeMappingPolicyDirectory(
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        var entity = world.GetEntityByRawEntity(context);
-        if (entity.IsNull)
-        {
-            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+        if (!world.TryGetEventContext(context, eventId, type, logger, out var entity))
             return false;
-        }
 
         return ForEvent<Entity>(type).CanEcsInvokeGameEvent(entity);
     }
@@ -170,12 +163,8 @@ internal class NativeMappingPolicyDirectory(
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        var entity = world.GetEntityByRawEntity(context);
-        if (entity.IsNull)
-        {
-            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+        if (!world.TryGetEventContext(context, eventId, type, logger, out var entity))
             return false;
-        }
 
         return ForEvent<Entity>(type).CanGameEventRunLocally(entity);
     }
