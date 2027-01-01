@@ -41,17 +41,17 @@ public sealed class LuaEnum : LuaDeclared
     internal string[] Names { get; }
 }
 
-/// <summary>A networked event.</summary>
+/// <summary>A game event.</summary>
 public sealed class LuaEvent : LuaDeclared
 {
-    internal LuaEvent(string name, EventScope scope, Policy policy, IReadOnlyList<LuaMember> members) : base(name)
-        => (Scope, Policy, Fields) = (scope, policy, members);
+    internal LuaEvent(string name, EventScope scope, Replication replication, IReadOnlyList<LuaMember> members) : base(name)
+        => (Scope, Replication, Fields) = (scope, replication, members);
 
     internal object? Reject { get; init; }
 
     internal EventScope Scope { get; }
 
-    internal Policy Policy { get; }
+    internal Replication Replication { get; }
 
     internal IReadOnlyList<LuaMember> Fields { get; }
 }
@@ -94,7 +94,9 @@ internal static class LuaReading
 
     public static LuaEvent Event(string name, LuaTable options)
     {
-        Options(name, options, "Scope", "Policy", "Reject", "Fields", "Subject", "Target", "Area", "Cell");
+        Options(name, options, "Scope", "Replication", "Policy", "Reject", "Fields", "Subject", "Target", "Area", "Cell");
+        if (options["Replication"] != null && options["Policy"] != null)
+            throw new ArgumentException($"{name}: specify either Replication or the legacy Policy option, not both");
         var roles = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var role in new[] { "Subject", "Target", "Area", "Cell" })
         {
@@ -109,7 +111,8 @@ internal static class LuaReading
             throw new ArgumentException($"event {name}: {unknown} is not one of its fields");
 
         return new LuaEvent(name, Named<EventScope>(options["Scope"], $"event {name}: scope"),
-            Named<Policy>(options["Policy"], $"event {name}: policy"), members)
+            options["Policy"] is { } policy ? LegacyReplication(name, policy)
+                : Named<Replication>(options["Replication"], $"event {name}: replication"), members)
         {
             Reject = options["Reject"] switch
             {
@@ -119,6 +122,19 @@ internal static class LuaReading
             },
         };
     }
+
+    // The old Policy values have different ordinals from Replication.
+#pragma warning disable CS0618
+    private static Replication LegacyReplication(string name, object value)
+        => Named<Policy>(value, $"event {name}: policy") switch
+        {
+            Policy.Anyone => Replication.Anyone,
+            Policy.SubjectOwner => Replication.OwnershipBased,
+            Policy.AreaMaster or Policy.CellMaster => Replication.MasterClientBased,
+            Policy.ServerAuthoritative => Replication.ServerAuthoritative,
+            _ => throw new ArgumentException($"{name}: unsupported event policy {value}"),
+        };
+#pragma warning restore CS0618
 
     public static LuaShape Shape(string name, LuaTable options, bool mixin)
     {

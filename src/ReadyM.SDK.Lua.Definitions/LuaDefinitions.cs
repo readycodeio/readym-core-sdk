@@ -6,7 +6,7 @@ namespace ReadyM.SDK.Lua.Definitions;
 /// <summary>LuaLS metadata for one SDK side. Type tokens are distinct from the instances a mod operates on.</summary>
 internal sealed class LuaDefinitions
 {
-    private static readonly string[] Declarations = ["Archetype", "Mixin", "Struct", "NetworkedEvent", "Enum", "Rpc"];
+    private static readonly string[] Declarations = ["Archetype", "Mixin", "Struct", "GameEvent", "NetworkedEvent", "Enum", "Rpc"];
     private static readonly string[] Constructors = ["ClientToServer", "ClientToClients", "ServerToClient", "List", "Dictionary"];
     private readonly StringBuilder _output = new();
     private SdkMetadata _sdk = null!;

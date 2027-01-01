@@ -94,7 +94,7 @@ public static class LuaMods
     }
 
     /// <summary>Every networked event of the SDK's and of the mods', once all of them are loaded.</summary>
-    internal static IEnumerable<Type> NetworkedEvents()
+    internal static IEnumerable<Type> GameEvents()
     {
         var sdk = typeof(INetworkedEvent).Assembly;
         return AssemblyLoadContext.GetLoadContext(typeof(LuaMods).Assembly)!.Assemblies

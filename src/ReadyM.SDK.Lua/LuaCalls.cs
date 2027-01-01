@@ -24,7 +24,7 @@ internal static class LuaGenerics
     private static ILuaEventHandlers RegisterEventHandlers<T, TMod>(IDependencyRegistrar services, LuaMod mod) where T : struct, INetworkedEvent
     {
         var handlers = new LuaEventHandlers<T, TMod>(mod);
-        services.RegisterSingleton<INetworkedEventHandlers<T>, LuaEventHandlers<T, TMod>>(handlers);
+        services.RegisterSingleton<IGameEventHandlers<T>, LuaEventHandlers<T, TMod>>(handlers);
         return handlers;
     }
 
