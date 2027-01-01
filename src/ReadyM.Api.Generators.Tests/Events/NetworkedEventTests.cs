@@ -1339,7 +1339,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     [Fact]
     public void The_contract_carries_the_events_code()
         => Assert.Contains(
-            "        => NetworkedEventManifest.HitEventCode + NetworkedEventManifest.Offset;",
+            "        => global::Other.Common.NetworkedEventManifest.HitEventCode + global::Other.Common.NetworkedEventManifest.Offset;",
             Generated(RunCommon()));
 
     [Fact]

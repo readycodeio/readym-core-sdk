@@ -277,7 +277,7 @@ internal static class {{ArchetypeNames.ViewOf(model.Symbol)}}Of
         }
 
         if (own is not null)
-            foreach (var forward in model.Forwards)
+            foreach (var forward in model.Forwards.Where(forward => writes || forward.Changes is null))
                 AccessorEmitter.ForwardedFromChunk(sb, forward, model.QualifiedAccessors, own.Field);
 
         foreach (var computed in model.Computed)
@@ -286,6 +286,10 @@ internal static class {{ArchetypeNames.ViewOf(model.Symbol)}}Of
 
         foreach (var (include, forward) in model.FlattenedForwards())
         {
+            // As with a value, a view that does not write has nothing that changes a collection
+            if (!writes && forward.Changes is not null)
+                continue;
+
             var slot = slots.FirstOrDefault(candidate =>
                 !candidate.IsMarker && candidate.Include?.TypeName == include.TypeName);
 

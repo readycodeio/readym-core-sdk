@@ -4,6 +4,8 @@ using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Archetypes;
+
 namespace ReadyM.Api.Generators;
 
 [Generator]
@@ -11,67 +13,23 @@ internal class DeriveJsonSerializableGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var codeProvider = context.SyntaxProvider
-            .CreateSyntaxProvider(Predicate, Transform);
+        var codeProvider = context.SyntaxProvider.ForAttributeWithMetadataName(
+            "ReadyM.Api.Serialization.DeriveJsonSerializableAttribute",
+            static (node, _) => node is TypeDeclarationSyntax,
+            static (syntax, _) => Transform((INamedTypeSymbol)syntax.TargetSymbol));
 
-        var desc = new DiagnosticDescriptor(
-            "RC001",
-            "TextSerializable Generator Exception",
-            "Exception while generating `{0}`",
-            "Generator",
-            DiagnosticSeverity.Error,
-            isEnabledByDefault: true
-        );
-
-        context.RegisterSourceOutput(codeProvider, (spc, nameAndContent) =>
-        {
-            if (nameAndContent.Exc == null)
-            {
-                spc.AddSource($"{nameAndContent.Name}.g.cs", nameAndContent.Code);
-            }
-            else
-            {
-                var diag = Diagnostic.Create(
-                    desc,
-                    Location.None,
-                    nameAndContent.Name
-                );
-                spc.ReportDiagnostic(diag);
-                spc.AddSource($"{nameAndContent.Name}.g.cs",
-                    $"""
-/* Error!
-{nameAndContent.Exc}
-*/
-""");
-            }
-        });
+        context.RegisterSourceOutput(codeProvider, static (spc, generated) => spc.AddSource(generated.HintName, generated.Code));
     }
 
-    private bool Predicate(SyntaxNode syntaxNode, CancellationToken ct)
+    private static (string HintName, string Code) Transform(INamedTypeSymbol symbol)
     {
-        return syntaxNode is TypeDeclarationSyntax { AttributeLists.Count: > 0 } typeDecl &&
-               // typeDecl.Modifiers.Any(m => m.Text == "partial") &&
-               typeDecl.AttributeLists
-                   .SelectMany(a => a.Attributes)
-                   .Any(attr => attr.Name is IdentifierNameSyntax { Identifier.Text: "DeriveJsonSerializable" });
-    }
-
-    private (string Name, string Code, Exception? Exc) Transform(GeneratorSyntaxContext context, CancellationToken ct)
-    {
-        var node = context.Node;
-
-        var model = context.SemanticModel.Compilation.GetSemanticModel(node.SyntaxTree);
-        var symbol = model.GetDeclaredSymbol(node) as INamedTypeSymbol;
-
         var mode = AttributeUtils.GetAttribute<byte>(symbol, "DeriveJsonSerializableAttribute", "mode", (1 << 0) | (1 << 2));
         var mapSettings = DeriveUtils.GetMapSettings(mode);
-        
-        var name = symbol!.Name;
         var source = GenerateTextSerializableImpl(symbol, mapSettings);
-        return (name, source, null);
+        return (ArchetypeNames.HintOf(symbol, "JsonSerializable"), source);
     }
 
-    private bool IsTextSerializable(ITypeSymbol type)
+    private static bool IsTextSerializable(ITypeSymbol type)
     {
         const string attributeFullName = "ReadyM.Api.Serialization.DeriveJsonSerializableAttribute";
         return type
@@ -79,9 +37,9 @@ internal class DeriveJsonSerializableGenerator : IIncrementalGenerator
             .Any(attr => attr.AttributeClass?.ToDisplayString() == attributeFullName);
     }
 
-    private string GenerateTextSerializableImpl(INamedTypeSymbol symbol, DeriveMapSettings mapSettings)
+    private static string GenerateTextSerializableImpl(INamedTypeSymbol symbol, DeriveMapSettings mapSettings)
     {
-        var info = DeriveUtils.GetTargetInfo(false, symbol, false, false, mapSettings);
+        var info = DeriveUtils.GetTargetInfo(false, symbol, false, false, mapSettings, DeriveFormat.Json);
 
         var sb = new StringBuilder();
 

@@ -1,15 +1,9 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
-using System.Linq;
-using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using ReadyM.Api.Generators.Derive.CSharp;
-using ReadyM.Api.Generators.Derive.CSharp.ConflictResolution;
-using ReadyM.Api.Generators.Derive.CSharp.FieldSupport;
-using static ReadyM.Api.Generators.DeriveCSharpUtils;
+using ReadyM.Api.Generators.Archetypes;
 
 namespace ReadyM.Api.Generators;
 
@@ -17,30 +11,24 @@ namespace ReadyM.Api.Generators;
 [SuppressMessage("MicrosoftCodeAnalysisDesign", "RS1032:Define diagnostic message correctly")]
 internal sealed class DeriveINetworkedComponentGenerator : IIncrementalGenerator
 {
-    public struct TransformResult(
-        string genName,
-        string genCode,
-        string? errorMessage,
-        Exception? exception)
+    private struct TransformResult(string hintName, string code, Exception? exception)
     {
-        public string GenName { get; private set; } = genName;
-        public string GenCode { get; private set; } = genCode;
-        public string? ErrorMessage { get; private set; } = errorMessage;
-        public Exception? Exception { get; private set; } = exception;
+        public string HintName { get; } = hintName;
+        public string Code { get; } = code;
+        public Exception? Exception { get; } = exception;
 
-        public static TransformResult Success(string genName, string genCode)
-            => new(genName, genCode, null, null);
-        public static TransformResult Failure(string errorMessage)
-            => new(string.Empty, string.Empty, errorMessage, null);
-        public static TransformResult FatalError(Exception? exception = null)
-            => new(string.Empty, string.Empty, null, exception);
+        public static TransformResult Success(string hintName, string code)
+            => new(hintName, code, null);
+        public static TransformResult FatalError(Exception exception)
+            => new(string.Empty, string.Empty, exception);
     }
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var codeProvider = context.SyntaxProvider.CreateSyntaxProvider(
-            predicate: Predicate,
-            transform: Transform);
+        var codeProvider = context.SyntaxProvider.ForAttributeWithMetadataName(
+            "ReadyM.Api.Multiplayer.Generators.DeriveINetworkedComponentAttribute",
+            static (node, _) => node is TypeDeclarationSyntax,
+            Transform);
 
         context.RegisterSourceOutput(
             codeProvider,
@@ -61,53 +49,20 @@ internal sealed class DeriveINetworkedComponentGenerator : IIncrementalGenerator
 
                     return;
                 }
-                else if (!string.IsNullOrEmpty(result.ErrorMessage))
-                {
-                    spc.ReportDiagnostic(Diagnostic.Create(
-                        new DiagnosticDescriptor(
-                            id: "DNC002",
-                            title: $"{nameof(DeriveINetworkedComponentGenerator)} generator failed",
-                            messageFormat: "Source generator failed: {0}",
-                            category: "Generator",
-                            defaultSeverity: DiagnosticSeverity.Error,
-                            isEnabledByDefault: true),
-                        Location.None,
-                        result.ErrorMessage));
 
-                    return;
-                }
-
-                spc.AddSource($"{result.GenName}.g.cs", result.GenCode);
+                spc.AddSource(result.HintName, result.Code);
             });
     }
 
-    private bool Predicate(SyntaxNode syntaxNode, CancellationToken cancellationToken)
-    {
-        if (cancellationToken.IsCancellationRequested)
-            return false;
-
-        if (syntaxNode is not StructDeclarationSyntax { AttributeLists.Count: > 0 } structDecl)
-            return false;
-
-        var attributes = structDecl.AttributeLists.SelectMany(static x => x.Attributes).ToList();
-        return attributes.Any(x => x.Name is IdentifierNameSyntax { Identifier.Text: "DeriveINetworkedComponent" or "DeriveINetworkedComponentAttribute" });
-    }
-
-    private TransformResult Transform(
-        GeneratorSyntaxContext context,
-        CancellationToken ct)
+    private static TransformResult Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
         try
         {
-            if (ct.IsCancellationRequested)
-                return default;
+            var symbol = (INamedTypeSymbol)context.TargetSymbol;
+            var targetModel = DeriveComponentUtils.GetTargetModel(symbol, context.SemanticModel.Compilation);
 
-            var symbol = DeriveUtils.GetTargetSymbol(context, ct);
-            var targetModel = DeriveComponentUtils.GetTargetModel(false, symbol, context);
-            var genCode = ReplicatedComponentEmitter.Emit(targetModel);
-            var genName = $"{DeriveUtils.GetGeneratedFileName(symbol)}";
-
-            return TransformResult.Success(genName, genCode);
+            return TransformResult.Success(
+                ArchetypeNames.HintOf(symbol, "NetworkedComponent"), ReplicatedComponentEmitter.Emit(targetModel));
         }
         catch (Exception ex)
         {

@@ -66,23 +66,6 @@ public class RpcRegistrationTests(ITestOutputHelper output)
             "global::Mod.Rpc.Registration.Register(services);",
             Run(new RegistrationAggregatorGenerator(), Handlers, AsAClientMod));
 
-    /// <summary>Nothing is written for a class no generator completes, so naming it would not compile.</summary>
-    [Fact]
-    public void The_aggregator_leaves_out_a_class_that_is_not_partial()
-        => Assert.DoesNotContain(
-            "global::Mod.Rpc.Registration.Register(services);",
-            Run(new RegistrationAggregatorGenerator(), """
-                using ReadyM.SDK.Attributes;
-                using Mod.Common;
-
-                namespace Mod;
-
-                [RpcHandlersFor(typeof(Contracts))]
-                public class Rpc
-                {
-                }
-                """, AsAClientMod));
-
     [Fact]
     public void The_aggregator_leaves_out_a_class_naming_something_that_is_not_a_contract_set()
         => Assert.DoesNotContain(

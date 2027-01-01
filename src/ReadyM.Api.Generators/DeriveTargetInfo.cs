@@ -36,6 +36,9 @@ internal sealed class DeriveTargetInfo(
     public string Name { get; } = name ?? throw new ArgumentNullException(nameof(name));
     public string Namespace { get; } = @namespace ?? throw new ArgumentNullException(nameof(@namespace));
 
+    /// <summary>What a generated part of it has to be declared as.</summary>
+    public string Keyword { get; } = symbol is { IsRecord: true } ? "record struct" : "struct";
+
     private readonly List<DeriveMemberInfo> _members = members != null ? [..members] : throw new ArgumentNullException(nameof(members));
     public IReadOnlyList<DeriveMemberInfo> Members => _members;
     

@@ -53,14 +53,11 @@ internal class GameEventContractGenerator : IIncrementalGenerator
     }
 
     private static bool Predicate(SyntaxNode node, CancellationToken _)
-        => node is StructDeclarationSyntax { AttributeLists.Count: > 0 };
+        => node is StructDeclarationSyntax { AttributeLists.Count: > 0 } or RecordDeclarationSyntax { AttributeLists.Count: > 0 };
 
     private static DeclaredEvent? Transform(GeneratorSyntaxContext context, CancellationToken _)
     {
-        if (context.Node is not StructDeclarationSyntax syntax)
-            return null;
-
-        if (context.SemanticModel.GetDeclaredSymbol(syntax) is not INamedTypeSymbol symbol)
+        if (context.SemanticModel.GetDeclaredSymbol(context.Node) is not INamedTypeSymbol symbol)
             return null;
 
         return DeclarationOf(symbol) is { } declaration ? new DeclaredEvent(symbol, declaration, context.SemanticModel.Compilation) : null;
@@ -85,6 +82,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         if (events.Count == 0)
             return;
 
+        var checkedEvents = new List<(DeclaredEvent Declared, bool DataFits)>();
         var sendable = new List<DeclaredEvent>();
 
         // An event that cannot be sent gets its members and nothing else, rather than taking the rest with it.
@@ -99,21 +97,43 @@ internal class GameEventContractGenerator : IIncrementalGenerator
                 continue;
             }
 
+            if (declared.Symbol.IsRecord)
+            {
+                Report(context, declared.Symbol.Locations.FirstOrDefault(), "NEVT035", "Event is a record",
+                    $"'{declared.Symbol.Name}' is a record, and nothing is generated for one. Declare it as a partial struct.");
+
+                continue;
+            }
+
             var dataFits = ValidateData(context, declared);
             var isSendable = Validate(context, declared) && dataFits;
 
-            EmitEvent(context, declared, isSendable, dataFits);
+            if (events.FirstOrDefault(e => e != declared && e.Symbol.Name == declared.Symbol.Name) is { } other)
+            {
+                Report(context, declared.Symbol.Locations.FirstOrDefault(), "NEVT036", "Two events of one name",
+                    $"'{declared.Symbol.ToDisplayString()}' and '{other.Symbol.ToDisplayString()}' have the same name, and an event's wire code is named after it. Rename one of them.");
+
+                isSendable = false;
+            }
+
+            checkedEvents.Add((declared, dataFits));
 
             if (isSendable)
                 sendable.Add(declared);
         }
+
+        // The events may be in several namespaces, and their codes are all in the one of the first
+        var manifestNamespace = sendable.FirstOrDefault()?.Symbol.ContainingNamespace.ToDisplayString();
+
+        foreach (var (declared, dataFits) in checkedEvents)
+            EmitEvent(context, declared, $"global::{manifestNamespace}.{ManifestClassName}", sendable.Contains(declared), dataFits);
 
         if (sendable.Count == 0)
             return;
 
         EmitManifest(
             context,
-            sendable[0].Symbol.ContainingNamespace.ToDisplayString(),
+            manifestNamespace!,
             sendable[0].Symbol.ContainingAssembly.Name,
             sendable);
 
@@ -210,6 +230,18 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             sendable = false;
         }
 
+        // Only what is sent can say what the event is about or where it goes
+        foreach (var property in declared.Symbol.GetMembers().OfType<IPropertySymbol>())
+        {
+            // A stored one is the error above, and a partial one without a setter does not compile
+            if (declared.Members.Contains(property) || property.IsPartialDefinition || !declared.IsObsolete && IsStored(property))
+                continue;
+
+            foreach (var mark in DeclaredEvent.Marks.Where(mark => DeclaredEvent.IsMarked(property, mark)))
+                Report(context, property.Locations.FirstOrDefault() ?? location, "NEVT037", "Marked member is not sent",
+                    $"'{declared.Symbol.Name}.{property.Name}' is marked [{mark}] and is not one of the event's members, so the mark says nothing. Mark a partial property with {{ get; set; }}.");
+        }
+
         // The rest of the checks ask what these say, and which members are marked
         if (declared.Replication is null || declared.Scope is null || !sendable)
             return false;
@@ -217,6 +249,15 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         if (declared.Subjects.Count > 1)
             Report(context, location, "NEVT005", "Two subjects",
                 $"'{declared.Symbol.Name}' marks {declared.Subjects.Count} members [Subject]. An event is about one entity.");
+
+        foreach (var mark in DeclaredEvent.Marks.Where(mark => mark != "Subject"))
+        {
+            var marked = declared.Members.Count(member => DeclaredEvent.IsMarked(member, mark));
+
+            if (marked > 1)
+                Report(context, location, "NEVT005", $"Two [{mark}] members",
+                    $"'{declared.Symbol.Name}' marks {marked} members [{mark}]. Only one can be it.");
+        }
 
         if (declared.Scope == EventScope.Single && declared.Target is null)
             Report(context, location, "NEVT001", "Missing [Target]",
@@ -415,7 +456,7 @@ internal struct {{declared.Symbol.Name}}Data
             : (field, $"{field} = value");
     }
 
-    private static void EmitEvent(SourceProductionContext context, DeclaredEvent declared, bool sendable, bool dataFits)
+    private static void EmitEvent(SourceProductionContext context, DeclaredEvent declared, string manifest, bool sendable, bool dataFits)
     {
         var ns = declared.Symbol.ContainingNamespace.ToDisplayString();
         var name = declared.Symbol.Name;
@@ -440,7 +481,7 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
         EmitMembers(sb, declared, dataFits);
 
         if (sendable)
-            EmitSending(sb, declared);
+            EmitSending(sb, declared, manifest);
 
         sb.AppendLine("""
 }
@@ -449,21 +490,21 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
         if (sendable)
         {
             sb.AppendLine();
-            EmitContract(sb, declared);
+            EmitContract(sb, declared, manifest);
         }
 
-        context.AddSource($"{declared.Symbol.Name}.GameEvent.g.cs", sb.ToString());
+        context.AddSource(ArchetypeNames.HintOf(declared.Symbol, "GameEvent"), sb.ToString());
     }
 
     /// <summary>What the event's marker interface asks of it.</summary>
-    private static void EmitSending(StringBuilder sb, DeclaredEvent declared)
+    private static void EmitSending(StringBuilder sb, DeclaredEvent declared, string manifest)
     {
         var name = declared.Symbol.Name;
 
         sb.AppendLine($$"""
     /// <summary>This event's code on the wire, once the host has placed its mod's block.</summary>
     public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
-        => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
+        => {{manifest}}.{{name}}Code + {{manifest}}.Offset;
 
     /// <summary>Writes this event's members, in the order they are declared.</summary>
     public void WriteNetwork(NetDataWriter writer, in {{SerializationHelper.NetworkContext}} context)
@@ -511,7 +552,7 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
     }
 
     /// <summary>The event's scope, replication, place members and deserialization, for its coordinator.</summary>
-    private static void EmitContract(StringBuilder sb, DeclaredEvent declared)
+    private static void EmitContract(StringBuilder sb, DeclaredEvent declared, string manifest)
     {
         var name = declared.Symbol.Name;
         var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -528,7 +569,7 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
 {{DeclarationModel.AccessOf(declared.Symbol)}} sealed class {{name}}Contract : {{ContractInterface}}<{{type}}>
 {
     public global::ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode Code
-        => {{ManifestClassName}}.{{name}}Code + {{ManifestClassName}}.Offset;
+        => {{manifest}}.{{name}}Code + {{manifest}}.Offset;
 
     public {{AttributesNamespace}}.EventScope Scope => {{AttributesNamespace}}.EventScope.{{declared.Scope}};
 
@@ -720,10 +761,10 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
             writer.Put((byte)1);
 """);
 
-            if (reject.TypeKind == TypeKind.Enum)
+            if (reject is { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying })
             {
-                sb.AppendLine("""
-            writer.Put((int)given);
+                sb.AppendLine($"""
+            writer.Put(({underlying.ToDisplayString()})given);
 """);
             }
             else if (SerializationHelper.IsINetworkSerializable(reject))
@@ -768,9 +809,7 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
             }
             else
             {
-                var read = reject.TypeKind == TypeKind.Enum
-                    ? $"({named})reader.GetInt()"
-                    : $"reader.Get<{named}>()";
+                var read = reject.TypeKind == TypeKind.Enum ? ReadExpression(reject) : $"reader.Get<{named}>()";
 
                 sb.AppendLine($"""
         => reader.GetByte() == 1 ? {read} : (object?)null;
@@ -928,11 +967,14 @@ public static class {{ManifestClassName}}
                 .Where(p => !p.IsStatic && p.SetMethod is not null && (p.IsPartialDefinition || IsObsolete))];
             DataMembers = [.. Members.Where(m => m.IsPartialDefinition && !(IsObsolete && m.PartialImplementationPart is not null))];
             MembersWithoutField = ExplicitData is { } data ? [.. DataMembers.Where(m => !HasField(data, m, compilation))] : [];
-            Subjects = [.. Members.Where(m => HasAttribute(m, "SubjectAttribute"))];
-            Target = Members.FirstOrDefault(m => HasAttribute(m, "TargetAttribute"));
-            AreaMember = Members.FirstOrDefault(m => HasAttribute(m, "AreaAttribute"));
-            CellMember = Members.FirstOrDefault(m => HasAttribute(m, "CellAttribute"));
+            Subjects = [.. Members.Where(m => IsMarked(m, "Subject"))];
+            Target = Members.FirstOrDefault(m => IsMarked(m, "Target"));
+            AreaMember = Members.FirstOrDefault(m => IsMarked(m, "Area"));
+            CellMember = Members.FirstOrDefault(m => IsMarked(m, "Cell"));
         }
+
+        /// <summary>The attributes that say what a member is to the event.</summary>
+        public static readonly string[] Marks = ["Subject", "Target", "Area", "Cell"];
 
         public INamedTypeSymbol Symbol { get; }
 
@@ -994,8 +1036,8 @@ public static class {{ManifestClassName}}
             _ => null
         };
 
-        private static bool HasAttribute(ISymbol member, string attribute)
-            => member.GetAttributes().Any(a => a.AttributeClass?.Name == attribute);
+        public static bool IsMarked(ISymbol member, string mark)
+            => member.GetAttributes().Any(a => a.AttributeClass?.Name == mark + "Attribute");
     }
 
     /// <summary>Mirrors <c>ReadyM.SDK.Attributes.EventScope</c>, which a generator cannot reference.</summary>

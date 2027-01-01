@@ -6,6 +6,14 @@ using Microsoft.CodeAnalysis;
 
 namespace ReadyM.Api.Generators;
 
+/// <summary>What a struct's members are written to.</summary>
+internal enum DeriveFormat
+{
+    Network,
+    Save,
+    Json
+}
+
 internal static class DeriveUtils
 {
     internal static INamedTypeSymbol GetTargetSymbol(GeneratorSyntaxContext context, CancellationToken cancellationToken)
@@ -32,7 +40,8 @@ internal static class DeriveUtils
         INamedTypeSymbol symbol,
         bool emitDirtyMask,
         bool emitBindDelete,
-        DeriveMapSettings mapSettings)
+        DeriveMapSettings mapSettings,
+        DeriveFormat format)
     {
         if (symbol == null)
             throw new ArgumentNullException(nameof(symbol));
@@ -42,6 +51,7 @@ internal static class DeriveUtils
 
         ITypeSymbol? requestedDirtyMaskType = null;
         var allMembers = new List<DeriveMemberInfo>();
+        var targetErrors = new List<string>();
 
         foreach (var member in symbol.GetMembers())
         {
@@ -134,12 +144,15 @@ internal static class DeriveUtils
                 isField = false;
             }
 
-            var hasExclude = member.GetAttributes().Any(a => a.AttributeClass?.Name is "ExcludeSerializableAttribute" or "ExcludeSerializable");
-            var hasInclude = member.GetAttributes().Any(a => a.AttributeClass?.Name is "IncludeSerializableAttribute" or "IncludeSerializable");
+            // What is saved and what is sent are said apart
+            var forSave = format == DeriveFormat.Save;
+            var exclude = forSave ? "SaveIgnore" : "ExcludeSerializable";
+            var hasExclude = AttributeUtils.HasAttribute(member, exclude);
+            var hasInclude = !forSave && AttributeUtils.HasAttribute(member, "IncludeSerializable");
 
             if (hasInclude && hasExclude)
             {
-                errors.Add($"Cannot have `IncludeSerializable` and `ExcludeSerializable` on the same {(isField ? "field" : "property")}: {member.Name}");
+                targetErrors.Add($"Cannot have `IncludeSerializable` and `ExcludeSerializable` on the same {(isField ? "field" : "property")}: {member.Name}");
             }
 
             if (hasInclude)
@@ -161,6 +174,13 @@ internal static class DeriveUtils
                 var fieldInfo = GetMemberInfo(member, errors);
                 allMembers.Add(fieldInfo);
             }
+            else if (!hasExclude && (forSave || format == DeriveFormat.Network && mapSettings.IsDefault) && HoldsValue(member))
+            {
+                var what = isField ? $"an {member.DeclaredAccessibility.ToString().ToLowerInvariant()} field" : "a property";
+                var instead = isField ? "Make it private or public" : "Keep its value in a field";
+
+                targetErrors.Add($"{name}.{member.Name} is {what}, so it would not be {(forSave ? "saved" : "sent")}. {instead}, or mark it [{exclude}]");
+            }
         }
 
         var thisNullable = symbol.IsReferenceType && symbol.NullableAnnotation != NullableAnnotation.Annotated;
@@ -172,13 +192,22 @@ internal static class DeriveUtils
             @namespace: ns,
             members: allMembers.ToArray(),
             isNullable: thisNullable,
-            errors: [],
+            errors: targetErrors,
             requestedDirtyMaskType: requestedDirtyMaskType,
             emitDirtyMask: emitDirtyMask,
             emitBindDelete: emitBindDelete,
             mapSettings: mapSettings
         );
     }
+
+    /// <summary>Whether a member has a value in each instance: a field, or a property the compiler adds a field for.</summary>
+    private static bool HoldsValue(ISymbol member) => member switch
+    {
+        IFieldSymbol field => field is { IsStatic: false, IsImplicitlyDeclared: false },
+        IPropertySymbol { IsStatic: false } property => property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+            .Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)),
+        _ => false
+    };
 
     internal static DeriveMemberInfo GetMemberInfo(ISymbol symbol, List<string> errors)
     {

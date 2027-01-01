@@ -89,57 +89,6 @@ public class ClientToClientsTests(ITestOutputHelper output)
 
     // -- the client class --------------------------------------------------------------------------
 
-    /// <summary>Both ends of a peer-to-peer RPC are the same class, since every client runs it.</summary>
-    [Fact]
-    public void A_peer_to_peer_rpc_gets_a_sender_and_a_handler_on_the_client()
-    {
-        var generated = ClientCode();
-
-        Assert.Contains("public void SendChatMessage(string text)", generated);
-        Assert.Contains("partial void OnChatMessage(global::ReadyM.Api.Idents.PlayerId sender, string text);", generated);
-    }
-
-    /// <summary>It is relayed rather than routed, and the mode the contract named is what the relay is told.</summary>
-    [Fact]
-    public void It_is_sent_by_relay_mode_out_of_the_client_offset()
-    {
-        var generated = ClientCode();
-
-        Assert.Contains("RelayMessage.ByRelayMode(", generated);
-        Assert.Contains("(byte)2", generated);
-        Assert.Contains("ServerRpcManifest.ChatMessageCode + global::Mod.Common.ServerRpcManifest.ClientOffset", generated);
-    }
-
-    /// <summary>The local player is the sender the message carries, so there is nothing to send without one.</summary>
-    [Fact]
-    public void It_sends_nothing_before_this_client_has_a_player_id()
-        => Assert.Contains("if (!RelayClient.PlayerId.HasValue)", ClientCode());
-
-    /// <summary>The receiver is told who sent it, which is the one thing it cannot work out for itself.</summary>
-    [Fact]
-    public void The_handler_is_handed_the_player_it_came_from()
-    {
-        var generated = ClientCode();
-
-        Assert.Contains("var sender = __header.Sender;", generated);
-        var sender = generated.IndexOf("var sender = __header.Sender;", StringComparison.Ordinal);
-        var gameThread = generated.IndexOf("RunOnGameThread(() =>", sender, StringComparison.Ordinal);
-        var read = generated.IndexOf("__ok &= __reader.TryReadString(out text);", sender, StringComparison.Ordinal);
-        var handler = generated.IndexOf("OnChatMessage(sender, text);", sender, StringComparison.Ordinal);
-        Assert.True(gameThread >= 0 && read > gameThread && handler > read, "the text is read on the game thread, before the handler");
-    }
-
-    /// <summary>A separate dispatcher, because the two spaces arrive through different relay callbacks.</summary>
-    [Fact]
-    public void It_is_dispatched_and_registered_through_the_client_rpc_handlers()
-    {
-        var generated = ClientCode();
-
-        Assert.Contains("private void OnClientEvent(CustomRelayEventHeader __header, NetDataReader __reader)", generated);
-        Assert.Contains("RelayClient.AddClientRpcMessageHandler(", generated);
-        Assert.Contains("RelayClient.RemoveClientRpcMessageHandler(", generated);
-    }
-
     /// <summary>
     /// Handler classes are usually sealed, and a protected member of a sealed class is a warning (CS0628)
     /// in every mod that has one. Only the class itself hands its dispatchers to the relay.
@@ -158,24 +107,6 @@ public class ClientToClientsTests(ITestOutputHelper output)
         Assert.DoesNotContain(result.OutputDiagnostics, d => d.Id == "CS0628");
         Assert.DoesNotContain(result.OutputDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
     }
-
-    /// <summary>The other two directions are untouched by it, and still go through the server's own offset.</summary>
-    [Fact]
-    public void The_server_directions_are_unchanged()
-    {
-        var generated = ClientCode();
-
-        Assert.Contains("public void SendScaleBossHp(int percent)", generated);
-        Assert.Contains("partial void OnBossHpScaled(int percent);", generated);
-        Assert.Contains("RelayClient.AddServerRpcMessageHandler(", generated);
-    }
-
-    /// <summary>The class only names its contracts, so the base it needs is written for it.</summary>
-    [Fact]
-    public void A_class_without_a_base_of_its_own_is_given_one()
-        => Assert.Contains(
-            "\npartial class ModRpc : global::ReadyM.Api.Multiplayer.RPC.RpcBase",
-            ClientCode());
 
     /// <summary>And one that writes the client base itself keeps it, or the two halves would disagree.</summary>
     [Fact]

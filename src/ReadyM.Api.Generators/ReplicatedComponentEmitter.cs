@@ -79,7 +79,7 @@ internal static class ReplicatedComponentEmitter
         sb.Append($$"""
 namespace {{info.Namespace}};
 
-partial struct {{info.Name}} : {{contracts}}
+partial {{info.Keyword}} {{info.Name}} : {{contracts}}
 {
 
 """);

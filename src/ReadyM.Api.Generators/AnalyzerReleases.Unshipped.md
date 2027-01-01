@@ -21,6 +21,8 @@ READYM062 | ReadyM | Error | A shared project's shapes have members of a side an
 READYM063 | ReadyM | Error | A plain foreach over a query has no walk by view; the message says why and what to write.
 READYM064 | ReadyM | Error | Two assemblies declare a shape of the same full name, and this project generates the side members of both.
 READYM065 | ReadyM | Error | An archetype or a mixin states a Replication that shapes do not support.
+READYM066 | ReadyM | Error | An archetype or a mixin is nested in a type or is a record, where nothing is generated for it.
+READYM067 | ReadyM | Error | An attribute that is about a value of a shape is put on a computed property.
 
 ### Removed Rules
 

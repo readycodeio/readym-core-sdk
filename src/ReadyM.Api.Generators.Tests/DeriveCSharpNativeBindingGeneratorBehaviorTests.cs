@@ -202,4 +202,14 @@ public partial struct InvalidNativeBinding
 
         Assert.NotEmpty(outputErrors);
     }
+
+    /// <summary>A binding asks the ones it holds whether they are valid, and one without fields answers as any other.</summary>
+    [Fact]
+    public void A_binding_without_fields_can_be_held_by_another()
+        => GeneratedMod.Build(output, """
+            using ReadyM.Api.Attributes;
+            namespace Mod;
+            [DeriveNativeBinding] internal partial struct Empty;
+            [DeriveNativeBinding] internal partial struct Held { private nint _a; private Empty _b; }
+            """).AssertBuilds();
 }

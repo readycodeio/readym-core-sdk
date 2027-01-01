@@ -206,10 +206,8 @@ namespace {{namespaceName}};
         if (fields.Count == 0)
         {
             sb.Append("""
-    public bool IsValid()
-    {
-        return true;
-    }
+    public bool IsValid
+        => true;
 
 """);
             return;

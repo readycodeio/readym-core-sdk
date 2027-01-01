@@ -607,13 +607,16 @@ public class ReplicationTests(ITestOutputHelper output)
     /// <summary>The same for one that replicates, where the field is reached from more places.</summary>
     [Fact]
     public void And_escaped_on_a_shape_that_replicates()
-        => Assert.Contains("@sealed", Generated("""
+        => GeneratedMod.Build(output, """
+            using ReadyM.SDK.Attributes;
+            namespace Mod;
             [ArchetypeMixin(Replication.OwnershipBased)]
             public readonly partial struct Subject
             {
                 public partial int Sealed { get; set; }
+                public partial int Event { get; set; }
             }
-            """));
+            """).AssertBuilds();
 
     // -- what a shape asks to run as its entities appear -------------------------------------------
 

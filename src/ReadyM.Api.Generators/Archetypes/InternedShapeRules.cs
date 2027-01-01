@@ -32,7 +32,7 @@ internal static class InternedShapeRules
     {
         var found = new List<Diagnostic>();
 
-        foreach (var property in model.Symbol.GetMembers().OfType<IPropertySymbol>())
+        foreach (var property in model.Symbol.GetMembers().OfType<IPropertySymbol>().Where(property => property.IsPartialDefinition))
         {
             if (!AttributeUtils.HasAttribute(property, "InternedAttribute"))
                 continue;

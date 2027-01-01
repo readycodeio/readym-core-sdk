@@ -43,6 +43,18 @@ internal static class ServerRpcModel
             return false;
         }
 
+        if (rpcClass.IsAbstract || !IsPartial(rpcClass) || rpcClass.ContainingType is not null)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                new DiagnosticDescriptor(
+                    "SRPC012", "RPC class cannot be generated for",
+                    $"'{rpcClass.Name}' handles RPCs, so the generator has a half of it to write and the SDK creates it. Declare it "
+                    + "partial, not abstract, and directly in a namespace.",
+                    "ServerRpc", DiagnosticSeverity.Error, true),
+                location));
+            return false;
+        }
+
         if (attribute.ConstructorArguments[0].Value is not INamedTypeSymbol target)
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -126,6 +138,12 @@ internal static class ServerRpcModel
         return FindTypeNamed(target.ContainingAssembly.GlobalNamespace, ManifestClassName) is not null;
     }
 
+    /// <summary>
+    /// Whether a class is one a generator looks at: it names its contracts, or may be completed and could have forgotten to. A handler
+    /// class written whole by hand names none and is left alone.
+    /// </summary>
+    public static bool MayImplement(INamedTypeSymbol rpcClass) => HasServerRpcFor(rpcClass) || !rpcClass.IsAbstract && IsPartial(rpcClass);
+
     /// <summary>Only half of it is the mod's, so a class that is not partial is not one of these.</summary>
     private static bool IsPartial(INamedTypeSymbol type) =>
         type.DeclaringSyntaxReferences
@@ -177,6 +195,8 @@ internal static class ServerRpcModel
     /// </summary>
     public static bool IsServerDirected(IMethodSymbol method) =>
         IsClientToServer(method) || IsServerToClient(method);
+
+    public static bool HasDirection(IMethodSymbol method) => IsServerDirected(method) || IsClientToClients(method);
 
     /// <summary>All <c>[RpcContracts]</c> classes reachable under <paramref name="ns"/>.</summary>
     public static List<INamedTypeSymbol> CollectContractClasses(INamespaceSymbol ns)

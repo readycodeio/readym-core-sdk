@@ -19,13 +19,12 @@ internal static class NativeCollectionForwards
 {
     public static IReadOnlyList<ForwardModel> For(AccessorModel accessor, string shape)
     {
-        if (accessor.Declared is null)
+        if (accessor.ValueType is not { } type)
             return [];
 
         var name = accessor.Name;
         var entry = accessor.FieldEntry;
         var token = $"{shape}.{ValuesEmitter.ClassName}.{accessor.Name}";
-        var type = accessor.Declared.Type;
 
         if (SerializationHelper.IsNativeList(type, out var item))
         {

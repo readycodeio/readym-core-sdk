@@ -11,7 +11,7 @@ namespace ReadyM.Api.Generators.Archetypes;
 /// </summary>
 internal static class QuantizedShapeRules
 {
-    private static readonly string[] Attributes = ["QuantizeAttribute", "QuantizeAngleAttribute", "HalfPrecisionAttribute"];
+    internal static readonly string[] Attributes = ["QuantizeAttribute", "QuantizeAngleAttribute", "HalfPrecisionAttribute"];
 
     public static readonly DiagnosticDescriptor OnExplicitComponent = new(
         "READYM039",
@@ -35,7 +35,7 @@ internal static class QuantizedShapeRules
     {
         var found = new List<Diagnostic>();
 
-        foreach (var property in model.Symbol.GetMembers().OfType<IPropertySymbol>())
+        foreach (var property in model.Symbol.GetMembers().OfType<IPropertySymbol>().Where(property => property.IsPartialDefinition))
         {
             var attribute = Attributes.FirstOrDefault(name => AttributeUtils.HasAttribute(property, name));
             if (attribute is null)

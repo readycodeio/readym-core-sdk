@@ -38,7 +38,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
 
     private static bool Predicate(SyntaxNode node, CancellationToken _) =>
         node is ClassDeclarationSyntax cls &&
-        cls.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword));
+        (cls.AttributeLists.Count > 0 || cls.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)));
 
     /// <summary>The class a generator will complete, or null.</summary>
     private static INamedTypeSymbol? Transform(
@@ -50,7 +50,7 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
             return none;
 
         var classSymbol = context.SemanticModel.GetDeclaredSymbol(context.Node) as INamedTypeSymbol;
-        if (classSymbol is null || classSymbol.IsAbstract)
+        if (classSymbol is null || !ServerRpcModel.MayImplement(classSymbol))
             return none;
 
         INamedTypeSymbol? found = classSymbol;
@@ -98,10 +98,9 @@ internal class ServerRpcHandlerGenerator : IIncrementalGenerator
         ImmutableArray<INamedTypeSymbol?> rawClasses)
     {
         // Each class names its own contract set, so a mod can host handlers for several of them.
-        foreach (var symbol in rawClasses.Where(c => c is not null))
+        // Every part of a class is found, and each says what the whole class is.
+        foreach (var classSymbol in rawClasses.Where(c => c is not null).Select(c => c!).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default))
         {
-            var classSymbol = symbol!;
-
             if (!ServerRpcModel.TryResolveContracts(context, classSymbol, out var contractsType, out var manifest))
                 continue;
 

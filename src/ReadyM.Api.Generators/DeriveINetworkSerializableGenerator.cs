@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using ReadyM.Api.Generators.Archetypes;
 using ReadyM.Api.Generators.Derive.CSharp;
 using ReadyM.Api.Generators.Derive.CSharp.Serialization;
 
@@ -13,34 +14,23 @@ internal class DeriveINetworkSerializableGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var codeProvider = context.SyntaxProvider
-            .CreateSyntaxProvider(Predicate, Transform);
+        var codeProvider = context.SyntaxProvider.ForAttributeWithMetadataName(
+            "ReadyM.Api.Multiplayer.Generators.DeriveINetworkSerializableAttribute",
+            static (node, _) => node is TypeDeclarationSyntax,
+            Transform);
 
-        context.RegisterSourceOutput(codeProvider, (spc, nameAndContent) => { spc.AddSource($"{nameAndContent.Name}.g.cs", nameAndContent.Code); });
+        context.RegisterSourceOutput(codeProvider, static (spc, generated) => spc.AddSource(generated.HintName, generated.Code));
     }
 
-    private bool Predicate(SyntaxNode syntaxNode, CancellationToken ct)
+    private static (string HintName, string Code) Transform(GeneratorAttributeSyntaxContext context, CancellationToken ct)
     {
-        return syntaxNode is TypeDeclarationSyntax { AttributeLists.Count: > 0 } typeDecl &&
-               typeDecl.AttributeLists
-                   .SelectMany(a => a.Attributes)
-                   .Any(attr => attr.Name is IdentifierNameSyntax { Identifier.Text: "DeriveINetworkSerializable" });
+        var symbol = (INamedTypeSymbol)context.TargetSymbol;
+        var targetModel = DeriveComponentUtils.GetTargetModel(symbol, context.SemanticModel.Compilation);
+
+        return (ArchetypeNames.HintOf(symbol, "NetworkSerializable"), GenerateINetworkSerializableImpl(targetModel));
     }
 
-    private (string Name, string Code) Transform(GeneratorSyntaxContext context, CancellationToken ct)
-    {
-        if (ct.IsCancellationRequested)
-            return (string.Empty, string.Empty);
-
-        var symbol = DeriveUtils.GetTargetSymbol(context, ct);
-        var targetModel = DeriveComponentUtils.GetTargetModel(false, symbol, context);
-        var code = GenerateINetworkSerializableImpl(targetModel);
-        var genName = DeriveUtils.GetGeneratedFileName(symbol);
-
-        return (genName, code);
-    }
-
-    private string GenerateINetworkSerializableImpl(DeriveTargetModel model)
+    private static string GenerateINetworkSerializableImpl(DeriveTargetModel model)
     {
         var info = model.Source;
 
@@ -58,11 +48,11 @@ internal class DeriveINetworkSerializableGenerator : IIncrementalGenerator
 
 namespace {{info.Namespace}};
 
-partial struct {{info.Name}}
+partial {{info.Keyword}} {{info.Name}}
 {
 """);
 
-        foreach (var error in info.Errors)
+        foreach (var error in info.Errors.Concat(info.Members.SelectMany(member => member.Errors)))
         {
             sb.AppendLine($"""
     #error {error}

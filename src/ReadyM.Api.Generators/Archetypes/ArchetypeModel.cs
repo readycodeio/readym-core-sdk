@@ -35,9 +35,7 @@ internal sealed class AccessorModel(
             .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
         Accessibility = property.DeclaredAccessibility;
-        IsNativeContainer = CSharpFieldSupportRegistry.FieldTypeSupportVisitor
-                                .TryGetImpl(property.Type, false, out var support)
-                            && support is NativeContainerFieldTypeSupportImplBase;
+        ValueType = property.Type;
         IsIndex = property.GetAttributes().Any(attribute
             => attribute.AttributeClass?.ToDisplayString() == ArchetypeNames.IndexAttribute);
         IsPredictable = property.GetAttributes().Any(attribute
@@ -50,9 +48,25 @@ internal sealed class AccessorModel(
             InheritsDocFrom = $"{target.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}.{target.Name}";
     }
 
+    /// <summary>An accessor of a compiled shape. The property is null where the shape keeps the value to itself, which its metadata leaves out.</summary>
+    public AccessorModel(string name, ITypeSymbol type, bool hasSetter, IPropertySymbol? property)
+        : this(
+            name,
+            type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            hasSetter,
+            isPredictable: property is not null && property.GetAttributes().Any(attribute
+                => attribute.AttributeClass?.ToDisplayString() == ArchetypeNames.PredictableAttribute))
+    {
+        Accessibility = property?.DeclaredAccessibility ?? Accessibility.Private;
+        ValueType = type;
+    }
+
     public string Name { get; } = name;
 
     public string Type { get; } = type;
+
+    /// <summary>The type itself, where the accessor was read from a symbol.</summary>
+    public ITypeSymbol? ValueType { get; }
 
     public bool HasSetter { get; } = hasSetter;
 
@@ -74,7 +88,9 @@ internal sealed class AccessorModel(
     /// of methods rather than a property, because handing back the collection itself would let a
     /// caller change it without the component noticing.
     /// </summary>
-    public bool IsNativeContainer { get; }
+    public bool IsNativeContainer => ValueType is { } value
+                                     && CSharpFieldSupportRegistry.FieldTypeSupportVisitor.TryGetImpl(value, false, out var support)
+                                     && support is NativeContainerFieldTypeSupportImplBase;
 
     /// <summary>
     /// How the shape declared the value. A native collection stays private, so a mod reaches it
@@ -1148,12 +1164,12 @@ internal sealed class DeclarationModel
             return [];
 
         // A forwarded collection member can read as Get<Name>/Set<Name>, which is the shape an
-        // accessor has too. The attribute naming it survives into metadata, so it tells them apart.
-        var collections = CollectionsOf(symbol);
+        // accessor has too. The component it is forwarded from tells them apart, as it does in source.
+        var forwards = new HashSet<string>(
+            ReadForwards(symbol, ExplicitComponentOf(symbol), CollectionsOf(symbol)).Select(forward => forward.Name));
 
         var methods = accessorClass.GetMembers().OfType<IMethodSymbol>()
-            .Where(method => method.IsStatic)
-            .Where(method => !collections.Any(c => method.Name.IndexOf(c, System.StringComparison.Ordinal) >= 0))
+            .Where(method => method.IsStatic && !forwards.Contains(method.Name))
             .ToList();
         var setters = new HashSet<string>(methods
             .Where(method => method.Name.StartsWith("Set", System.StringComparison.Ordinal))
@@ -1172,16 +1188,9 @@ internal sealed class DeclarationModel
     private static AccessorModel FromCompiled(INamedTypeSymbol symbol, IMethodSymbol get, HashSet<string> setters)
     {
         var name = get.Name.Substring(3);
-        var type = get.ReturnType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var property = symbol.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
 
-        if (property is null)
-            return new AccessorModel(name, type, setters.Contains(name));
-
-        var predictable = property.GetAttributes().Any(attribute
-            => attribute.AttributeClass?.ToDisplayString() == ArchetypeNames.PredictableAttribute);
-
-        return new AccessorModel(name, type, setters.Contains(name), isPredictable: predictable);
+        return new AccessorModel(
+            name, get.ReturnType, setters.Contains(name), symbol.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault());
     }
 
     private static IReadOnlyList<IncludeModel> ReadIncludes(INamedTypeSymbol symbol)

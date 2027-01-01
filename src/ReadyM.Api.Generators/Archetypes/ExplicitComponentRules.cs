@@ -89,8 +89,12 @@ internal static class ExplicitComponentRules
 
         var name = component.ToDisplayString();
 
-        if (!compilation.IsSymbolAccessibleWithin(component, compilation.Assembly))
+        // The compiler hands over an empty stand-in for a type the shape may not name, which has nothing else to check
+        if (component is IErrorTypeSymbol { CandidateReason: CandidateReason.Inaccessible })
+        {
             found.Add(Diagnostic.Create(NotVisible, at, name));
+            return [.. found];
+        }
 
         if (component.TypeKind != TypeKind.Struct || !Implements(component, Component))
             found.Add(Diagnostic.Create(NotAComponent, at, name, "it is not a struct implementing IComponent."));

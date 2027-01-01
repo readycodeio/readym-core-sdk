@@ -19,6 +19,12 @@ internal static class SourceGeneratorTestHelper
     /// </summary>
     internal const string SdkInternalsAssembly = "ReadyM.Api.Generators.Tests.Dynamic";
 
+    /// <summary>
+    /// Every assembly this project reaches, by its path. Each holds the metadata of its assembly, which is too much to read again for every
+    /// compilation of every test.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, MetadataReference> KnownReferences = ReadKnownReferences();
+
     internal sealed class GeneratorRunResult(
         ImmutableArray<Diagnostic> compilationDiagnostics,
         Compilation inputCompilation,
@@ -366,8 +372,17 @@ internal static class SourceGeneratorTestHelper
             if (dropped.Contains(Path.GetFileNameWithoutExtension(path)))
                 continue;
 
-            yield return MetadataReference.CreateFromFile(path);
+            yield return KnownReferences.TryGetValue(path, out var known) ? known : MetadataReference.CreateFromFile(path);
         }
+    }
+
+    private static Dictionary<string, MetadataReference> ReadKnownReferences()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddAssemblyAndReferencesRecursive(typeof(TestAssemblyMarker).Assembly, paths, null);
+
+        return paths.ToDictionary(
+            path => path, path => (MetadataReference)MetadataReference.CreateFromFile(path), StringComparer.OrdinalIgnoreCase);
     }
 
     private static void AddAssemblyAndReferencesRecursive(Assembly assembly, HashSet<string> collectedPaths, ITestOutputHelper? output)

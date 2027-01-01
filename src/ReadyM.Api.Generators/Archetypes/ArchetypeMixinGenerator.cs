@@ -15,6 +15,8 @@ internal class ArchetypeMixinGenerator : IIncrementalGenerator
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        ShapeAttributeRules.ReportNotGenerated(context, ArchetypeNames.MixinAttribute);
+
         // The side is a build property, so it reaches the transform by being combined in rather
         // than read from the syntax context, which carries no such thing.
         var side = context.CompilationProvider
