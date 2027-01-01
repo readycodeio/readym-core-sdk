@@ -27,6 +27,43 @@ public sealed class DefinitionTests : IDisposable
     private static string Generate(params string[] roots) => new LuaDefinitions().Render(SdkMetadata.Read(roots, []));
 
     [Fact]
+    public void Trailing_out_parameters_form_an_additional_result_signature()
+    {
+        var sdk = Build("Outputs", """
+            public interface IStorage {
+                bool TryFind(string key, out int id, out string name);
+                void Get(out int id);
+                bool Middle(out int id, string key);
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("fun(self:Storage, key:string, id:integer, name:string):boolean", result);
+        Assert.Contains("fun(self:Storage, key:string):boolean,integer,string", result);
+        Assert.Contains("fun(self:Storage):integer", result);
+        Assert.Contains("---@field Middle fun(self:Storage, id:integer, key:string):boolean\n", result);
+    }
+
+    [Fact]
+    public void Typed_queries_yield_rows_directly_and_adapter_queries_still_require_a_call()
+    {
+        var sdk = Build("QueryContracts", """
+            public interface IEntities {}
+            namespace ReadyM.SDK.Archetypes {
+                public interface IArchetypeQueryable {}
+                public struct Npc : IArchetypeQueryable {}
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("---@field [__ReadyMType_Entities] __ReadyMTypedEntities\n", result);
+        Assert.Contains("---@class __ReadyMTypedEntities: Entities\n---@field Query __ReadyMTypedQueries\n", result);
+        Assert.Contains("---@class __ReadyMTypedQueries\n---@field [__ReadyMType_Npc] __ReadyMQuery_Npc\n", result);
+        Assert.Contains("---@class __ReadyMQuery_Npc\n---@overload fun():Npc\n", result);
+        Assert.Contains("---@type __ReadyMService<Entities>|__ReadyMType_Entities", result);
+        Assert.Contains("---@field [__ReadyMType_Npc] fun(self:any):Npc\n", result);
+        Assert.Contains("---@class Queries\n---@field [__ReadyMType_Npc] fun():__ReadyMQuery_Npc\n", result);
+    }
+
+    [Fact]
     public void Services_index_maps_an_interface_token_to_its_instance_type()
     {
         var sdk = Build("Contracts", """

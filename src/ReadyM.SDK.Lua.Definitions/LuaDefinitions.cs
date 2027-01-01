@@ -61,13 +61,13 @@ internal sealed class LuaDefinitions
                 Field("On" + kind, $"fun(self:__ReadyMSeeding, handler:fun(shape:{kind})):fun()");
             _output.AppendLine("\n---@type __ReadyMService<__ReadyMSeeding>\nSeeding = {}\n");
         }
+        var shapes = sdk.Types.Where(p => Shape(p.Value)).ToArray();
         _output.AppendLine("---@class __ReadyMServices");
         foreach (var (name, type) in sdk.Types)
             if (type.TypeKind == TypeKind.Interface && !Reserved(name))
-                Field($"[{Token(name)}]", name);
+                Field($"[{Token(name)}]", name == "Entities" && shapes.Length != 0 ? "__ReadyMTypedEntities" : name);
         _output.AppendLine("\n---@type __ReadyMServices\nservices = {}\n");
 
-        var shapes = sdk.Types.Where(p => Shape(p.Value)).ToArray();
         if (shapes.Length != 0) Queries(shapes);
         foreach (var (name, type) in sdk.Types)
         {
@@ -136,14 +136,20 @@ internal sealed class LuaDefinitions
             Field("InDimension", $"fun(self:{query}, inside:DimensionId):{query}");
             _output.AppendLine();
         }
+        // services[Entities].Query[T] is a property. The inject(Entities) adapter still uses Query[T]().
+        _output.AppendLine("---@class __ReadyMTypedEntities: Entities");
+        Field("Query", "__ReadyMTypedQueries");
+        _output.AppendLine("\n---@class __ReadyMTypedQueries");
+        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"__ReadyMQuery_{name}");
+        _output.AppendLine();
         _output.AppendLine("---@class Queries");
         foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun():__ReadyMQuery_{name}");
         _output.AppendLine("\n---@class __ReadyMCast");
-        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun():{name}");
+        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun(self:any):{name}");
         _output.AppendLine("\n---@class __ReadyMCreate");
         foreach (var (name, type) in shapes)
             if (type.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IArchetype"))
-                Field($"[{Token(name)}]", $"fun(...:any):{name}");
+                Field($"[{Token(name)}]", $"fun(self:Entities, ...:any):{name}");
         _output.AppendLine("\n---@class __ReadyMWatch");
         foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun(handler:fun(shape:{name})):fun()");
         _output.AppendLine();
@@ -218,7 +224,7 @@ internal sealed class LuaDefinitions
         }
         foreach (var group in methods.GroupBy(m => m.Method.Name))
         {
-            var signatures = group.Select(m => LuaNames.Signature(m.Method, _sdk, shared ? null : owner, m.Extension))
+            var signatures = group.SelectMany(m => LuaNames.MethodSignatures(m.Method, _sdk, shared ? null : owner, m.Extension))
                 .Distinct().Order(StringComparer.Ordinal).ToArray();
             Add(group.Key, signatures.Length == 1 ? signatures[0] : "(" + string.Join(")|(", signatures) + ")", group.First().Method);
         }

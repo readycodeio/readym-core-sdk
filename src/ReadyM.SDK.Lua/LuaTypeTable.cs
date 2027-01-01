@@ -29,11 +29,11 @@ internal sealed class LuaTypeTable : LuaTable
             throw new InvalidOperationException($"{Type.Name} is {(Type.IsEnum ? "an enum: take one of its values" : Type.IsInterface ? "a service: inject it" : "abstract")}, so it cannot be called");
 
         if (args is [LuaTable members] && members.GetType() == typeof(LuaTable))
-            return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, Type)));
+            return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, Type), Type));
         if (args is null or [] && Type.IsValueType)
-            return new LuaResult(LuaValues.ToLua(Activator.CreateInstance(Type)));
+            return new LuaResult(LuaValues.ToLua(Activator.CreateInstance(Type), Type));
 
-        return new LuaResult(LuaValues.ToLua(LuaCall.Invoke(Type.Name, Type.GetConstructors(), null, args ?? [])[0]));
+        return new LuaResult(LuaCall.Invoke(Type.Name, Type.GetConstructors(), null, args ?? [])[0]);
     }
 
     protected override object? OnIndex(object key)
@@ -43,15 +43,15 @@ internal sealed class LuaTypeTable : LuaTable
         if (_catalog != null)
             return Of(_catalog)[name];
         if (Type.IsEnum)
-            return Enum.TryParse(Type, name, out var value) && Enum.GetNames(Type).Contains(name) ? LuaValues.ToLua(value) : throw Missing(name);
+            return Enum.TryParse(Type, name, out var value) && Enum.GetNames(Type).Contains(name) ? LuaValues.ToLua(value, Type) : throw Missing(name);
 
         const BindingFlags shared = BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
         if (Type.GetNestedType(name) is { } nested)
             return Of(nested);
         if (Type.GetField(name, shared) is { } field)
-            return LuaValues.ToLua(field.GetValue(null));
+            return LuaValues.ToLua(field.GetValue(null), field.FieldType);
         if (Type.GetProperty(name, shared) is { } property)
-            return LuaValues.ToLua(property.GetValue(null, BindingFlags.DoNotWrapExceptions, null, null, null));
+            return LuaValues.ToLua(property.GetValue(null, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
 
         var methods = Type.GetMethods(shared).Where(method => method.Name == name).ToList();
         return methods.Count == 0

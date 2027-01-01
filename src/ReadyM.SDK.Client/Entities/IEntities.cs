@@ -10,6 +10,9 @@ public interface IEntities : IEntitiesBase
     /// Every entity of a shape. A plain foreach walks it by view, and <c>.Entities()</c> walks it by entity: see
     /// <see cref="EntityQuery{T}"/>.
     /// </summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable;
 
     /// <summary>
@@ -27,17 +30,26 @@ public interface IEntities : IEntitiesBase
 #endif
 
     /// <summary>Every entity carrying all 2 shapes, walked the same way a single one is.</summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T1, T2> Query<T1, T2>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin;
 
     /// <summary>Every entity carrying all 3 shapes, walked the same way a single one is.</summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T1, T2, T3> Query<T1, T2, T3>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
         where T3 : struct, IArchetypeMixin;
 
     /// <summary>Every entity carrying all 4 shapes, walked the same way a single one is.</summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T1, T2, T3, T4> Query<T1, T2, T3, T4>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
@@ -45,6 +57,9 @@ public interface IEntities : IEntitiesBase
         where T4 : struct, IArchetypeMixin;
 
     /// <summary>Every entity carrying all 5 shapes, walked the same way a single one is.</summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T1, T2, T3, T4, T5> Query<T1, T2, T3, T4, T5>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
@@ -53,6 +68,9 @@ public interface IEntities : IEntitiesBase
         where T5 : struct, IArchetypeMixin;
 
     /// <summary>Every entity carrying all 6 shapes, walked the same way a single one is.</summary>
+#if NET
+    [Neo.IronLua.LuaProperty]
+#endif
     EntityQuery<T1, T2, T3, T4, T5, T6> Query<T1, T2, T3, T4, T5, T6>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin

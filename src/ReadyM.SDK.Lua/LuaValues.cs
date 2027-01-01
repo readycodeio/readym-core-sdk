@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Reflection;
 using Neo.IronLua;
 using ReadyM.Native.Container;
+using ReadyM.SDK.Archetypes;
+using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Lua;
 
@@ -13,8 +15,14 @@ namespace ReadyM.SDK.Lua;
 internal static class LuaValues
 {
     /// <summary>
-    /// Lua's own for numbers, booleans and text, a list for a list, and a LuaObject around the rest.
+    /// Reflection boxes both structs and object results. Only a declared value result is a snapshot.
     /// </summary>
+    public static object? ToLua(object? value, Type declaredType)
+        => declaredType.IsValueType && value is not (null or INativeString or IArchetypeQueryable)
+            ? ToLua(LuaArgument.ByValue(value, declaredType).Value)
+            : ToLua(value);
+
+    /// <summary>Preserve the identity and permissions of existing references and prepared snapshots.</summary>
     public static object? ToLua(object? value) => value switch
     {
         null or string or bool or Delegate or LuaTable or LuaObject or LuaResult => value,
@@ -23,19 +31,22 @@ internal static class LuaValues
         INativeString text => text.ToManaged(),
         Type type => LuaTypeTable.Of(type),
         IList list => new LuaList(new ListItems(list)),
-        _ when value.GetType() is { IsPrimitive: true, IsEnum: false } => value,
-        _ => new LuaObject(value),
+        IArchetypeQueryable or IEntityWalkProvider => new LuaObject(value),
+        _ => value,
     };
 
-    /// <summary>What a LuaObject or a list is around; anything else is itself.</summary>
-    public static object? Unwrap(object? value) => value switch
+    public static object? Unwrap(object? value)
+        => Neo.IronLua.Lua.RtConvertValue(UnwrapAdapter(value), typeof(object));
+
+    /// <summary>Remove SDK adapters without converting Lua numbers before CLR overload selection.</summary>
+    internal static object? UnwrapAdapter(object? value) => value switch
     {
         LuaObject wrapped => wrapped.Value,
         LuaList { Items: ListItems { List: var list } } => list,
         LuaTypeTable type => type.Type,
         LuaDeclared { Type: { } type } => type,
-        LuaResult results => Unwrap(results[0]),
-        _ => Neo.IronLua.Lua.RtConvertValue(value, typeof(object)),
+        LuaResult results => UnwrapAdapter(results[0]),
+        _ => value,
     };
 
     /// <summary>A value a script passes, as the type a parameter or a member has.</summary>

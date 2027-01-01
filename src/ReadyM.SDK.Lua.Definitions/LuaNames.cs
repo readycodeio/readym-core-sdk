@@ -53,12 +53,22 @@ internal static class LuaNames
             ? name : "any";
     }
 
+    internal static IEnumerable<string> MethodSignatures(IMethodSymbol method, SdkMetadata sdk, string? receiver, bool extension)
+    {
+        yield return Signature(method, sdk, receiver, extension);
+        int inputs = method.Parameters.Length;
+        while (inputs > 0 && method.Parameters[inputs - 1].RefKind == RefKind.Out)
+            inputs--;
+        if (inputs < method.Parameters.Length)
+            yield return Signature(method, sdk, receiver, extension, inputCount: inputs);
+    }
+
     internal static string Signature(IMethodSymbol method, SdkMetadata sdk, string? receiver, bool extension,
-        bool delegateSignature = false)
+        bool delegateSignature = false, int? inputCount = null)
     {
         var args = new List<string>();
         if (receiver != null) args.Add("self:" + receiver);
-        foreach (var parameter in method.Parameters.Skip(extension ? 1 : 0))
+        foreach (var parameter in method.Parameters.Take(inputCount ?? method.Parameters.Length).Skip(extension ? 1 : 0))
         {
             string name = Identifier(parameter.Name) && parameter.Name != "self" ? parameter.Name : "arg" + parameter.Ordinal;
             var type = parameter.Type;
@@ -77,6 +87,9 @@ internal static class LuaNames
         }
         string returns = method.MethodKind == MethodKind.Constructor ? ":" + Name(method.ContainingType)
             : method.ReturnsVoid ? "" : ":" + Type(method.ReturnType, sdk, expandDelegates: !delegateSignature);
+        if (inputCount is int count)
+            foreach (var output in method.Parameters.Skip(count))
+                returns += (returns.Length == 0 ? ":" : ",") + Type(output.Type, sdk);
         return $"fun({string.Join(", ", args)}){returns}";
     }
 }

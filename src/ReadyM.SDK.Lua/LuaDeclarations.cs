@@ -18,7 +18,8 @@ public abstract class LuaDeclared(string name) : LuaTable
     {
         if (args is not [LuaTable members] || this is LuaEnum)
             throw new ArgumentException($"{Name} takes a table of fields");
-        return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, LuaReading.TypeOf(this, Name))));
+        var type = LuaReading.TypeOf(this, Name);
+        return new LuaResult(LuaValues.ToLua(LuaValues.FromTable(members, type), type));
     }
 }
 

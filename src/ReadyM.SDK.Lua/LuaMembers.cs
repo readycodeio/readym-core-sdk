@@ -66,6 +66,9 @@ internal sealed class LuaMembers
             Added.GetOrAdd(assembly, static one =>
                 [.. one.GetExportedTypes().Where(type => type is { IsAbstract: true, IsSealed: true, IsGenericTypeDefinition: false })
                     .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)).Where(IsAdded)]);
+        // Native CLR values use the same registered extension methods as legacy SDK adapters.
+        foreach (var method in Added.Values.SelectMany(methods => methods).Where(method => method.IsDefined(typeof(ExtensionAttribute))))
+            LuaType.RegisterMethodExtension(method);
         All.Clear();
     }
 
@@ -74,22 +77,22 @@ internal sealed class LuaMembers
         switch (Value(name))
         {
             case PropertyInfo property:
-                return LuaValues.ToLua(property.GetValue(target, BindingFlags.DoNotWrapExceptions, null, null, null));
+                return LuaValues.ToLua(property.GetValue(target, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
             case FieldInfo field:
-                return LuaValues.ToLua(field.GetValue(target));
+                return LuaValues.ToLua(field.GetValue(target), field.FieldType);
             case EventInfo raised:
                 return new LuaObject(new LuaEventOf(target, raised));
         }
 
         if (AddedMethods("get_" + name) is [var getter, ..])
-            return LuaValues.ToLua(LuaCall.Invoke(name, [getter], null, [target])[0]);
+            return LuaCall.Invoke(name, [getter], null, [target])[0];
         if (List(target, name) is { } list)
             return list;
         if (Methods(name).Count > 0 || AddedMethods(name).Count > 0)
             return new LuaBoundMethod(target, name, []);
 
         if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
-            return new Func<object?[], object?>(args => LuaDelegates.Invoke(function, [target, .. args]));
+            return function;
         throw Missing(name);
     }
 
@@ -119,7 +122,7 @@ internal sealed class LuaMembers
         LuaValues.Set(target, member, value);
     }
 
-    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, bool readOutputs = false, LuaMod? owner = null)
+    public object? Call(object target, string name, object?[] arguments, Type[]? types = null, LuaMod? owner = null)
     {
         if (target is ILuaEntities entities && name == nameof(ILuaEntities.Query))
         {
@@ -131,23 +134,18 @@ internal sealed class LuaMembers
         }
 
         if (Methods(name) is { Count: > 0 } own)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, readOutputs: readOutputs, owner: owner));
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, owner: owner));
         if (AddedMethods(name) is { Count: > 0 } added)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types, readOutputs));
+            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types));
         if (types is { Length: > 0 })
             throw Missing(name);
         if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
-            return LuaDelegates.Invoke(function, [target, .. arguments]);
+            return LuaDelegates.Invoke(function, [new LuaObject(target), .. arguments]);
         var held = Get(target, name);
         return Neo.IronLua.Lua.RtInvokeable(held)
-            ? Neo.IronLua.Lua.RtInvoke(held, arguments)
+            ? Neo.IronLua.Lua.RtInvoke(held, [.. arguments.Select(arg => LuaArgument.ByReference(arg))])
             : throw new InvalidOperationException($"{Shown(name)} is no method");
     }
-
-    public ILuaMethod ResolveMethod(object target, string name, Type[] types)
-        => Methods(name) is { Count: > 0 } own
-            ? LuaCall.Resolve(Shown(name), target, own, types)
-            : throw Missing(name);
 
     /// <summary>The members to choose from in a message, without what the compiler writes.</summary>
     public IEnumerable<string> Names => Type.GetMembers(Own).Where(member => member is not MethodInfo { IsSpecialName: true }).Select(member => member.Name)
@@ -155,7 +153,7 @@ internal sealed class LuaMembers
         .SelectMany(name => name.EndsWith("Count", StringComparison.Ordinal) && name.Length > 5 ? new[] { name, name[..^5] } : [name])
         .Where(name => name is not ("GetType" or "Equals" or "GetHashCode" or "ToString" or ".ctor") && !name.StartsWith("set_", StringComparison.Ordinal));
 
-    private LuaTable? List(object target, string name)
+    private object? List(object target, string name)
     {
         var counted = Value(name + "Count") is PropertyInfo || AddedMethods("get_" + name + "Count").Count > 0;
         if (!counted)
@@ -202,9 +200,6 @@ internal sealed class LuaMembers
             || method.GetParameters().Length is var count
                 && (method.Name.StartsWith("get_", StringComparison.Ordinal) && count == 1 || method.Name.StartsWith("set_", StringComparison.Ordinal) && count == 2);
 
-    internal static bool CanWriteShapeProperty(PropertyInfo property)
-        => property.SetMethod is { IsPublic: true } setter && !IsInitOnly(setter) && IsReadOnly(setter);
-
     private static bool IsReadOnly(MethodInfo? setter)
         => setter is not null && (setter.IsDefined(typeof(IsReadOnlyAttribute)) || setter.DeclaringType!.IsDefined(typeof(IsReadOnlyAttribute)));
 
@@ -220,7 +215,7 @@ internal sealed class LuaMembers
 internal sealed record LuaEventOf(object Target, EventInfo Raised);
 
 /// <summary>What a script has on C#'s own types that C# writes with an operator.</summary>
-internal static class LuaAdditions
+public static class LuaAdditions
 {
     public static bool Has(this Enum value, Enum flag) => value.HasFlag(flag);
 }

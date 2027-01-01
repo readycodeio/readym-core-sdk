@@ -119,7 +119,8 @@ public class LuaQueryBenchmarks
     private static T Compile<T>(string function) where T : Delegate 
     {
         var lua = new Neo.IronLua.Lua();
-        return (T)lua.CompileChunk("return " + function, "benchmark", null).Run(lua.CreateEnvironment())[0];
+        var options = new LuaCompileOptions { ResolveEnumerator = Lua.LuaQueryBinding.Enumerator };
+        return (T)lua.CompileChunk("return " + function, "benchmark", options).Run(lua.CreateEnvironment())[0];
     }
 
     private static Func<object, double> Untyped(string body) => Compile<Func<object, double>>($"function(next) : double {body} end");
@@ -270,7 +271,8 @@ public class LuaWriteBenchmarks
     private static T Compile<T>(string function) where T : Delegate
     {
         var lua = new Neo.IronLua.Lua();
-        return (T)lua.CompileChunk("return " + function, "benchmark", null).Run(lua.CreateEnvironment())[0];
+        var options = new LuaCompileOptions { ResolveEnumerator = Lua.LuaQueryBinding.Enumerator };
+        return (T)lua.CompileChunk("return " + function, "benchmark", options).Run(lua.CreateEnvironment())[0];
     }
 
     [GlobalCleanup]

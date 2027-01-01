@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Dynamic;
 using Neo.IronLua;
 
 namespace ReadyM.SDK.Lua;
@@ -24,40 +25,51 @@ internal interface ILuaItems
 /// <summary>
 /// A list of C#'s in a script: it counts from 0, and is a view, so what is written to it is written to what it is of.
 /// </summary>
-internal sealed class LuaList(ILuaItems items) : LuaTable, ILuaEnumerable
+internal sealed class LuaList(ILuaItems items) : DynamicObject, ICollection
 {
     public ILuaItems Items => items;
 
-    IEnumerator IEnumerable.GetEnumerator()
+    public int Count => items.Count;
+    bool ICollection.IsSynchronized => false;
+    object ICollection.SyncRoot => this;
+    void ICollection.CopyTo(Array array, int index)
+    {
+        foreach (var item in this)
+            array.SetValue(item, index++);
+    }
+
+    public IEnumerator GetEnumerator()
     {
         for (var i = 0; i < items.Count; i++)
-            yield return LuaValues.ToLua(items[i]);
+            yield return items[i];
     }
 
     public override string ToString() => $"{items.Name}, a list of {items.Count}";
 
-    protected override int OnLen() => items.Count;
-
-    protected override object? OnIndex(object key) => key switch
+    public override bool TryGetIndex(GetIndexBinder binder, object[] indexes, out object? result)
     {
-        string name => name switch
+        var at = At(indexes.Single());
+        result = at >= 0 && at < items.Count ? items[(int)at] : null;
+        return true;
+    }
+
+    public override bool TrySetIndex(SetIndexBinder binder, object[] indexes, object? value)
+    {
+        items[Index(At(indexes.Single()), items.Count)] = value;
+        return true;
+    }
+
+    public override bool TryInvokeMember(InvokeMemberBinder binder, object?[]? args, out object? result)
+    {
+        result = null;
+        switch (binder.Name, args)
         {
-            "Add" => new Action<object, object?>((_, item) => items.Add(item)),
-            "Insert" => new Action<object, int, object?>((_, at, item) => items.Insert(Index(at, items.Count + 1), item)),
-            "RemoveAt" => new Action<object, int>((_, at) => items.RemoveAt(Index(at, items.Count))),
-            "Contains" => new Func<object, object?, bool>((_, item) => items.Contains(item)),
-            _ => throw new MissingMemberException($"{items.Name} is a list, which has no {name}{LuaNames.Closest(name, ["Add", "Insert", "RemoveAt", "Contains"])}"),
-        },
-        // Past either end there is nothing, as in a table
-        _ => At(key) is var at && at >= 0 && at < items.Count ? LuaValues.ToLua(items[(int)at]) : null,
-    };
-
-    protected override bool OnNewIndex(object key, object value)
-    {
-        if (key is string name)
-            throw new InvalidOperationException($"{items.Name} is a list, so {name} cannot be set on it");
-
-        items[Index(At(key), items.Count)] = value;
+            case ("Add", [var item]): items.Add(item); break;
+            case ("Insert", [var at, var item]): items.Insert(Index(At(at!), items.Count + 1), item); break;
+            case ("RemoveAt", [var at]): items.RemoveAt(Index(At(at!), items.Count)); break;
+            case ("Contains", [var item]): result = items.Contains(item); break;
+            default: throw new MissingMemberException($"{items.Name} is a list, which has no {binder.Name}{LuaNames.Closest(binder.Name, ["Add", "Insert", "RemoveAt", "Contains"])}");
+        }
         return true;
     }
 
@@ -85,7 +97,7 @@ internal sealed class ListItems(IList list) : ILuaItems
 
     public object? this[int index]
     {
-        get => list[index];
+        get => LuaValues.ToLua(list[index], _item);
         set => list[index] = Converted(value);
     }
 
@@ -134,7 +146,7 @@ internal sealed class LuaDictionary(LuaMembers members, object shape, string nam
     protected override object? OnIndex(object key)
     {
         if (tryGet)
-            return members.Call(shape, $"TryGet{name}Value", [key], readOutputs: true) is LuaResult { Values: [true, var value] } ? value : null;
+            return members.Call(shape, $"TryGet{name}Value", [key]) is LuaResult { Values: [true, var value] } ? value : null;
         return members.Call(shape, $"Contains{name}Key", [key]) is true ? members.Call(shape, "Get" + name, [key]) : null;
     }
 

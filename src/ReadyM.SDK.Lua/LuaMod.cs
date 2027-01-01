@@ -19,7 +19,6 @@ public sealed class LuaMod : IDisposable
 
     private readonly Neo.IronLua.Lua _lua = new();
     private readonly LuaGlobals _environment;
-    private readonly LuaQueryBinding _queries;
     private readonly string _folder;
     private readonly ILogger _logger;
 
@@ -60,7 +59,6 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
-        _queries = new LuaQueryBinding(types, this);
         _environment["ClientMappings"] = new Action<object>(function =>
         {
             if (!_declaring)
@@ -290,7 +288,7 @@ public sealed class LuaMod : IDisposable
         var options = new LuaCompileOptions
         {
             DebugEngine = LuaExceptionDebugger.Default,
-            BindIteration = _entities?.Base is ReadyM.SDK.Chunks.IChunkQueryProvider ? _queries.Bind : null,
+            ResolveEnumerator = LuaQueryBinding.Enumerator,
             ResolveTypeName = _environment.ResolveTypeName
         };
         if (_environment.GetMemberValue("services", rawGet: true) is null)
@@ -317,18 +315,17 @@ public sealed class LuaMod : IDisposable
         if (!Neo.IronLua.Lua.RtInvokeable(function))
             throw new ArgumentException($"subscribe to {raised.Name} takes a function, got {LuaValues.Shown(function)}");
 
-        var handler = LuaDelegates.Create(raised.EventHandlerType!, new Func<object?[], object?>(arguments =>
+        var handler = LuaDelegates.CreateHandler(raised.EventHandlerType!, arguments =>
         {
             try
             {
-                return LuaDelegates.Invoke(function, arguments);
+                LuaDelegates.Invoke(function, arguments);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "[{Mod}] failed to handle {Event}", Id, raised.Name);
-                return null;
             }
-        }));
+        });
         raised.AddEventHandler(instance, handler);
         return Track(() => raised.RemoveEventHandler(instance, handler));
     }

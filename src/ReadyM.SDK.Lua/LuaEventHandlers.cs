@@ -76,11 +76,12 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : INetworkedEventHan
                 if (stage == Stage.Filter)
                 {
                     using var view = new LuaEventView<T>(networkEvent);
-                    if (!mod.InvokeHandler(row.Function, view, context))
+                    if (!mod.InvokeHandler(row.Function, view, Neo.IronLua.LuaArgument.ByValue(context).Value))
                         return;
                     networkEvent = view.Result;
                 }
-                else if (!mod.InvokeHandler(row.Function, networkEvent, context))
+                else if (!mod.InvokeHandler(row.Function, Neo.IronLua.LuaArgument.ByValue(networkEvent).Value,
+                    Neo.IronLua.LuaArgument.ByValue(context).Value))
                     return;
             }
             catch (Exception ex)

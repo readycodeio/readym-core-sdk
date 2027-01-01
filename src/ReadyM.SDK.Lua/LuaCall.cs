@@ -9,21 +9,24 @@ namespace ReadyM.SDK.Lua;
 internal static class LuaCall
 {
     public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
-        object? self = null, Type[]? types = null, bool readOutputs = false, LuaMod? owner = null)
+        object? self = null, Type[]? types = null, LuaMod? owner = null)
     {
         string? refusal = null;
+        // Only a call in the final argument position supplies all of its results.
+        if (arguments is [.., LuaResult tail])
+            arguments = [.. arguments[..^1], .. tail.Values];
         if (self is not null)
             arguments = [self, .. arguments];
         var candidates = new List<MethodBase>();
         foreach (var overload in overloads)
         {
-            if (!readOutputs && overload.GetParameters().Any(p => p.ParameterType.IsByRef && !p.IsIn))
+            if (overload.GetParameters().Reverse().SkipWhile(p => p.IsOut).Any(p => p.ParameterType.IsByRef && !p.IsIn))
             {
                 refusal ??= "pass a writable local with ref";
                 continue;
             }
 
-            if (types is not { Length: > 0 } || overload.IsGenericMethodDefinition && overload.GetGenericArguments().Length > types.Length)
+            if (types is not { Length: > 0 })
                 candidates.Add(overload);
             else if (overload is MethodInfo { IsGenericMethodDefinition: true } method && method.GetGenericArguments().Length == types.Length)
             {
@@ -38,19 +41,22 @@ internal static class LuaCall
             }
         }
 
-        // ReadyLua chooses the closed CLR signature. SDK conversions are stricter than
-        // Lua coercions and can also accept a table, native string or entity handle.
-        object?[]? raw = null;
-        while (candidates.Count > 0)
+        // Delegate ranking and generic inference to NeoLua. Preserve Lua integers until binding.
+        var signatures = candidates.OfType<MethodInfo>().ToArray();
+        // A client subscription needs an owner-bound callback and disposal on unload.
+        // Prepare its delegate through the same path as a single registration overload.
+        var registrations = owner != null && signatures.All(method => method.ReturnType == typeof(IDisposable)
+            && method.GetParameters().Any(p => typeof(Delegate).IsAssignableFrom(p.ParameterType)));
+        if (!registrations && signatures.Length > 0 && (signatures.Length > 1 || signatures[0].ContainsGenericParameters))
         {
-            var method = candidates is [var only] && !only.ContainsGenericParameters
-                ? only : Neo.IronLua.Lua.RtResolveOverload(candidates, raw ??= arguments.Select(LuaValues.Unwrap).ToArray(), types);
-            if (method is null)
-            {
-                if (candidates.FirstOrDefault(m => m.IsGenericMethodDefinition) is { } generic)
-                    refusal ??= $"supply type arguments in [{string.Join(", ", generic.GetGenericArguments().Select(t => t.Name))}]";
-                break;
-            }
+            var methods = new LuaOverloadedMethod(instance, signatures);
+            var result = (LuaResult)Neo.IronLua.Lua.RtInvoke(methods, [.. arguments.Select(arg =>
+                LuaArgument.ByReference(LuaValues.UnwrapAdapter(arg)))]);
+            return [.. result.Values.Select(LuaValues.ToLua)];
+        }
+
+        foreach (var method in candidates)
+        {
             if (method is MethodInfo { ReturnType: { IsByRefLike: true } stack })
                 refusal = $"it returns a {stack.Name}, which a script cannot hold";
             else if (Prepare(method, arguments, owner) is { } passed)
@@ -62,9 +68,6 @@ internal static class LuaCall
                     owner.Track(subscription.Dispose);
                 return results;
             }
-
-            if (!candidates.Remove(method) && method is MethodInfo { IsGenericMethod: true } closed)
-                candidates.Remove(closed.GetGenericMethodDefinition());
         }
 
         throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
@@ -75,26 +78,15 @@ internal static class LuaCall
         var result = method is ConstructorInfo constructor
             ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, passed, null)
             : method.Invoke(method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, passed, null);
-        var outs = method.GetParameters().Where(parameter => parameter.IsOut).Select(parameter => passed[parameter.Position]);
-        return method is MethodInfo { ReturnType: var returned } && returned == typeof(void) ? [.. outs] : [result, .. outs];
+        var outs = method.GetParameters().Where(parameter => parameter.IsOut)
+            .Select(parameter => LuaValues.ToLua(passed[parameter.Position], parameter.ParameterType.GetElementType()!));
+        var returned = method is MethodInfo info ? info.ReturnType : method.DeclaringType!;
+        return returned == typeof(void) ? [.. outs] : [LuaValues.ToLua(result, returned), .. outs];
     }
 
     /// <summary>Return a single collection directly so a for loop iterates its elements.</summary>
     public static object? ToLua(IReadOnlyList<object?> results)
-        => results is [var only] ? LuaValues.ToLua(only) : new LuaResult([.. results.Select(LuaValues.ToLua)]);
-
-    /// <summary>Keep CLR signatures intact so ReadyLua can bind writable arguments.</summary>
-    public static ILuaMethod Resolve(string name, object? target, IReadOnlyList<MethodInfo> overloads, Type[] types)
-    {
-        var methods = overloads.Where(method => method.GetGenericArguments().Length == types.Length)
-            .Select(method => types.Length == 0 ? method : method.MakeGenericMethod(types)).ToArray();
-        return methods.Length switch
-        {
-            0 => throw new ArgumentException($"{name} has no overload taking {types.Length} type arguments"),
-            1 => new LuaMethod(target, methods[0]),
-            _ => new LuaOverloadedMethod(target, methods),
-        };
-    }
+        => results is [var only] ? only : new LuaResult([.. results]);
 
     private static object?[]? Prepare(MethodBase overload, object?[] arguments, LuaMod? owner)
     {
