@@ -355,6 +355,9 @@ internal static class DeriveComponentUtils
         if (string.IsNullOrEmpty(memberName))
             throw new ArgumentException("Member name must not be null or empty.", nameof(memberName));
 
+        // A field whose name is a keyword is written with one, which only the field needs
+        memberName = memberName.TrimStart('@');
+
         if (memberName.StartsWith("_", StringComparison.Ordinal))
         {
             if (memberName.Length == 1)
