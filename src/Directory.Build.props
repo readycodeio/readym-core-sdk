@@ -11,6 +11,8 @@
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <!-- silence CS1591 warning for missing XML comments -->
         <NoWarn>$(NoWarn);1591</NoWarn>
+        <!-- A source generator that throws writes nothing, which the compiler only warns of -->
+        <WarningsAsErrors>$(WarningsAsErrors);CS8784;CS8785</WarningsAsErrors>
         <!-- Do not create additional runtime-specific output directories -->
         <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     </PropertyGroup>
