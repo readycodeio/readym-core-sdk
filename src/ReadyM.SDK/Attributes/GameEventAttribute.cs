@@ -4,18 +4,25 @@ namespace ReadyM.SDK.Attributes;
 /// Declares a struct as a game event, which any mod may validate, change, cancel, or observe.
 /// </summary>
 /// <remarks>
-/// Declare it in your mod's Common project, so both sides can refer to it. Its members are partial properties with a getter and a
-/// setter. A getter copies the event when the event is passed by <c>in</c>, so copy a large member to a local before a loop reads it.
+/// Declare it where you use it, as a component: in your mod's Common project when both the client and the server need it. Its members
+/// are partial properties with a getter and a setter. A getter copies the event when the event is passed by <c>in</c>, so copy a large
+/// member to a local before a loop reads it.
 /// </remarks>
 /// <example><c>[GameEvent(Replication.OwnershipBased, Scope = EventScope.Area)]</c></example>
-/// <param name="replication">Who may raise the event. The server always can.</param>
+/// <param name="replication">Who may raise the event, which the server always can, or None for a local event.</param>
 [AttributeUsage(AttributeTargets.Struct)]
 public sealed class GameEventAttribute(Replication replication) : Attribute
 {
-    /// <summary>Who may raise the event.</summary>
+    /// <summary>Who may raise the event, or None for a local event.</summary>
     public Replication Replication { get; } = replication;
 
-    /// <summary>Who receives the event.</summary>
+    /// <summary>
+    /// Which way the event goes between the game and the ECS, when its data is native. Left out, it is what the Replication forces,
+    /// else <see cref="Propagation.AllDirections"/>. An event the game takes no part in states none.
+    /// </summary>
+    public Propagation Propagation { get; set; }
+
+    /// <summary>Who receives the event. Every event that is sent states it, and a local event does not.</summary>
     public EventScope Scope { get; set; }
 
     /// <summary>

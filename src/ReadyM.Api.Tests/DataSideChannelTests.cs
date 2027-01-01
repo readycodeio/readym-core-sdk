@@ -23,7 +23,7 @@ public class DataSideChannelTests
     private const int OtherNativeEventId = 1;
 
     [Fact]
-    public void An_interop_scope_uses_the_index_the_native_side_is_handed()
+    public void A_native_scope_uses_the_index_the_native_side_is_handed()
     {
         var registry = Registry();
         var channel = new DataSideChannel(registry);
@@ -42,17 +42,19 @@ public class DataSideChannelTests
             Assert.True(channel.HasData(PropagationDirection.ToEcs, OtherNativeEventId));
     }
 
+    /// <summary>As a component, an event is the native side's once the registry holds it.</summary>
     [Fact]
-    public void A_scope_of_an_interop_event_the_registry_does_not_hold_throws_naming_it()
+    public void A_scope_of_an_event_the_registry_does_not_hold_stays_on_the_managed_side()
     {
         var channel = new DataSideChannel(new NativeComponentRegistry([]));
 
-        var thrown = Assert.Throws<InvalidOperationException>(() =>
+        using (channel.PushScope<PropagatingToEcsScope<NativeEvent>>())
         {
-            using var scope = channel.PushScope<PropagatingToEcsScope<NativeEvent>>();
-        });
+            Assert.True(channel.HasData<PropagatingToEcsScope<NativeEvent>>());
+            Assert.False(channel.HasData(PropagationDirection.ToEcs, NativeEventId));
+        }
 
-        Assert.Contains(typeof(NativeEvent).FullName!, thrown.Message);
+        Assert.False(channel.HasData<PropagatingToEcsScope<NativeEvent>>());
     }
 
     [Fact]

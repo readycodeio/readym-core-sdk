@@ -92,6 +92,9 @@ internal static class CppTypeTranslationPipeline
             new NamespaceReplacementRule(TypeNameFactory.Name("System"),
                 TypeNameFactory.Name("Interop")),
             new ExactTypeReplacementRule(
+                TypeNameFactory.Qualified("Friflo", "Engine", "ECS", "RawEntity"),
+                TypeNameFactory.Qualified("ECS", "Values", "RawEntity")),
+            new ExactTypeReplacementRule(
                 TypeNameFactory.Qualified("ReadyM", "Native", "Container", "ByteHash"),
                 TypeNameFactory.Qualified("Native", "Container", "IntHash")),
             new ExactTypeReplacementRule(

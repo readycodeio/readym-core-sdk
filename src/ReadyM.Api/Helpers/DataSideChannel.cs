@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using ReadyM.Api.ECS.Registry;
-using ReadyM.Api.Interop.Registry;
 using ReadyM.Api.Mapping;
 
 namespace ReadyM.Api.Helpers;
 
-/// <summary>An interop event's id is its index in the native registry's GetComponentTypes(), the number the C++ side set as T::Id.</summary>
+/// <summary>
+/// An event the native registry holds is an interop event. Its id is its index in the registry's GetComponentTypes(), the number the C++ side
+/// set as T::Id.
+/// </summary>
 internal sealed class DataSideChannel(INativeComponentRegistry native)
 {
     // Per-scope-type cache of what the closed scope type alone says about its event
@@ -16,7 +18,6 @@ internal sealed class DataSideChannel(INativeComponentRegistry native)
     {
         // ReSharper disable StaticMemberInGenericType
         public static readonly PropagationDirection Direction;
-        public static readonly bool IsInterop;
         public static readonly Type EventType;
         // ReSharper restore StaticMemberInGenericType
 
@@ -25,7 +26,6 @@ internal sealed class DataSideChannel(INativeComponentRegistry native)
             var scope = default(TScope);
             Direction = scope.Direction;
             EventType = scope.EventType;
-            IsInterop = typeof(IInteropType).IsAssignableFrom(EventType);
         }
     }
 
@@ -107,22 +107,22 @@ internal sealed class DataSideChannel(INativeComponentRegistry native)
         where TScope : struct, IPropagationScope
     {
         private readonly ThreadEntry _threadEntry;
-        private readonly int _interopId;
+        private readonly int? _interopId;
 
-        internal Scope(ThreadEntry threadEntry, int interopId)
+        internal Scope(ThreadEntry threadEntry, int? interopId)
         {
             _threadEntry = threadEntry;
             _interopId = interopId;
-            if (ScopeInfo<TScope>.IsInterop)
-                _threadEntry.PushInterop(ScopeInfo<TScope>.Direction, interopId);
+            if (interopId is { } id)
+                _threadEntry.PushInterop(ScopeInfo<TScope>.Direction, id);
             else
                 _threadEntry.PushManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
         }
 
         public void Dispose()
         {
-            if (ScopeInfo<TScope>.IsInterop)
-                _threadEntry.PopInterop(ScopeInfo<TScope>.Direction, _interopId);
+            if (_interopId is { } id)
+                _threadEntry.PopInterop(ScopeInfo<TScope>.Direction, id);
             else
                 _threadEntry.PopManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
         }
@@ -138,22 +138,14 @@ internal sealed class DataSideChannel(INativeComponentRegistry native)
     internal bool HasData<TScope>() where TScope : struct, IPropagationScope
     {
         var entry = _threadEntries.Value!;
-        return ScopeInfo<TScope>.IsInterop
-            ? entry.HasInterop(ScopeInfo<TScope>.Direction, InteropIdOf<TScope>())
+        return InteropIdOf<TScope>() is { } id
+            ? entry.HasInterop(ScopeInfo<TScope>.Direction, id)
             : entry.HasManaged(ScopeInfo<TScope>.Direction, ScopeInfo<TScope>.EventType);
     }
 
-    /// <exception cref="InvalidOperationException">The scope's event is an [InteropType] the native registry does not hold.</exception>
-    private int InteropIdOf<TScope>() where TScope : struct, IPropagationScope
-    {
-        if (!ScopeInfo<TScope>.IsInterop)
-            return 0;
-
-        return _interopIds.TryGetValue(ScopeInfo<TScope>.EventType, out var id)
-            ? id
-            : throw new InvalidOperationException(
-                $"{ScopeInfo<TScope>.EventType.FullName} is an [InteropType] the native component registry does not hold, so it has no id.");
-    }
+    /// <returns>Null for an event of the managed side only.</returns>
+    private int? InteropIdOf<TScope>() where TScope : struct, IPropagationScope
+        => _interopIds.TryGetValue(ScopeInfo<TScope>.EventType, out var id) ? id : null;
 
     // ----- Unmanaged API (C++-facing) -----
     // Only interop events are addressable from here; managed-only events live

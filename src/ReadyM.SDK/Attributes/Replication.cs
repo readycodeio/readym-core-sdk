@@ -6,7 +6,7 @@
 /// </summary>
 public enum Replication
 {
-    /// <summary>Not sent. The values stay on the half that wrote them.</summary>
+    /// <summary>Not sent: values stay on the half that wrote them, and a game event is local to the one that raised it.</summary>
     /// <example>A map marker each client keeps for itself.</example>
     None,
 

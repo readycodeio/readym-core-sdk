@@ -248,7 +248,6 @@ public class NetworkedEventTests(ITestOutputHelper output)
         => Assert.Empty(EventErrors(Placed("[GameEvent(Replication.Anyone, Scope = EventScope.Server)]")));
 
     [Theory]
-    [InlineData("[GameEvent(Replication.None, Scope = EventScope.Cell)]", "Replication.None")]
     [InlineData("[GameEvent((Replication)42, Scope = EventScope.Cell)]", "(Replication)42")]
     [InlineData("[NetworkedEvent(EventScope.Cell, (Policy)42)]", "(Policy)42")]
     public void A_value_that_names_nobody_who_may_raise_is_an_error(string declaration, string value)
@@ -263,6 +262,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     [Theory]
     [InlineData("[GameEvent]")]
     [InlineData("[GameEvent(Scope = EventScope.Cell)]")]
+    [InlineData("[NetworkedEvent(EventScope.Cell)]")]
     public void An_event_without_a_replication_does_not_compile(string declaration)
     {
         var result = RunCommon(Placed(declaration));
@@ -860,7 +860,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             public partial struct Split { public partial int Count { get; set; } }
             [ExplicitGameEventData(typeof(SplitValues))]
             public partial struct Split;
-            """);
+            """, SourceGeneratorTestHelper.SdkInternalsAssembly);
         var generated = Generated(result);
 
         AssertCompiles(result);
@@ -914,7 +914,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
             [NetworkedEvent(EventScope.Global, Policy.Anyone)]
             [ExplicitGameEventData(typeof(FormerValues))]
             public partial struct Former { public int Count { get; set; } }
-            """));
+            """, SourceGeneratorTestHelper.SdkInternalsAssembly));
 
         Assert.Equal("NEVT018", error.Id);
         Assert.Contains("'Former.Count' is not partial", error.GetMessage());
@@ -993,7 +993,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     [Fact]
     public void Data_written_by_hand_is_used_instead_of_generated()
     {
-        var result = RunCommon(ByHand);
+        var result = RunCommon(ByHand, SourceGeneratorTestHelper.SdkInternalsAssembly);
         var generated = Generated(result);
 
         AssertCompiles(result);
@@ -1016,7 +1016,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     [InlineData("public float Angle;", "private float Angle;", "'Swung.Angle'", "field 'Angle' of type 'float'")]
     public void Data_without_a_field_for_a_member_is_the_one_error(string field, string instead, string member, string missing)
     {
-        var result = RunCommon(ByHand.Replace(field, instead));
+        var result = RunCommon(ByHand.Replace(field, instead), SourceGeneratorTestHelper.SdkInternalsAssembly);
 
         var error = Assert.Single(result.CompilationDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
         Assert.Equal("NEVT018", error.Id);
@@ -1027,7 +1027,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
 
     [Fact]
     public void Data_has_to_be_a_struct()
-        => AssertError("NEVT018", ByHand.Replace("public struct SwungData", "public class SwungData"));
+        => Assert.Contains(EventErrors(ByHand.Replace("public struct SwungData", "public class SwungData"), SourceGeneratorTestHelper.SdkInternalsAssembly),
+            error => error.Id == "NEVT018");
 
     private static IEnumerable<string> FieldsOf(SourceGeneratorTestHelper.GeneratorRunResult result, string name)
         => result.OutputCompilation.GetTypeByMetadataName($"Other.Common.{name}")!.GetMembers().OfType<IFieldSymbol>().Select(field => field.Name);
@@ -1615,8 +1616,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
         }
         """;
 
-    private IEnumerable<Diagnostic> EventErrors(string events)
-        => RunCommon(events).CompilationDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error);
+    private IEnumerable<Diagnostic> EventErrors(string events, string assemblyName = "Other.Common")
+        => RunCommon(events, assemblyName).CompilationDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error);
 
     private void AssertError(string id, string events)
     {
@@ -1644,12 +1645,12 @@ public class NetworkedEventTests(ITestOutputHelper output)
     }
 
     /// <summary>The mod's Common project, where the events and the shapes they name live together.</summary>
-    private SourceGeneratorTestHelper.GeneratorRunResult RunCommon(string events = Events)
+    private SourceGeneratorTestHelper.GeneratorRunResult RunCommon(string events = Events, string assemblyName = "Other.Common")
         => SourceGeneratorTestHelper.RunGenerators(
             [("Shapes.cs", Shapes), ("Events.cs", events)],
             [new ArchetypeGenerator(), new ArchetypeMixinGenerator(), new GameEventContractGenerator()],
             output, Common,
-            assemblyName: "Other.Common");
+            assemblyName: assemblyName);
 
     private SourceGeneratorTestHelper.GeneratorRunResult RunServer(string handlers = ServerHandlers)
         => RunServerWith(handlers);

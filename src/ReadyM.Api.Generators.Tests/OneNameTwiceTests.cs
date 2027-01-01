@@ -26,6 +26,7 @@ public sealed class OneNameTwiceTests(ITestOutputHelper output)
     [InlineData("[DeriveNativeBinding] public partial struct Held { private nint _a; }")]
     [InlineData("[Archetype(Replication = Replication.Anyone)] public readonly partial struct Held { public partial int A { get; set; } }")]
     [InlineData("[ArchetypeMixin(Replication.Anyone)] public readonly partial struct Held { public partial int A { get; set; } }")]
+    [InlineData("[GameEvent(Replication.None)] public partial struct HeldEvent { public partial int A { get; set; } }")]
     [InlineData("[Service] public sealed partial class Held { private void Update() { } }")]
     public void Two_of_one_name_are_both_generated(string declaration)
     {

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ReadyM.Api.Generators;
@@ -39,7 +40,9 @@ internal static class DeriveDiscoverUtils
         IncrementalGeneratorInitializationContext context,
         string attributeName)
         => context.SyntaxProvider.CreateSyntaxProvider(
-            (node, _) => node is StructDeclarationSyntax type && HasAttributeName(type, attributeName),
+            (node, _) => node is TypeDeclarationSyntax type
+                         && type.Kind() is SyntaxKind.StructDeclaration or SyntaxKind.RecordStructDeclaration
+                         && HasAttributeName(type, attributeName),
             (syntax, ct) => TransformTypeLevel(syntax, ct, attributeName));
 
     /// <summary>The types that the attribute names on the assembly, without those it skips.</summary>

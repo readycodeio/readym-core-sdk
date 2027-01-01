@@ -131,6 +131,10 @@ namespace {{ns}}
             }
         }
 
+        // Its C# type says nothing about a field that names its C++ type
+        if (!string.IsNullOrEmpty(model.CppSettings.CppTypeName))
+            return;
+
         var includes = CppPaths(model.Source.Type);
         foreach (var path in includes)
         {
@@ -160,7 +164,8 @@ namespace {{ns}}
         StringBuilder sb,
         DeriveMemberModel member,
         DeriveTargetModel model,
-        CppModuleState moduleState)
+        CppModuleState moduleState,
+        string alignment = "")
     {
         if (member.Source.HasErrors)
         {
@@ -176,6 +181,10 @@ namespace {{ns}}
         var context = CppFieldSupportRegistry.CreateEmitFieldSupportContext(sb, member, model, moduleState);
 
         context.State.ResetIndent("        ");
+
+        if (alignment.Length > 0)
+            context.Append(alignment);
+
         impl.EmitBackingField(member.Source.Type, context);
     }
 }

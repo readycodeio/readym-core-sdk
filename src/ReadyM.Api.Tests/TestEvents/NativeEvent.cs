@@ -1,13 +1,13 @@
 ﻿using System.Runtime.InteropServices;
-using ReadyM.Api.Interop.Registry;
+using ReadyM.Api.Attributes;
 using ReadyM.Api.Mapping.Tags;
 
 namespace ReadyM.Api.Tests.TestEvents;
 
-[InteropType]
+[NativeEvent]
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
-public partial struct NativeEvent : IAlwaysPropagates
+public struct NativeEvent : IAlwaysPropagates
 {
-    public IntPtr Actor { get; init; }
-    public int IntValue { get; init; }
+    public IntPtr Actor;
+    public int IntValue;
 }

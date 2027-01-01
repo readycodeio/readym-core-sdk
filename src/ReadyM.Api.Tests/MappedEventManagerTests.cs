@@ -22,17 +22,22 @@ public class MappedEventManagerTests
         public void Register(INativeComponentRegistry registry)
         {
             registry.RegisterComponent<NativeEvent>();
+            registry.RegisterComponent<OwnedNativeEvent>();
         }
     }
 
     // The id the C++ side sets as T::Id: the event's index in the registry's component types
-    private static int NativeEventId()
-        => new NativeComponentRegistry([new TestEventsRegistration()]).GetComponentTypes().IndexOf(typeof(NativeEvent));
+    private static int NativeEventId() => NativeEventId<NativeEvent>();
+
+    private static int NativeEventId<TEvent>()
+        => new NativeComponentRegistry([new TestEventsRegistration()]).GetComponentTypes().IndexOf(typeof(TEvent));
 
     // The test runs on the ECS thread
-    private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager()
+    private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager() => GetManager(out _);
+
+    private (NativeMappedEventManager Manager, PendingActionUpdater<CommandBufferSynced> EcsScheduler) GetManager(out Container container)
     {
-        var container = new Container(rules =>
+        container = new Container(rules =>
             rules.With(FactoryMethod.ConstructorWithResolvableArguments)
                 .WithDefaultReuse(Reuse.Singleton)
                 .WithUseInterpretation()
@@ -326,5 +331,68 @@ public class MappedEventManagerTests
         ecsScheduler.Update();
 
         Assert.Equal(7, handledValue);
+    }
+
+    /// <summary>The checks of an event that goes with an entity, each of which is asked with that entity.</summary>
+    public static TheoryData<string> OwnedChecks => ["Notify", "Invoke", "MayNotify", "MayInvoke", "MayRunLocally"];
+
+    [Theory, MemberData(nameof(OwnedChecks))]
+    public void An_owned_native_event_is_decided_by_its_entity(string check)
+    {
+        var (ask, world, asked) = OwnedEvents(check);
+        world.CreateEntity();
+        var entity = world.CreateEntity();
+
+        Assert.True(ask(entity.RawEntity));
+        Assert.Equal([entity], asked);
+    }
+
+    [Theory, MemberData(nameof(OwnedChecks))]
+    public void An_owned_native_event_without_an_entity_is_refused(string check)
+    {
+        var (ask, world, asked) = OwnedEvents(check);
+        var deleted = world.CreateEntity();
+        var raw = deleted.RawEntity;
+        deleted.DeleteEntity();
+
+        Assert.False(ask(default));
+        Assert.False(ask(raw));
+
+        // The same id, which another entity has by now
+        Assert.Equal(raw.Id, world.CreateEntity().Id);
+        Assert.False(ask(raw));
+        Assert.Empty(asked);
+    }
+
+    private (Func<RawEntity, bool> Ask, EntityStore World, List<Entity> Asked) OwnedEvents(string check)
+    {
+        var (manager, _) = GetManager(out var container);
+        var policies = container.Resolve<INativeMappingPolicyDirectory>();
+        var asked = new List<Entity>();
+
+        container.Resolve<IMappingPolicyDirectoryRegistration>().RegisterEvent<OwnedNativeEvent>(Allow, Allow, Allow);
+
+        var id = NativeEventId<OwnedNativeEvent>();
+
+        return (context => check switch
+        {
+            "Notify" => WithEvent(ev => manager.NotifyEcsIfApplicable(id, ev, context)),
+            "Invoke" => WithEvent(ev => manager.InvokeInGameIfApplicable(id, ev, context)),
+            "MayNotify" => policies.CanGameEventNotifyEcs(id, context),
+            "MayInvoke" => policies.CanEcsInvokeGameEvent(id, context),
+            _ => policies.CanGameEventRunLocally(id, context)
+        }, container.Resolve<EntityStore>(), asked);
+
+        bool Allow(in Entity entity)
+        {
+            asked.Add(entity);
+            return true;
+        }
+    }
+
+    private static unsafe bool WithEvent(Func<IntPtr, bool> ask)
+    {
+        var ev = new OwnedNativeEvent { IntValue = 7 };
+        return ask((IntPtr)(&ev));
     }
 }
