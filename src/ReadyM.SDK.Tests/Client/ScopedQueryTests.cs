@@ -24,6 +24,115 @@ public class ScopedQueryTests : ClientSdkTest
     }
 
     [Fact]
+    public void Scoped_views_write_to_live_components_and_keep_the_same_entity()
+    {
+        var north = Area(1);
+        var guard = Spawn<Guard>(north);
+        guard.Route = 7;
+
+        var count = 0;
+        foreach (var view in Entities.Query<Guard>().InScope(north))
+        {
+            view.Route += 5;
+            Assert.Equal(12, guard.Route);
+            Assert.Equal(EntityHandle.Of(guard), EntityHandle.Of(view.Keep()));
+            count++;
+        }
+
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public void Scoped_views_match_the_entity_walk_in_order_and_bind_both_shapes_to_one_row()
+    {
+        var north = Area(1);
+        Spawn<Guard>(north).Route = 10;
+        Spawn<Critter>(north);
+        Spawn<Guard>(Area(2)).Route = 99;
+        Spawn<Guard>(north).Route = 20;
+        var query = Entities.Query<Health, Patrol>().InScope(north);
+        var expected = new List<EntityHandle>();
+        foreach (var (_, patrol) in query.Entities())
+            expected.Add(EntityHandle.Of(patrol));
+
+        var actual = new List<EntityHandle>();
+        foreach (var (health, patrol) in query)
+        {
+            Assert.Equal(EntityHandle.Of(health.Keep()), EntityHandle.Of(patrol.Keep()));
+            actual.Add(EntityHandle.Of(patrol.Keep()));
+            health.Hp = patrol.Route;
+            patrol.Route++;
+        }
+
+        Assert.Equal(2, expected.Count);
+        Assert.Equal(expected, actual);
+        foreach (var (health, patrol) in query.Entities())
+            Assert.Equal(health.Hp + 1, patrol.Route);
+    }
+
+    [Fact]
+    public void Deletion_waits_for_the_outer_view_and_a_throw_releases_the_guard()
+    {
+        var north = Area(1);
+        var guard = Spawn<Guard>(north);
+        Assert.Throws<InvalidOperationException>(() =>
+        {
+            var query = Entities.Query<Guard>().InScope(north);
+            foreach (var outer in query)
+            {
+                foreach (var inner in query)
+                {
+                    Assert.Equal(outer.Handle, inner.Handle);
+                    Assert.True(Entities.Delete(inner));
+                }
+
+                Assert.False(guard.IsValid);
+                Assert.False(Raw(guard).IsNull);
+                throw new InvalidOperationException();
+            }
+        });
+
+        Assert.True(Raw(guard).IsNull);
+        Assert.True(Spawn<Guard>(north).IsValid);
+    }
+
+    [Fact]
+    public void Disposing_a_scoped_cursor_releases_its_buffer_only_once()
+    {
+        var north = Area(1);
+        Spawn<Guard>(north);
+        var query = Entities.Query<Guard>().InScope(north);
+        var previous = query.GetEnumerator();
+        previous.Dispose();
+
+        // The next walk can rent the same buffer. Its rows belong only to that walk.
+        using var current = query.GetEnumerator();
+        Assert.False(previous.MoveNext());
+        previous.Dispose();
+        Assert.True(current.MoveNext());
+    }
+
+    [Fact]
+    public void Scoped_view_iteration_does_not_allocate_per_row()
+    {
+        var north = Area(1);
+        for (var i = 0; i < 32; i++)
+            Spawn<Guard>(north).Route = 1;
+
+        var query = Entities.Query<Guard>().InScope(north);
+        var total = 0;
+        foreach (var view in query)
+            total += view.Route;
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (var view in query)
+            total += view.Route;
+
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        Assert.Equal(64, total);
+    }
+
+    [Fact]
     public void A_scoped_query_visits_only_what_the_scope_holds()
     {
         var north = Area(1);
@@ -101,10 +210,14 @@ public class ScopedQueryTests : ClientSdkTest
 
         var count = 0;
 
-        foreach (var _ in Entities.Query<Guard>().InScope(north).Entities())
+        var query = Entities.Query<Guard>().InScope(north);
+        foreach (var _ in query)
+            count++;
+        foreach (var _ in query.Entities())
             count++;
 
         Assert.Equal(0, count);
+        Assert.True(Spawn<Guard>(north).IsValid);
     }
 
     [Fact]
@@ -281,15 +394,17 @@ public class ScopedQueryTests : ClientSdkTest
     {
         var count = 0;
 
-        foreach (var (_, _) in Entities.Query<Health, Patrol>().InScope(default).Entities())
+        var query = Entities.Query<Health, Patrol>().InScope(default);
+        foreach (var (_, _) in query)
+            count++;
+        foreach (var (_, _) in query.Entities())
             count++;
 
         Assert.Equal(0, count);
     }
 
     /// <summary>
-    /// Deleting inside a scoped loop over several shapes happens at once: a scoped query is walked by
-    /// entity, which opens no query scope.
+    /// An explicit .Entities() walk opens no query scope, so a delete happens at once.
     /// </summary>
     [Fact]
     public void A_delete_inside_a_scoped_multi_shape_query_happens_at_once()
@@ -332,7 +447,7 @@ public class ScopedQueryTests : ClientSdkTest
         Assert.Equal(1, visited);
     }
 
-    /// <summary>Creating in a scope inside a scoped walk is allowed, and the new entity is not visited.</summary>
+    /// <summary>Creating in a scope inside an explicit .Entities() walk is allowed, and the new entity is not visited.</summary>
     [Fact]
     public void Creating_inside_a_scoped_walk_is_allowed_and_not_visited()
     {

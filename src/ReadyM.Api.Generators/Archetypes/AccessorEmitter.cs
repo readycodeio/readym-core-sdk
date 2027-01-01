@@ -19,6 +19,8 @@ internal static class AccessorEmitter
     /// <summary>The class inside the accessor class that reaches the shape's computed properties.</summary>
     public const string ComputedClassName = "Computed";
 
+    public const string BindComponentName = "BindComponent";
+
     public static void Emit(
         StringBuilder sb,
         DeclarationModel model,
@@ -62,6 +64,13 @@ internal static class AccessorEmitter
 
         if (!views)
             return;
+
+        sb.AppendLine($"""
+
+    {ArchetypeNames.Hidden}
+    public static {ChunkNames.ComponentChunk} {BindComponentName}({ArchetypeNames.EntityHandle} handle)
+        => {ChunkNames.ComponentChunk}.Of(ref handle.GetComponent<{component}>());
+""");
 
         foreach (var accessor in model.Accessors)
             ChunkMembers(sb, accessor, component, model.IndexedBy is not null, model.IsReplicated, chunkWrites);

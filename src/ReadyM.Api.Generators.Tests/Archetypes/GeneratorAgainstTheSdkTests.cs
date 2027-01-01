@@ -335,6 +335,40 @@ public class GeneratorAgainstTheSdkTests(ITestOutputHelper output)
         Assert.Contains(result.OutputDiagnostics, d => d.Id == "CS1061" && d.GetMessage().Contains("Keep"));
     }
 
+    [Theory]
+    [InlineData("Server")]
+    [InlineData("Client")]
+    public void Scoped_queries_of_one_to_six_shapes_yield_the_same_views_as_ordinary_queries(string half)
+    {
+        var loop = $$"""
+            namespace Mod;
+
+            public static class Use
+            {
+                public static void Run(ReadyM.SDK.{{half}}.Entities.IEntities entities)
+                {
+                    foreach (NpcView npc in entities.Query<Npc>().InScope(default))
+                        _ = npc.Keep();
+                    foreach (var (p, v) in entities.Query<Position, Vitals>().InScope(default))
+                        _ = v.Keep();
+                    foreach (var (p, v, n) in entities.Query<Position, Vitals, Named>().InScope(default))
+                        _ = n.Keep();
+                    foreach (var (p, v, n, s) in entities.Query<Position, Vitals, Named, Speed>().InScope(default))
+                        _ = s.Keep();
+                    foreach (var (p, v, n, s, w) in entities.Query<Position, Vitals, Named, Speed, Wealth>().InScope(default))
+                        _ = w.Keep();
+                    foreach (var (p, v, n, s, w, m) in entities.Query<Position, Vitals, Named, Speed, Wealth, Mood>().InScope(default))
+                        _ = m.Keep();
+                }
+            }
+            """;
+
+        var result = SourceGeneratorTestHelper.RunGenerators(
+            [("Declarations.cs", Declarations), ("Use.cs", loop)], Generators, output, Sdk);
+
+        AssertNoErrors(result.OutputDiagnostics, "the scoped queries do not compile");
+    }
+
     private static string Generated(SourceGeneratorTestHelper.GeneratorRunResult result)
         => string.Join("\n", result.GeneratedSyntaxTrees.Select(tree => tree.GetText().ToString()));
 

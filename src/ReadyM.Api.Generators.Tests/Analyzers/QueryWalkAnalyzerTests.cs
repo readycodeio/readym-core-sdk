@@ -150,29 +150,10 @@ public class QueryWalkAnalyzerTests(ITestOutputHelper output)
         Assert.Empty(Reported(run, "Client"));
     }
 
-    // -- no view ---------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void A_query_over_a_type_parameter_has_no_walk_by_view()
-    {
-        var run = Project("Mod.Client", "Client", Use("""
-                    Generic<Curse>(entities);
-                }
-
-                public static void Generic<T>(ReadyM.SDK.Client.Entities.IEntities entities) where T : struct, IArchetypeQueryable
-                {
-                    foreach (var _ in entities.Query<T>()) { }
-            """), references: [Shared()], server: false);
-
-        Assert.Equal(
-            ["'T' has no view, so the query has no walk by view: write '.Entities()' to walk it by entity, or name the shape"],
-            Reported(run, "Client"));
-    }
-
     [Theory]
     [InlineData("Client", "Mod.Client")]
     [InlineData("Server", "Mod.Serverside")]
-    public void A_scoped_query_has_no_walk_by_view(string half, string name)
+    public void A_scoped_query_of_shared_shapes_walks_by_view(string half, string name)
     {
         var run = Project(name, half, Use("""
                     foreach (var _ in entities.Query<Curse>().InScope(default)) { }
@@ -180,12 +161,29 @@ public class QueryWalkAnalyzerTests(ITestOutputHelper output)
                     foreach (var (_, _) in entities.Query<Curse, Hex>().InScope(default)) { }
             """, half), references: [Shared()], client: half == "Client", server: half == "Server");
 
+        Assert.Empty(run.OutputDiagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Empty(Reported(run, half));
+    }
+
+    // -- no view ---------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("entities.Query<T>()")]
+    [InlineData("entities.Query<T>().InScope(default)")]
+    public void A_query_over_a_type_parameter_has_no_walk_by_view(string query)
+    {
+        var run = Project("Mod.Client", "Client", Use($$"""
+                    Generic<Curse>(entities);
+                }
+
+                public static void Generic<T>(ReadyM.SDK.Client.Entities.IEntities entities) where T : struct, IArchetypeQueryable
+                {
+                    foreach (var _ in {{query}}) { }
+            """), references: [Shared()], server: false);
+
         Assert.Equal(
-            [
-                "A scoped query has no walk by view, as a scope's entities lie scattered over the chunks: write '.Entities()' to walk it by entity",
-                "A scoped query has no walk by view, as a scope's entities lie scattered over the chunks: write '.Entities()' to walk it by entity"
-            ],
-            Reported(run, half));
+            ["'T' has no view, so the query has no walk by view: write '.Entities()' to walk it by entity, or name the shape"],
+            Reported(run, "Client"));
     }
 
     // -- several shapes --------------------------------------------------------------------------------------------

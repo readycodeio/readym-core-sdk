@@ -107,7 +107,7 @@ public sealed class StructuralChangeInQueryAnalyzer : DiagnosticAnalyzer
     /// </summary>
     private static bool Walks(ExpressionSyntax expression, SemanticModel model, System.Threading.CancellationToken ct)
         => model.GetTypeInfo(expression, ct).Type is INamedTypeSymbol type
-        && type.Name is "EntityQuery" or "ChunkQuery"
+        && type.Name is "EntityQuery" or "ScopedQuery" or "ChunkQuery"
         && IsSdk(type);
 
     private static bool IsSdk(INamedTypeSymbol? type)

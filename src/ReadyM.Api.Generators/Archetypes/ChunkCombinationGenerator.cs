@@ -114,6 +114,10 @@ internal static class {{combination.ClassName}}
         this {query.Qualified}<{combination.Shapes}> query)
         => query.Chunks<{combination.Views}>();
 
+    public static {ChunkNames.ScopedViewEnumerator}<{combination.Views}> GetEnumerator(
+        this {query.Scoped}<{combination.Shapes}> query)
+        => query.Chunks<{combination.Views}>();
+
 """);
         }
 

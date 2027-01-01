@@ -217,6 +217,12 @@ internal sealed class ModServerEntityApi : IServerEntityApi, IChunkSource
         return buffer;
     }
 
+    internal static ScopedViewEnumerator<TView> ScopedViews<TView>(ModServerEntityApi? api, Scope scope, DimensionId? dimension)
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => api is null || dimension is null && scope.Handle.RawEntity.Id == 0
+            ? default
+            : new(api, api.CollectScoped(scope, dimension, TView.Components));
+
     /// <summary>What a scoped query walks: the dimension's entities when it names one, else the scope's.</summary>
     internal EntityBuffer CollectScoped(Scope scope, DimensionId? dimension, ComponentSet components)
         => dimension is { } inDimension

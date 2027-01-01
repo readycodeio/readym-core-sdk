@@ -30,6 +30,9 @@ internal enum SideReceiver
 
     /// <summary>The side's query of the shape.</summary>
     Query,
+
+    /// <summary>The side's scoped query of the shape.</summary>
+    ScopedQuery,
 }
 
 /// <summary>
@@ -97,7 +100,7 @@ internal static class SideMemberEmitter
     private static ImmutableArray<SideMember> Members(
         DeclarationModel model,
         ImmutableArray<SideMemberKind> kinds,
-        string query,
+        SdkRuntime.QueryTarget query,
         bool viewed)
     {
         var members = ImmutableArray.CreateBuilder<SideMember>();
@@ -112,7 +115,10 @@ internal static class SideMemberEmitter
 
                 case SideMemberKind.Walk:
                     if (viewed)
-                        members.Add(Walk(model, query));
+                    {
+                        members.Add(Walk(model, query.Qualified, SideReceiver.Query));
+                        members.Add(Walk(model, query.Scoped, SideReceiver.ScopedQuery));
+                    }
                     break;
             }
         }
@@ -166,7 +172,7 @@ internal static class SideMemberEmitter
         var (header, handle) = receiver.Receives switch
         {
             SideReceiver.View => ($"in {receiver.ReceiverType} view", "view.Handle"),
-            SideReceiver.Query => ($"{receiver.ReceiverType} query", string.Empty),
+            SideReceiver.Query or SideReceiver.ScopedQuery => ($"{receiver.ReceiverType} query", string.Empty),
             _ => ($"in {receiver.ReceiverType} shape", $"{ArchetypeNames.EntityHandle}.Of(shape)"),
         };
 
@@ -213,13 +219,17 @@ internal static class SideMemberEmitter
                 break;
 
             case SideMemberKind.Walk:
+                var enumerator = member.Receives == SideReceiver.ScopedQuery
+                    ? $"{ChunkNames.ScopedViewEnumerator}<{member.Type}>"
+                    : $"{ChunkNames.ChunkQuery}<{member.Type}>.Enumerator";
+
                 sb.AppendLine($"""
         /// <summary>
         /// Walks the query by view, which is what a plain foreach over it does: the loop variable is the view,
         /// valid only inside the loop. <c>.Entities()</c> walks it by entity instead.
         /// </summary>
         {ArchetypeNames.Hidden}
-        public {ChunkNames.ChunkQuery}<{member.Type}>.Enumerator {member.Name}()
+        public {enumerator} {member.Name}()
             => query.Chunks<{member.Type}>();
 """);
                 break;
@@ -269,12 +279,12 @@ internal static class SideMemberEmitter
     /// The walk by view, on the side's query of the shape. Its type is the view it yields; it reads nothing through the
     /// accessors, as the view does that.
     /// </summary>
-    private static SideMember Walk(DeclarationModel model, string query)
+    private static SideMember Walk(DeclarationModel model, string query, SideReceiver receiver)
         => new(
             SideMemberKind.Walk,
             model.Symbol,
             $"{query}<{model.QualifiedName}>",
-            SideReceiver.Query,
+            receiver,
             "GetEnumerator",
             value: string.Empty,
             ArchetypeNames.QualifiedViewOf(model.Symbol),

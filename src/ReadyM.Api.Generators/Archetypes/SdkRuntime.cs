@@ -83,28 +83,22 @@ internal static class SdkRuntime
     /// </summary>
     public static ImmutableArray<QueryTarget> Queries(SdkSupportKind kind) => kind switch
     {
-        SdkSupportKind.Client or SdkSupportKind.ClientHost => [Client()],
-        SdkSupportKind.Server or SdkSupportKind.ServerHost => [Server()],
-        SdkSupportKind.Both => [Client(), Server()],
+        SdkSupportKind.Client or SdkSupportKind.ClientHost => [ClientQuery],
+        SdkSupportKind.Server or SdkSupportKind.ServerHost => [ServerQuery],
+        SdkSupportKind.Both => [ClientQuery, ServerQuery],
         _ => [],
     };
 
-    /// <summary>The client half's query type, which a client's walk by view is a member of.</summary>
-    public const string ClientQuery = "global::ReadyM.SDK.Client.Entities.EntityQuery";
+    public static readonly QueryTarget ClientQuery = new("global::ReadyM.SDK.Client.Entities", [1, 2, 3, 4, 5, 6]);
 
-    /// <summary>The server half's query type, which a server's walk by view is a member of.</summary>
-    public const string ServerQuery = "global::ReadyM.SDK.Server.Entities.EntityQuery";
+    public static readonly QueryTarget ServerQuery = new("global::ReadyM.SDK.Server.Entities", [1, 2, 3, 4, 5, 6]);
 
-    // Both halves have a query over one to six shapes, which is as many as a view is composed of (ChunkViews goes to
-    // six). A binding for an arity a half did not have would not compile.
-    private static QueryTarget Client() => new(ClientQuery, [1, 2, 3, 4, 5, 6]);
-
-    private static QueryTarget Server() => new(ServerQuery, [1, 2, 3, 4, 5, 6]);
-
-    /// <summary>One half's query type, and how many shapes it can be asked for.</summary>
-    internal sealed class QueryTarget(string qualified, ImmutableArray<int> arities)
+    /// <summary>One half's query types, and how many shapes they can be asked for.</summary>
+    internal sealed class QueryTarget(string ns, ImmutableArray<int> arities)
     {
-        public string Qualified { get; } = qualified;
+        public string Qualified { get; } = ns + ".EntityQuery";
+
+        public string Scoped { get; } = ns + ".ScopedQuery";
 
         public bool Supports(int arity) => arities.Contains(arity);
     }

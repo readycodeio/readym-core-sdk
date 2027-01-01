@@ -131,10 +131,12 @@ public class SideMembersTests(ITestOutputHelper output)
         string? serverCompanion = null)
         => Project(name, "Common", shapes, clientCompanion: clientCompanion, client: false, server: false, serverCompanion: serverCompanion);
 
-    private static MetadataReference Image(SourceGeneratorTestHelper.GeneratorRunResult run)
+    private static MetadataReference Image(SourceGeneratorTestHelper.GeneratorRunResult run) => Image(run.OutputCompilation);
+
+    private static MetadataReference Image(Compilation compilation)
     {
         using var image = new MemoryStream();
-        var emitted = run.OutputCompilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        var emitted = compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
 
@@ -317,11 +319,13 @@ public class SideMembersTests(ITestOutputHelper output)
 
         foreach (var shape in shapes)
         {
-            var walk = Assert.Single(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), viewed: true));
+            var walks = SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), viewed: true);
 
-            Assert.Equal(SideMemberKind.Walk, walk.Kind);
-            Assert.Equal(SideReceiver.Query, walk.Receives);
-            Assert.Equal($"global::ReadyM.SDK.Server.Entities.EntityQuery<global::Mod.{shape.Name}>", walk.ReceiverType);
+            Assert.All(walks, walk => Assert.Equal(SideMemberKind.Walk, walk.Kind));
+            Assert.Equal($"global::ReadyM.SDK.Server.Entities.EntityQuery<global::Mod.{shape.Name}>",
+                Assert.Single(walks, walk => walk.Receives == SideReceiver.Query).ReceiverType);
+            Assert.Equal($"global::ReadyM.SDK.Server.Entities.ScopedQuery<global::Mod.{shape.Name}>",
+                Assert.Single(walks, walk => walk.Receives == SideReceiver.ScopedQuery).ReceiverType);
 
             Assert.Empty(SideMemberEmitter.ServerMembers(DeclarationModel.For(shape), viewed: false));
             Assert.Null(SideMemberEmitter.Server(DeclarationModel.For(shape), views: false, viewed: false));
@@ -433,6 +437,67 @@ public class SideMembersTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void The_scoped_binding_does_not_reserve_a_property_name_on_the_view()
+    {
+        var shapes = Shapes.Replace("int Turns", "int BindEntity");
+        var result = Shared(shapes: shapes);
+
+        AssertCompiles(result);
+        Assert.Contains("public int BindEntity", Generated(result));
+    }
+
+    [Fact]
+    public void An_older_mixins_missing_scoped_binding_does_not_break_ordinary_views()
+    {
+        var shared = Shared("Mod.A", Shapes.Replace("namespace Mod;", "namespace ModA;"), "None", "None");
+        var compilation = shared.OutputCompilation;
+        // Model the accessor surface of a previously built assembly without the single-entity binding.
+        foreach (var tree in shared.GeneratedSyntaxTrees.Where(tree => tree.ToString().Contains("BindComponent")))
+        {
+            var renamed = tree.ToString().Replace("BindComponent", "MissingBinding");
+            compilation = compilation.ReplaceSyntaxTree(tree, tree.WithChangedText(Microsoft.CodeAnalysis.Text.SourceText.From(renamed, tree.Encoding)));
+        }
+
+        var consumer = Project("Mod.B", "Common", """
+            using ReadyM.SDK.Attributes;
+
+            namespace ModB;
+
+            [Archetype(Replication = Replication.ServerAuthoritative)]
+            [Include(typeof(ModA.Curse), "Curse")]
+            public readonly partial struct Patient
+            {
+                public partial int Age { get; set; }
+            }
+            """, references: [Image(compilation)], client: false, server: false, clientCompanion: "None", serverCompanion: "None");
+
+        AssertCompiles(consumer);
+        Assert.Contains("readonly ref struct PatientView", Generated(consumer));
+        Assert.DoesNotContain("CurseAccessors.BindComponent", Generated(consumer));
+    }
+
+    [Fact]
+    public void A_scoped_view_binds_each_component_of_an_embedded_shape_through_its_owner()
+    {
+        var shared = Shared("Mod.A", Shapes.Replace("namespace Mod;", "namespace ModA;"), "None", "None");
+        var consumer = Project("Mod.B", "Common", """
+            using ReadyM.SDK.Attributes;
+
+            namespace ModB;
+
+            [Archetype(Replication = Replication.ServerAuthoritative)]
+            [IncludeArchetype(typeof(ModA.Victim))]
+            public readonly partial struct Patient;
+            """, references: [Image(shared)], client: false, server: false, clientCompanion: "None", serverCompanion: "None");
+
+        AssertCompiles(consumer);
+        var text = Generated(consumer);
+        Assert.Contains("global::ModA.VictimAccessors.BindComponent(handle)", text);
+        Assert.Contains("global::ModA.CurseAccessors.BindComponent(handle)", text);
+        Assert.DoesNotContain("PatientAccessors.BindComponent(handle)", text);
+    }
+
     // -- a shape of another assembly ----------------------------------------------------------------------------
 
     /// <summary>
@@ -471,6 +536,8 @@ public class SideMembersTests(ITestOutputHelper output)
             server: false);
 
         AssertCompiles(archetype);
+
+        Assert.Contains("global::ModA.CurseAccessors.BindComponent(handle)", Generated(archetype));
 
         var b = Image(archetype);
         var bClient = Project(

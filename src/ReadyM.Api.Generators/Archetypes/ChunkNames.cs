@@ -19,6 +19,8 @@ internal static class ChunkNames
 
     public const string ChunkQuery = "global::ReadyM.SDK.Chunks.ChunkQuery";
 
+    public const string ScopedViewEnumerator = "global::ReadyM.SDK.Chunks.ScopedViewEnumerator";
+
     public const string ChunkViews = "global::ReadyM.SDK.Chunks.ChunkViews";
 
     /// <summary>

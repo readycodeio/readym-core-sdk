@@ -18,6 +18,8 @@ internal sealed class EntityBuffer
 
     public RawEntity this[int index] => _entities[index];
 
+    internal ref readonly RawEntity At(int index) => ref _entities[index];
+
     /// <summary>Snapshots what a query matched, so the loop body is free to change the world.</summary>
     public static EntityBuffer Fill(ArchetypeQuery query)
     {

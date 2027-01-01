@@ -102,9 +102,6 @@ public sealed class QueryWalkAnalyzer : DiagnosticAnalyzer
     {
         var sideName = client ? "client" : "server";
 
-        if (query.Name == "ScopedQuery")
-            return $"A scoped query has no walk by view, as a scope's entities lie scattered over the chunks: {Entities}";
-
         if (!views)
             return "This target has no views (it is older than net9.0, such as netstandard2.0), so a query has no walk by "
                 + $"view: {Entities}";

@@ -1,6 +1,7 @@
 using Friflo.Engine.ECS;
 using ReadyM.SDK.Entities;
 #if NET
+using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Chunks;
 using ReadyM.SDK.Client.Chunks;
 #endif
@@ -23,5 +24,11 @@ internal sealed class ClientEntityContext(EntityStore store, IEntityApi api)
 
 #if NET
     internal IChunkSource ChunkSource { get; } = new ClientChunkSource(store, api);
+
+    internal static ScopedViewEnumerator<TView> ScopedViews<TView>(ClientEntityContext? context, Scope scope)
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => context is null || scope.Handle.RawEntity.Id == 0
+            ? default
+            : new(context.Api, context.Api.CollectInScope(scope.Handle.RawEntity, TView.Components));
 #endif
 }
