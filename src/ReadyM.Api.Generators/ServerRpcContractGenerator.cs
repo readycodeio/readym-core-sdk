@@ -45,26 +45,36 @@ internal class ServerRpcContractGenerator : IIncrementalGenerator
             return null;
 
         // Collect the partial void method stubs. Their names are the RPC event names.
-        var methods = classSymbol.GetMembers()
-            .OfType<IMethodSymbol>()
-            .Where(m => m.IsPartialDefinition && m.ReturnsVoid && m.IsStatic)
-            .OrderBy(m => m.Name)
-            .ToList();
+        var declared = classSymbol.GetMembers().OfType<IMethodSymbol>().OrderBy(m => m.Name).ToLookup(IsStub);
 
-        return new ContractClassInfo(classSymbol, methods);
+        return new ContractClassInfo(classSymbol, [.. declared[true]], [.. declared[false].Where(ServerRpcModel.HasDirection)]);
     }
+
+    private static bool IsStub(IMethodSymbol method) => method.IsPartialDefinition && method.ReturnsVoid && method.IsStatic;
 
     private static void GenerateSources(
         SourceProductionContext context,
         ImmutableArray<ContractClassInfo?> rawClasses)
     {
-        var classes = rawClasses.Where(c => c is not null).Select(c => c!).ToList();
+        // Every part of a class that has an attribute is found, and each says what the whole class is
+        var classes = rawClasses.Where(c => c is not null).Select(c => c!)
+            .GroupBy(c => c.Symbol, SymbolEqualityComparer.Default).Select(parts => parts.First())
+            .ToList();
         if (classes.Count == 0)
             return;
 
         var allMethods = classes
             .SelectMany(c => c.Methods.Select(m => (Class: c, Method: m)))
             .ToList();
+
+        foreach (var method in classes.SelectMany(c => c.NotStubs))
+            context.ReportDiagnostic(Diagnostic.Create(
+                new DiagnosticDescriptor(
+                    "SRPC011", "RPC contract method is not a partial declaration",
+                    "RPC contract method '{0}' must be declared 'static partial void' and without a body, or nothing is generated for it.",
+                    "ServerRpc", DiagnosticSeverity.Error, true),
+                method.Locations.FirstOrDefault(),
+                method.Name));
 
         ValidateDirections(context, allMethods);
 
@@ -334,10 +344,13 @@ public static class {{ManifestClassName}}
         context.AddSource($"{ManifestClassName}.g.cs", sb.ToString());
     }
 
-    private sealed class ContractClassInfo(INamedTypeSymbol symbol, List<IMethodSymbol> methods)
+    private sealed class ContractClassInfo(INamedTypeSymbol symbol, List<IMethodSymbol> methods, List<IMethodSymbol> notStubs)
     {
         public INamedTypeSymbol Symbol { get; } = symbol;
         public List<IMethodSymbol> Methods { get; } = methods;
+
+        /// <summary>The methods that are given a direction and cannot be generated for.</summary>
+        public List<IMethodSymbol> NotStubs { get; } = notStubs;
     }
 
     /// <summary>The keyword for a partial method's declared accessibility, which has to repeat on every part.</summary>

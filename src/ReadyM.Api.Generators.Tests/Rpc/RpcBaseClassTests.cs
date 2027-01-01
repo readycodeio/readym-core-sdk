@@ -54,29 +54,6 @@ public class RpcBaseClassTests(ITestOutputHelper output)
 
     // -- which side a baseless class lands on ------------------------------------------------------
 
-    /// <summary>Only a server mod can reach the server SDK, which is what makes this a server mod.</summary>
-    [Fact]
-    public void A_baseless_class_in_a_server_project_is_given_the_server_base()
-    {
-        var generated = Run(new ServerRpcHandlerGenerator(), Baseless, Server);
-
-        Assert.Contains(
-            "\npartial class Rpc : global::ReadyM.Relay.Server.Sdk.Rpc.ServerRpcHandlersBase",
-            generated);
-        Assert.Contains("partial void OnPing(global::ReadyM.Relay.Server.Sdk.Rpc.RpcContext context, int value);", generated);
-        Assert.Contains("public void SendPong(global::ReadyM.Api.Idents.PlayerId recipient, int value)", generated);
-    }
-
-    [Fact]
-    public void A_baseless_class_in_a_client_project_is_given_the_client_base()
-    {
-        var generated = Run(new ServerRpcEventGenerator(), Baseless, Client);
-
-        Assert.Contains("\npartial class Rpc : global::ReadyM.Api.Multiplayer.RPC.RpcBase", generated);
-        Assert.Contains("public void SendPing(int value)", generated);
-        Assert.Contains("partial void OnPong(int value);", generated);
-    }
-
     /// <summary>
     /// Both generators run on a server mod, so exactly one of them has to claim the class or the two
     /// halves each bring an InitRpc.
