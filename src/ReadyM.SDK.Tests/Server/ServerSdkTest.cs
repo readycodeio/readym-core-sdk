@@ -73,6 +73,7 @@ public abstract class ServerSdkTest : IDisposable
         container.Resolve<ServerEntityLifecycle>().Start();
         Container = container;
         Entities = new ServerEntities(Api);
+        container.RegisterSingleton<IEntities>(Entities);
     }
 
     /// <summary>

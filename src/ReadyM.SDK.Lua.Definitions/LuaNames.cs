@@ -39,7 +39,7 @@ internal static class LuaNames
             named.ContainingNamespace.ToDisplayString() is "ReadyM.SDK.Server.Entities" or "ReadyM.SDK.Client.Entities" &&
             named.TypeArguments is [INamedTypeSymbol row] && LuaDefinitions.Shape(row) &&
             sdk.Types.ContainsKey(Name(row)))
-            return named.Name == "EntityQuery" ? "__ReadyMQuery_" + Name(row) : $"(fun():{Name(row)})";
+            return (named.Name == "EntityQuery" ? "__ReadyMQuery_" : "__ReadyMScopedQuery_") + Name(row);
         if (named.TypeArguments.Length == 1 && named.Name is "List" or "IList" or "IReadOnlyList" or "IEnumerable")
             return $"table<integer, {Type(named.TypeArguments[0], sdk, expandDelegates)}>";
         if (named.TypeArguments.Length == 2 && named.Name is "Dictionary" or "IDictionary" or "IReadOnlyDictionary")

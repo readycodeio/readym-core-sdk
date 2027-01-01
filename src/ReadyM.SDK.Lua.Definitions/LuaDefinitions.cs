@@ -65,7 +65,7 @@ internal sealed class LuaDefinitions
         _output.AppendLine("---@class __ReadyMServices");
         foreach (var (name, type) in sdk.Types)
             if (type.TypeKind == TypeKind.Interface && !Reserved(name))
-                Field($"[{Token(name)}]", name == "Entities" && shapes.Length != 0 ? "__ReadyMTypedEntities" : name);
+                Field($"[{Token(name)}]", name);
         _output.AppendLine("\n---@type __ReadyMServices\nservices = {}\n");
 
         if (shapes.Length != 0) Queries(shapes);
@@ -94,7 +94,7 @@ internal sealed class LuaDefinitions
             }
             // LuaLS infers generic arguments from a direct type, but loses them through inheritance.
             // Keep the nominal token too so indexers and static catalog members still resolve.
-            if (type.TypeKind == TypeKind.Interface)
+            if (type.TypeKind == TypeKind.Interface && name != "Entities")
                 _output.AppendLine($"---@type __ReadyMService<{name}>|{token}");
             else if (Shape(type))
                 _output.AppendLine($"---@type __ReadyMShape<{name}>|{token}");
@@ -109,7 +109,7 @@ internal sealed class LuaDefinitions
         type.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IArchetypeQueryable");
 
     private static bool Reserved(string name) => Declarations.Contains(name) || Constructors.Contains(name) ||
-        name is "Service" or "services" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding";
+        name is "Service" or "services" or "entityEvents" or "Config" or "ClientMappings" or "ModDirectory" or "Seeding";
 
     private static string Token(string name) => "__ReadyMType_" + name;
 
@@ -128,28 +128,36 @@ internal sealed class LuaDefinitions
         var scopes = shapes.Where(p => p.Value.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IScope"))
             .Select(p => p.Key);
         _output.AppendLine("---@alias __ReadyMScope " + string.Join("|", scopes.DefaultIfEmpty("any")) + "\n");
+        var hasInDimension = _sdk.Types.TryGetValue("Entities", out var entities) &&
+            entities.GetMembers("Query").OfType<IMethodSymbol>().Any(m => m.Arity == 1 &&
+                m.ReturnType is INamedTypeSymbol query && query.GetMembers("InDimension").Any(Visible));
         foreach (var (name, _) in shapes)
         {
+            var scoped = "__ReadyMScopedQuery_" + name;
+            _output.AppendLine($"---@class {scoped}\n---@overload fun():{name}");
+            Field("Entities", $"fun(self:{scoped}):fun():{name}");
+            _output.AppendLine();
+
             var query = "__ReadyMQuery_" + name;
             _output.AppendLine($"---@class {query}\n---@overload fun():{name}");
-            Field("InScope", $"fun(self:{query}, within:__ReadyMScope):{query}");
-            Field("InDimension", $"fun(self:{query}, inside:DimensionId):{query}");
+            Field("Entities", $"fun(self:{query}):fun():{name}");
+            Field("InScope", $"fun(self:{query}, within:__ReadyMScope):{scoped}");
+            if (hasInDimension)
+                Field("InDimension", $"fun(self:{query}, inside:DimensionId):{scoped}");
             _output.AppendLine();
         }
-        // services[Entities].Query[T] is a property. The inject(Entities) adapter still uses Query[T]().
-        _output.AppendLine("---@class __ReadyMTypedEntities: Entities");
-        Field("Query", "__ReadyMTypedQueries");
-        _output.AppendLine("\n---@class __ReadyMTypedQueries");
-        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"__ReadyMQuery_{name}");
-        _output.AppendLine();
         _output.AppendLine("---@class Queries");
-        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun():__ReadyMQuery_{name}");
+        foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"__ReadyMQuery_{name}");
         _output.AppendLine("\n---@class __ReadyMCast");
         foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun(self:any):{name}");
         _output.AppendLine("\n---@class __ReadyMCreate");
         foreach (var (name, type) in shapes)
             if (type.AllInterfaces.Any(i => i.ToDisplayString() == "ReadyM.SDK.Archetypes.IArchetype"))
                 Field($"[{Token(name)}]", $"fun(self:Entities, ...:any):{name}");
+        _output.AppendLine("\n---@class __ReadyMEntityEvents");
+        Field("OnCreated", "__ReadyMWatch");
+        Field("OnDeleted", "__ReadyMWatch");
+        _output.AppendLine("\n---@type __ReadyMEntityEvents\nentityEvents = {}");
         _output.AppendLine("\n---@class __ReadyMWatch");
         foreach (var (name, _) in shapes) Field($"[{Token(name)}]", $"fun(handler:fun(shape:{name})):fun()");
         _output.AppendLine();
@@ -181,8 +189,6 @@ internal sealed class LuaDefinitions
         {
             Add("Query", "Queries");
             Add("Create", "__ReadyMCreate");
-            Add("OnCreated", "__ReadyMWatch");
-            Add("OnDeleted", "__ReadyMWatch");
         }
         if (!shared && (Shape(type) || owner == "EntityHandle")) Add("As", "__ReadyMCast");
 

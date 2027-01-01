@@ -5,7 +5,6 @@ using System.Runtime.CompilerServices;
 using Neo.IronLua;
 using ReadyM.Native.Container;
 using ReadyM.SDK.Archetypes;
-using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Lua;
 
@@ -52,7 +51,7 @@ internal static class LuaValues
         INativeString text => text.ToManaged(),
         Type type => LuaTypeTable.Of(type),
         IList list => new LuaList(new ListItems(list)),
-        IArchetypeQueryable or IEntityWalkProvider => new LuaObject(value),
+        IArchetypeQueryable => new LuaObject(value),
         _ => value,
     };
 

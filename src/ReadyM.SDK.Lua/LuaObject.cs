@@ -2,7 +2,6 @@ using System.Collections;
 using System.Dynamic;
 using System.Reflection;
 using Neo.IronLua;
-using ReadyM.SDK.Entities;
 
 namespace ReadyM.SDK.Lua;
 
@@ -15,7 +14,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contra
 
     public override string ToString() => value.ToString() ?? "";
 
-    public IEnumerator GetEnumerator() => (value is IEntityWalkProvider query ? query.Walk() : value as IEnumerable) is { } all
+    public IEnumerator GetEnumerator() => value is IEnumerable all
         ? all.Cast<object?>().Select(LuaValues.ToLua).GetEnumerator()
         : throw new InvalidOperationException($"{value.GetType().Name} is no collection, so for cannot go over it");
 
@@ -44,7 +43,7 @@ internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contra
     }
 }
 
-/// <summary>SDK type aliases and the legacy entity query selector accept Lua type tables in brackets.</summary>
+/// <summary>SDK type aliases accept Lua type tables in brackets.</summary>
 internal sealed class LuaBoundMethod(object target, string name, Type[] types, IReadOnlyList<MethodInfo>? statics = null) : DynamicObject
 {
     public override bool TryGetIndex(GetIndexBinder binder, object[] indexes, out object result)
@@ -60,8 +59,6 @@ internal sealed class LuaBoundMethod(object target, string name, Type[] types, I
         var arguments = args ?? [];
         if (statics is not null)
             result = LuaCall.ToLua(LuaCall.Invoke($"{((Type)target).Name}.{name}", statics, null, arguments, types: types));
-        else if (target is ILuaEntities)
-            result = LuaMembers.Of(target.GetType()).Call(target, name, arguments, types);
         else if (target is Type declaring && arguments is [LuaObject self, ..] && declaring.IsInstanceOfType(self.Value))
             result = LuaMembers.Of(declaring).Call(self.Value, name, arguments[1..], types);
         else

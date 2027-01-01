@@ -85,35 +85,7 @@ internal static class LuaModSource
                 {
                     var mod = services.Resolve<LuaScript>().Mod;
                     {{bindings}}
-                    mod.Start(services, new LuaEntities(services.Resolve<global::ReadyM.SDK.{{side}}.Entities.IEntities>()), {{Quoted(side.ToLowerInvariant())}});
-                }
-            }
-
-            // Each side's IEntities is a type of its own, so what is not in their shared half is written against this side's
-            internal sealed class LuaEntities(global::ReadyM.SDK.{{side}}.Entities.IEntities entities) : global::ReadyM.SDK.Lua.ILuaEntities
-            {
-                public global::ReadyM.SDK.Entities.IEntitiesBase Base => entities;
-
-                public global::System.Collections.Generic.List<object> Query<T>(global::ReadyM.SDK.Archetypes.Scope? scope, global::ReadyM.Api.Idents.DimensionId? dimension)
-                    where T : struct, global::ReadyM.SDK.Archetypes.IArchetypeQueryable
-                {
-                    var found = new global::System.Collections.Generic.List<object>();
-                    var query = entities.Query<T>();
-                    if (scope is { } within)
-                    {
-                        foreach (var one in query.InScope(within).Entities())
-                            found.Add(one);
-                        return found;
-                    }
-
-                    if (dimension is { } inside)
-                    {
-                        {{(side == "Server" ? "foreach (var one in query.InDimension(inside).Entities()) found.Add(one); return found;" : "throw new global::System.InvalidOperationException(\"A client is in one dimension\");")}}
-                    }
-
-                    foreach (var one in query.Entities())
-                        found.Add(one);
-                    return found;
+                    mod.Start(services, {{Quoted(side.ToLowerInvariant())}});
                 }
             }
             """);

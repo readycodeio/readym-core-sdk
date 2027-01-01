@@ -6,15 +6,18 @@ namespace ReadyM.SDK.Lua;
 
 /// <summary>Close the SDK's Chunks method for a query known at compile time.</summary>
 /// <remarks>Lua can request combinations that the C# source generator has never seen.
-/// A single shape and a combination both use the same chunk cursor as C#.</remarks>
+/// Both full and scoped queries use the same view enumerators as C#.</remarks>
 internal static class LuaQueryBinding
 {
+    private static bool IsViewEnumerator(Type type)
+        => type == typeof(ChunkQuery<>.Enumerator) || type == typeof(ScopedViewEnumerator<>);
+
     internal static MethodInfo? Enumerator(Type source)
     {
         if (!source.IsConstructedGenericType ||
             source.GetMethod("Chunks", 1, BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null)
                 is not { IsGenericMethodDefinition: true, ReturnType.IsGenericType: true } chunks ||
-            chunks.ReturnType.GetGenericTypeDefinition() != typeof(ChunkQuery<>.Enumerator))
+            !IsViewEnumerator(chunks.ReturnType.GetGenericTypeDefinition()))
             return null;
 
         var shapes = source.GenericTypeArguments;

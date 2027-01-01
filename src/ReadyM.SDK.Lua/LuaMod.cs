@@ -29,7 +29,6 @@ public sealed class LuaMod : IDisposable
     private readonly Dictionary<string, LuaService> _own = new(StringComparer.Ordinal);
     private ServiceSchedule? _schedule;
     private IDependencyResolver? _services;
-    private ILuaEntities? _entities;
     internal List<object> ClientMappings { get; } = [];
     private bool _declaring;
     private bool _client;
@@ -59,6 +58,11 @@ public sealed class LuaMod : IDisposable
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _logger = logger;
         _environment = new LuaGlobals(_lua, this, types);
+        _environment["entityEvents"] = new LuaTable
+        {
+            ["OnCreated"] = EntityEvent(created: true),
+            ["OnDeleted"] = EntityEvent(created: false),
+        };
         _environment["ClientMappings"] = new Action<object>(function =>
         {
             if (!_declaring)
@@ -116,12 +120,12 @@ public sealed class LuaMod : IDisposable
 
     /// <summary>Called by the mod's built entry once every registration is in: runs server.lua or client.lua.</summary>
     /// <remarks>One that throws leaves nothing of the mod behind that the game would still call.</remarks>
-    public void Start(IDependencyResolver services, ILuaEntities entities, string file)
+    public void Start(IDependencyResolver services, string file)
     {
         // A client mapping callback can already have failed while building the entity service.
         if (_detached)
             return;
-        (_services, _entities) = (services, entities);
+        _services = services;
         _client = file == "client";
         if (file == "server")
             _seeding = new LuaSeeding(this);
@@ -153,8 +157,6 @@ public sealed class LuaMod : IDisposable
     internal string Directory => _folder;
 
     internal ILogger Logger => _logger;
-
-    internal ILuaEntities Entities => Started(_entities);
 
     internal LuaService Service(string name, LuaTable? options)
     {
@@ -219,15 +221,7 @@ public sealed class LuaMod : IDisposable
         _lua.Dispose();
     }
 
-    // Resolve against this mod at execution time. Keep T visible to the compiler, including
-    // the side-specific entity contract that the generated mod entry has already resolved.
-    internal T Resolve<T>()
-    {
-        var services = Started(_services);
-        if (typeof(IEntitiesBase).IsAssignableFrom(typeof(T)) && Entities.Base is T entities)
-            return entities;
-        return services.Resolve<T>();
-    }
+    internal T Resolve<T>() => Started(_services).Resolve<T>();
 
     /// <summary>The C# object of a service, by its type.</summary>
     internal object? Inject(object service)
@@ -242,9 +236,8 @@ public sealed class LuaMod : IDisposable
         }
         if (type == typeof(IServices))
             return LuaService.Switches(Started(_services).Resolve<ServiceSwitchboard>());
-        var entities = Entities;
-        if (typeof(IEntitiesBase).IsAssignableFrom(type) && type.IsInstanceOfType(entities.Base))
-            return new LuaObject(entities.Base, this);
+        if (typeof(IEntitiesBase).IsAssignableFrom(type))
+            throw new ArgumentException("Use services[Entities] instead of inject(Entities).");
         var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
             Started(_services), [], types: [type])[0];
         return instance is LuaObject wrapped ? wrapped.WithOwner(this)
@@ -367,33 +360,32 @@ public sealed class LuaMod : IDisposable
         if (target is INetworkedEvents && name == "On")
             return new LuaSelection(value => new Func<object, object, LuaTable?, Action>(
                 (stage, function, options) => On(value, stage, function, options)));
-        if (target is IEntitiesBase && name == nameof(ILuaEntities.Query))
-            return new LuaBoundMethod(Entities, name, []);
-        if (target is IEntitiesBase && name is "OnCreated" or "OnDeleted")
-            return new LuaSelection(value => new Func<object, Action>(function =>
-            {
-                var type = LuaReading.TypeOf(value, name);
-                if (!typeof(IArchetypeQueryable).IsAssignableFrom(type) || !type.IsValueType)
-                    throw new ArgumentException($"{name} takes an entity shape");
-                CheckFunction(function);
-                return Track(Started(_services).Resolve<EntityHandlerRegistry>().Watch(name == "OnCreated", handle =>
-                {
-                    if (LuaGenerics.As(handle, type) is not { } shape)
-                        return;
-
-                    try
-                    {
-                        InvokeHandler(function, shape);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "{Event} handler for {Shape} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
-                            name, type.Name, Id, handle.Id);
-                    }
-                }));
-            }));
         return null;
     }
+
+    private LuaSelection EntityEvent(bool created) => new(value => new Func<object, Action>(function =>
+    {
+        var name = created ? "OnCreated" : "OnDeleted";
+        var type = LuaReading.TypeOf(value, name);
+        if (!typeof(IArchetypeQueryable).IsAssignableFrom(type) || !type.IsValueType)
+            throw new ArgumentException($"{name} takes an entity shape");
+        CheckFunction(function);
+        return Track(Started(_services).Resolve<EntityHandlerRegistry>().Watch(created, handle =>
+        {
+            if (LuaGenerics.As(handle, type) is not { } shape)
+                return;
+
+            try
+            {
+                InvokeHandler(function, shape);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "{Event} handler for {Shape} of mod '{Mod}' threw for entity {Entity}, it is skipped and the other handlers run",
+                    name, type.Name, Id, handle.Id);
+            }
+        }));
+    }));
 
     internal static void CheckFunction(object function)
     {

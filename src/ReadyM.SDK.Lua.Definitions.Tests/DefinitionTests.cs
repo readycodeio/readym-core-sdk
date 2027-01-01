@@ -43,8 +43,39 @@ public sealed class DefinitionTests : IDisposable
         Assert.Contains("---@field Middle fun(self:Storage, id:integer, key:string):boolean\n", result);
     }
 
+    [Theory]
+    [InlineData("Client", false)]
+    [InlineData("Server", true)]
+    public void Scoped_queries_offer_views_and_handles_but_cannot_be_narrowed_again(string side, bool dimensions)
+    {
+        var sdk = Build("ReadyM.SDK." + side, $$"""
+            namespace ReadyM.SDK.Archetypes {
+                public interface IArchetypeQueryable {}
+                public struct Character : IArchetypeQueryable {}
+            }
+            namespace ReadyM.SDK.{{side}}.Entities {
+                using ReadyM.SDK.Archetypes;
+                public interface IEntities { EntityQuery<T> Query<T>(); }
+                public interface IPlayers { ScopedQuery<Character> AreaPlayers { get; } }
+                public struct DimensionId {}
+                public struct ScopedQuery<T> {}
+                public struct EntityQuery<T> {
+                    public ScopedQuery<T> InScope(object scope) => default;
+                    {{(dimensions ? "public ScopedQuery<T> InDimension(DimensionId id) => default;" : "")}}
+                }
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("---@field AreaPlayers __ReadyMScopedQuery_Character\n", result);
+        Assert.Contains("---@class __ReadyMScopedQuery_Character\n---@overload fun():Character\n" +
+            "---@field Entities fun(self:__ReadyMScopedQuery_Character):fun():Character\n\n", result);
+        Assert.Contains("---@field Entities fun(self:__ReadyMQuery_Character):fun():Character\n", result);
+        Assert.Contains("---@field InScope fun(self:__ReadyMQuery_Character, within:__ReadyMScope):__ReadyMScopedQuery_Character\n", result);
+        Assert.Equal(dimensions, result.Contains("---@field InDimension fun(self:__ReadyMQuery_Character, inside:DimensionId):__ReadyMScopedQuery_Character\n"));
+    }
+
     [Fact]
-    public void Typed_queries_yield_rows_directly_and_adapter_queries_still_require_a_call()
+    public void Only_typed_services_offer_entity_queries()
     {
         var sdk = Build("QueryContracts", """
             public interface IEntities {}
@@ -54,13 +85,31 @@ public sealed class DefinitionTests : IDisposable
             }
             """);
         string result = Generate(sdk);
-        Assert.Contains("---@field [__ReadyMType_Entities] __ReadyMTypedEntities\n", result);
-        Assert.Contains("---@class __ReadyMTypedEntities: Entities\n---@field Query __ReadyMTypedQueries\n", result);
-        Assert.Contains("---@class __ReadyMTypedQueries\n---@field [__ReadyMType_Npc] __ReadyMQuery_Npc\n", result);
+        Assert.Contains("---@field [__ReadyMType_Entities] Entities\n", result);
+        Assert.Contains("---@field Query Queries\n", result);
+        Assert.Contains("---@class Queries\n---@field [__ReadyMType_Npc] __ReadyMQuery_Npc\n", result);
         Assert.Contains("---@class __ReadyMQuery_Npc\n---@overload fun():Npc\n", result);
-        Assert.Contains("---@type __ReadyMService<Entities>|__ReadyMType_Entities", result);
         Assert.Contains("---@field [__ReadyMType_Npc] fun(self:any):Npc\n", result);
-        Assert.Contains("---@class Queries\n---@field [__ReadyMType_Npc] fun():__ReadyMQuery_Npc\n", result);
+        Assert.DoesNotContain("__ReadyMService<Entities>", result);
+        Assert.DoesNotContain("__ReadyMAdapter", result);
+    }
+
+    [Fact]
+    public void Entity_lifecycle_callbacks_are_global_and_typed_by_shape()
+    {
+        var sdk = Build("Lifecycle", """
+            public interface IEntities {}
+            namespace ReadyM.SDK.Archetypes {
+                public interface IArchetypeQueryable {}
+                public struct Npc : IArchetypeQueryable {}
+            }
+            """);
+        string result = Generate(sdk);
+        Assert.Contains("---@type __ReadyMEntityEvents\nentityEvents = {}\n", result);
+        Assert.Contains("---@class __ReadyMEntityEvents\n---@field OnCreated __ReadyMWatch\n---@field OnDeleted __ReadyMWatch\n", result);
+        Assert.Contains("---@field [__ReadyMType_Npc] fun(handler:fun(shape:Npc)):fun()\n", result);
+        Assert.Equal(1, result.Split("---@field OnCreated ").Length - 1);
+        Assert.Equal(1, result.Split("---@field OnDeleted ").Length - 1);
     }
 
     [Fact]

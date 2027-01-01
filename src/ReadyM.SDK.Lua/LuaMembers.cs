@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Neo.IronLua;
-using ReadyM.SDK.Archetypes;
 
 namespace ReadyM.SDK.Lua;
 
@@ -124,15 +123,6 @@ internal sealed class LuaMembers
 
     public object? Call(object target, string name, object?[] arguments, Type[]? types = null, LuaMod? owner = null)
     {
-        if (target is ILuaEntities entities && name == nameof(ILuaEntities.Query))
-        {
-            if (arguments.Length != 0)
-                throw new ArgumentException("Use entities.Query[Shape]()");
-            return types is { Length: > 0 } && types.All(shape => shape.IsAssignableTo(typeof(IArchetypeQueryable)))
-                ? new LuaQuery(entities, types, null, null)
-                : throw new ArgumentException("Query takes entity shapes in brackets");
-        }
-
         if (Methods(name) is { Count: > 0 } own)
             return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types, owner: owner));
         if (AddedMethods(name) is { Count: > 0 } added)
