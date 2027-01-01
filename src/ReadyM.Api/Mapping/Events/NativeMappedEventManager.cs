@@ -125,12 +125,8 @@ internal class NativeMappedEventManager(
             return false;
         }
 
-        var entity = world.GetEntityByRawEntity(context);
-        if (entity.IsNull)
-        {
-            logger.LogError("Failed to find entity context {Context} for native ECS event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
+        if (!world.TryGetEventContext(context, eventId, eventType, logger, out var entity))
             return false;
-        }
 
         if (!policyDir.ForEvent<Entity>(eventType).CanGameEventNotifyEcs(entity))
             return false;
@@ -209,12 +205,8 @@ internal class NativeMappedEventManager(
             return false;
         }
 
-        var entity = world.GetEntityByRawEntity(context);
-        if (entity.IsNull)
-        {
-            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
+        if (!world.TryGetEventContext(context, eventId, eventType, logger, out var entity))
             return false;
-        }
 
         if (!policyDir.ForEvent<Entity>(eventType).CanEcsInvokeGameEvent(entity))
             return false;
