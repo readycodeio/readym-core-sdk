@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Interop;
-using ReadyM.Api.Interop.Registry;
 using ReadyM.Api.Mapping.Tags;
 
 namespace ReadyM.Api.Mapping.Events;
@@ -14,7 +13,7 @@ internal class NativeMappedEventManager(
     DataSideChannel sideChannel,
     INativeMappingPolicyDirectory policyDir,
     INativeComponentRegistry nativeRegistry,
-    IMappedEntityManager<IntPtr> entityMapper,
+    EntityStore world,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler,
     ILogger logger
 ) : MappedEventManager(sideChannel, policyDir, ecsScheduler, logger)
@@ -34,7 +33,7 @@ internal class NativeMappedEventManager(
     {
         var eventType = nativeRegistry.GetComponentType(eventId);
 
-        if (eventType is null || !typeof(IInteropType).IsAssignableFrom(eventType))
+        if (eventType is null)
         {
             logger.LogError("Attempted to register native GAME event callback for unknown event ID {EventId}", eventId);
             return;
@@ -58,7 +57,7 @@ internal class NativeMappedEventManager(
     {
         var eventType = nativeRegistry.GetComponentType(eventId);
 
-        if (eventType is null || !typeof(IInteropType).IsAssignableFrom(eventType))
+        if (eventType is null)
         {
             logger.LogError("Attempted to register native ECS event callback for unknown event ID {EventId}", eventId);
             return;
@@ -110,8 +109,8 @@ internal class NativeMappedEventManager(
         return true;
     }
 
-    // TODO: For now, we hard-code IntPtr as context, for IOwnershipBased events
-    public bool NotifyEcsIfApplicable(int eventId, IntPtr data, IntPtr context)
+    // TODO: For now, we hard-code RawEntity as context, for IOwnershipBased events
+    public bool NotifyEcsIfApplicable(int eventId, IntPtr data, RawEntity context)
     {
         var eventType = nativeRegistry.GetComponentType(eventId);
         if (eventType is null)
@@ -126,13 +125,14 @@ internal class NativeMappedEventManager(
             return false;
         }
 
-        if (!entityMapper.IsMapped(context, out var entity))
+        var entity = world.GetEntityByRawEntity(context);
+        if (entity.IsNull)
         {
-            logger.LogError("Failed to map entity context {Context} for native ECS event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
+            logger.LogError("Failed to find entity context {Context} for native ECS event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
             return false;
         }
 
-        if (!policyDir.ForEvent<Entity>(eventType).CanGameEventNotifyEcs(entity.Value))
+        if (!policyDir.ForEvent<Entity>(eventType).CanGameEventNotifyEcs(entity))
             return false;
 
         // Read now, while the game's copy is there, and handled on the ECS thread
@@ -193,8 +193,8 @@ internal class NativeMappedEventManager(
         return true;
     }
 
-    // TODO: For now, we hard-code IntPtr as context, for IOwnershipBased events
-    public bool InvokeInGameIfApplicable(int eventId, IntPtr data, IntPtr context)
+    // TODO: For now, we hard-code RawEntity as context, for IOwnershipBased events
+    public bool InvokeInGameIfApplicable(int eventId, IntPtr data, RawEntity context)
     {
         var eventType = nativeRegistry.GetComponentType(eventId);
         if (eventType is null)
@@ -209,13 +209,14 @@ internal class NativeMappedEventManager(
             return false;
         }
 
-        if (!entityMapper.IsMapped(context, out var entity))
+        var entity = world.GetEntityByRawEntity(context);
+        if (entity.IsNull)
         {
-            logger.LogError("Failed to map entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
+            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, eventType.FullName);
             return false;
         }
 
-        if (!policyDir.ForEvent<Entity>(eventType).CanEcsInvokeGameEvent(entity.Value))
+        if (!policyDir.ForEvent<Entity>(eventType).CanEcsInvokeGameEvent(entity))
             return false;
 
         using (sideChannel.PushScope(PropagationDirection.ToGame, eventId))
@@ -241,7 +242,7 @@ internal class NativeMappedEventManager(
         InvokeInGameIfApplicable(eventId, data);
     }
 
-    public void InvokeInGameAndNotifyEcs(int eventId, IntPtr data, IntPtr context)
+    public void InvokeInGameAndNotifyEcs(int eventId, IntPtr data, RawEntity context)
     {
         NotifyEcsIfApplicable(eventId, data, context);
         InvokeInGameIfApplicable(eventId, data, context);

@@ -23,6 +23,7 @@
 [assembly: InternalsVisibleTo("ReadyM.SDK.Server")]
 [assembly: InternalsVisibleTo("ReadyM.SDK.TestHarness")]
 [assembly: InternalsVisibleTo("OblivionMpCSharpMod")]
+[assembly: InternalsVisibleTo("OblivionMpCSharpMod.Tests")]
 [assembly: InternalsVisibleTo("WukongMp.Sdk")]
 [assembly: InternalsVisibleTo("OblivionMP.SDK")]
 [assembly: InternalsVisibleTo("OblivionMP.SDK.Common")]

@@ -1,11 +1,11 @@
 ﻿using System.Runtime.InteropServices;
-using ReadyM.Api.Interop.Registry;
+using ReadyM.Api.Attributes;
 
 namespace ReadyM.Api.Tests.TestEvents;
 
-[InteropType]
+[NativeEvent]
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
-public partial struct OtherNativeEvent
+public struct OtherNativeEventData
 {
-    public int IntValue { get; init; }
+    public int IntValue;
 }

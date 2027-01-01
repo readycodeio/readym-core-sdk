@@ -1008,7 +1008,6 @@ public sealed class NativeComponentCppTests(ITestOutputHelper output)
         #pragma once
         #include "ECS/Components/Mark.h"
         #include "ECS/Values/RawEntity.h"
-        #include "Friflo/Engine/ECS/RawEntity.h"
         #include "Idents/AreaId.h"
         #include "Interop/Vector3.h"
         #include "Interop/Vector4.h"

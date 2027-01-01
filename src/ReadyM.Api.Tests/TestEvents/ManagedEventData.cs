@@ -2,7 +2,7 @@
 
 namespace ReadyM.Api.Tests.TestEvents;
 
-public struct ManagedEvent : IAlwaysPropagates
+public struct ManagedEventData : IAlwaysPropagates
 {
     public int IntValue { get; init; }
     public float FloatValue { get; init; }

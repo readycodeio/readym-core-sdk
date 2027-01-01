@@ -57,7 +57,7 @@ internal static class ReplicatedComponentModel
 
         return new DeriveTargetModel(
             target,
-            DeriveComponentUtils.GetMemberModelList(target, null),
+            DeriveMemberUtils.GetMemberModelList(target, null),
             DeriveComponentUtils.GetMaskInfo(target, compilation));
     }
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using Friflo.Engine.ECS;
 using ReadyM.Api.Interop;
 
 namespace ReadyM.Api.Mapping.Events;
@@ -22,9 +23,9 @@ internal static class NativeMappedEventManagerBindings
         manager.RegisterNativeEcsEventHandler(eventId, callback);
     }
 
-    public delegate byte NotifyEcsIfApplicableDelegate(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context);
+    public delegate byte NotifyEcsIfApplicableDelegate(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context);
 
-    public static byte NotifyEcsIfApplicable(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context)
+    public static byte NotifyEcsIfApplicable(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context)
     {
         var manager = (NativeMappedEventManager)GCHandle.FromIntPtr(managerPtr).Target!;
         return manager.NotifyEcsIfApplicable(eventId, data, context) ? (byte)1 : (byte)0;
@@ -38,9 +39,9 @@ internal static class NativeMappedEventManagerBindings
         return manager.NotifyEcsIfApplicable(eventId, data) ? (byte)1 : (byte)0;
     }
 
-    public delegate byte InvokeInGameIfApplicableDelegate(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context);
+    public delegate byte InvokeInGameIfApplicableDelegate(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context);
 
-    public static byte InvokeInGameIfApplicable(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context)
+    public static byte InvokeInGameIfApplicable(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context)
     {
         var manager = (NativeMappedEventManager)GCHandle.FromIntPtr(managerPtr).Target!;
         return manager.InvokeInGameIfApplicable(eventId, data, context) ? (byte)1 : (byte)0;
@@ -54,9 +55,9 @@ internal static class NativeMappedEventManagerBindings
         return manager.InvokeInGameIfApplicable(eventId, data) ? (byte)1 : (byte)0;
     }
 
-    public delegate void InvokeInGameAndNotifyEcsDelegate(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context);
+    public delegate void InvokeInGameAndNotifyEcsDelegate(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context);
 
-    public static void InvokeInGameAndNotifyEcs(IntPtr managerPtr, int eventId, IntPtr data, IntPtr context)
+    public static void InvokeInGameAndNotifyEcs(IntPtr managerPtr, int eventId, IntPtr data, RawEntity context)
     {
         var manager = (NativeMappedEventManager)GCHandle.FromIntPtr(managerPtr).Target!;
         manager.InvokeInGameAndNotifyEcs(eventId, data, context);

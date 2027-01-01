@@ -1,14 +1,15 @@
 ﻿using System;
 using System.Runtime.InteropServices;
+using Friflo.Engine.ECS;
 
 namespace ReadyM.Api.Mapping;
 
 /// <exclude />
 public static class NativeMappingPolicyDirectoryBindings
 {
-    public delegate byte CanGameEventNotifyEcsDelegate(IntPtr objectPtr, int eventId, IntPtr context);
+    public delegate byte CanGameEventNotifyEcsDelegate(IntPtr objectPtr, int eventId, RawEntity context);
 
-    public static byte CanGameEventNotifyEcs(IntPtr objectPtr, int eventId, IntPtr context)
+    public static byte CanGameEventNotifyEcs(IntPtr objectPtr, int eventId, RawEntity context)
     {
         var manager = (NativeMappingPolicyDirectory)GCHandle.FromIntPtr(objectPtr).Target!;
         return manager.CanGameEventNotifyEcs(eventId, context) ? (byte)1 : (byte)0;
@@ -22,9 +23,9 @@ public static class NativeMappingPolicyDirectoryBindings
         return manager.CanGameEventNotifyEcs(eventId) ? (byte)1 : (byte)0;
     }
 
-    public delegate byte CanEcsInvokeGameEventDelegate(IntPtr objectPtr, int eventId, IntPtr context);
+    public delegate byte CanEcsInvokeGameEventDelegate(IntPtr objectPtr, int eventId, RawEntity context);
 
-    public static byte CanEcsInvokeGameEvent(IntPtr objectPtr, int eventId, IntPtr context)
+    public static byte CanEcsInvokeGameEvent(IntPtr objectPtr, int eventId, RawEntity context)
     {
         var manager = (NativeMappingPolicyDirectory)GCHandle.FromIntPtr(objectPtr).Target!;
         return manager.CanEcsInvokeGameEvent(eventId, context) ? (byte)1 : (byte)0;
@@ -38,9 +39,9 @@ public static class NativeMappingPolicyDirectoryBindings
         return manager.CanEcsInvokeGameEvent(eventId) ? (byte)1 : (byte)0;
     }
 
-    public delegate byte CanGameEventRunLocallyDelegate(IntPtr objectPtr, int eventId, IntPtr context);
+    public delegate byte CanGameEventRunLocallyDelegate(IntPtr objectPtr, int eventId, RawEntity context);
 
-    public static byte CanGameEventRunLocally(IntPtr objectPtr, int eventId, IntPtr context)
+    public static byte CanGameEventRunLocally(IntPtr objectPtr, int eventId, RawEntity context)
     {
         var manager = (NativeMappingPolicyDirectory)GCHandle.FromIntPtr(objectPtr).Target!;
         return manager.CanGameEventRunLocally(eventId, context) ? (byte)1 : (byte)0;

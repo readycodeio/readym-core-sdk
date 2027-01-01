@@ -11,8 +11,9 @@ using ReadyM.Api.Generators.Archetypes;
 namespace ReadyM.Api.Generators;
 
 /// <summary>
-/// Emits each <c>[GameEvent]</c> struct's data, the members over it, its serialization and contract, the assembly's manifest of
-/// wire codes, and the declarations the SDK runs. Every event takes one code from the server-directed space.
+/// Emits each <c>[GameEvent]</c> struct's data, unless it names a struct that exists, and the members over it. An event that is sent also
+/// gets its serialization and contract, a wire code from the server-directed space in the assembly's manifest, and a place in the
+/// declarations the SDK runs.
 /// </summary>
 [Generator]
 internal class GameEventContractGenerator : IIncrementalGenerator
@@ -22,6 +23,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
     private const string GameEventAttribute = "ReadyM.SDK.Attributes.GameEventAttribute";
     private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string ExplicitDataAttribute = "ReadyM.SDK.Attributes.ExplicitGameEventDataAttribute";
+    private const string NativeEventAttribute = "ReadyM.Api.Attributes.NativeEventAttribute";
     private const string AttributesNamespace = "global::ReadyM.SDK.Attributes";
     private const string ContractInterface = "global::ReadyM.SDK.Events.INetworkedEventContract";
     private const string EntityReader = "global::ReadyM.SDK.Events.INetworkedEventEntityReader";
@@ -85,8 +87,8 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         var checkedEvents = new List<(DeclaredEvent Declared, bool DataFits)>();
         var sendable = new List<DeclaredEvent>();
 
-        // An event that cannot be sent gets its members and nothing else, rather than taking the rest with it.
-        // Its error fails the build either way; this keeps that error the only one the mod author sees.
+        // A local event has nothing to be sent with. One that cannot be sent gets no more than that either, rather than taking the
+        // rest with it: its error fails the build, and this keeps that error the only one the mod author sees.
         foreach (var declared in events)
         {
             if (declared.Symbol.ContainingType is { } outer)
@@ -108,7 +110,8 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             var dataFits = ValidateData(context, declared);
             var isSendable = Validate(context, declared) && dataFits;
 
-            if (events.FirstOrDefault(e => e != declared && e.Symbol.Name == declared.Symbol.Name) is { } other)
+            // A local event has no wire code
+            if (!declared.IsLocal && events.FirstOrDefault(e => e != declared && !e.IsLocal && e.Symbol.Name == declared.Symbol.Name) is { } other)
             {
                 Report(context, declared.Symbol.Locations.FirstOrDefault(), "NEVT036", "Two events of one name",
                     $"'{declared.Symbol.ToDisplayString()}' and '{other.Symbol.ToDisplayString()}' have the same name, and an event's wire code is named after it. Rename one of them.");
@@ -196,7 +199,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         return type.SpecialType == SpecialType.System_Boolean ? "byte" : type.ToDisplayString(format);
     }
 
-    /// <returns>Whether the event can be generated: false when its declaration is incomplete or a member cannot be serialized.</returns>
+    /// <returns>Whether what sends the event can be generated: false for a local one, or an incomplete declaration or a member that cannot be serialized.</returns>
     private static bool Validate(SourceProductionContext context, DeclaredEvent declared)
     {
         // Without its arguments the attribute does not compile, which is the one error to see
@@ -211,13 +214,17 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             Report(context, location, "NEVT024", "Declared twice",
                 $"'{declared.Symbol.Name}' has both [GameEvent] and [NetworkedEvent], which declare the same thing. Remove [NetworkedEvent].");
 
-        if (declared.Replication is not null && declared.Scope is null)
+        if (declared.Replication is not (null or Replication.None) && declared.Scope is null)
             Report(context, location, "NEVT022", "No Scope",
                 $"'{declared.Symbol.Name}' says {declared.StatedReplication} and states no Scope. Add Scope = EventScope.<who receives it>.");
 
+        if (declared.IsLocal && declared.StatedForSending is { Count: > 0 } sending)
+            Report(context, location, "NEVT022", "Local event",
+                $"'{declared.Symbol.Name}' says Replication.None, so it is not sent, and {string.Join(", ", sending.Take(sending.Count - 1))}{(sending.Count > 1 ? " and " : "")}{sending.Last()} mean{(sending.Count > 1 ? "" : "s")} nothing on it. Remove {(sending.Count > 1 ? "them" : "it")}, or state another Replication to send the event.");
+
         if (declared.Replication is null)
             Report(context, location, "NEVT016", "Replication value is not supported on an event",
-                $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which names nobody who may raise it. Write Replication.Anyone, ServerAuthoritative, OwnershipBased or MasterClientBased.");
+                $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which names nobody who may raise it. Write Replication.Anyone, ServerAuthoritative, OwnershipBased or MasterClientBased, or None for a local event.");
 
         foreach (var property in declared.Symbol.GetMembers().OfType<IPropertySymbol>())
         {
@@ -225,12 +232,12 @@ internal class GameEventContractGenerator : IIncrementalGenerator
                 continue;
 
             Report(context, property.Locations.FirstOrDefault() ?? location, "NEVT017", "Member is not partial",
-                $"'{declared.Symbol.Name}.{property.Name}' is not partial, so its value would stay out of the event's data and would not be sent. Declare it as a partial property with {{ get; set; }}.");
+                $"'{declared.Symbol.Name}.{property.Name}' is not partial, so its value would stay out of the event's data{(declared.IsLocal ? "" : " and would not be sent")}. Declare it as a partial property with {{ get; set; }}.");
 
             sendable = false;
         }
 
-        // Only what is sent can say what the event is about or where it goes
+        // Only a member can say what the event is about or where it goes
         foreach (var property in declared.Symbol.GetMembers().OfType<IPropertySymbol>())
         {
             // A stored one is the error above, and a partial one without a setter does not compile
@@ -238,13 +245,15 @@ internal class GameEventContractGenerator : IIncrementalGenerator
                 continue;
 
             foreach (var mark in DeclaredEvent.Marks.Where(mark => DeclaredEvent.IsMarked(property, mark)))
-                Report(context, property.Locations.FirstOrDefault() ?? location, "NEVT037", "Marked member is not sent",
+                Report(context, property.Locations.FirstOrDefault() ?? location, "NEVT037", "Marked property is not part of the event",
                     $"'{declared.Symbol.Name}.{property.Name}' is marked [{mark}] and is not one of the event's members, so the mark says nothing. Mark a partial property with {{ get; set; }}.");
         }
 
         // The rest of the checks ask what these say, and which members are marked
-        if (declared.Replication is null || declared.Scope is null || !sendable)
+        if (declared.Replication is null || declared.Scope is null && !declared.IsLocal || !sendable)
             return false;
+
+        ValidateNative(context, declared);
 
         if (declared.Subjects.Count > 1)
             Report(context, location, "NEVT005", "Two subjects",
@@ -259,16 +268,17 @@ internal class GameEventContractGenerator : IIncrementalGenerator
                     $"'{declared.Symbol.Name}' marks {marked} members [{mark}]. Only one can be it.");
         }
 
-        if (declared.Scope == EventScope.Single && declared.Target is null)
+        // What a Scope asks for is not asked of a local event, where the Scope itself is the error
+        if (!declared.IsLocal && declared.Scope == EventScope.Single && declared.Target is null)
             Report(context, location, "NEVT001", "Missing [Target]",
                 $"'{declared.Symbol.Name}' is EventScope.Single, so one member must be marked [Target] to say which player it goes to.");
 
-        if (declared.Scope != EventScope.Single && declared.Target is not null)
+        if (!declared.IsLocal && declared.Scope != EventScope.Single && declared.Target is not null)
             Report(context, location, "NEVT002", "Unused [Target]",
                 $"'{declared.Symbol.Name}' is EventScope.{declared.Scope}, which goes to an audience rather than one player, so [Target] means nothing on it.");
 
-        if (declared.Scope == EventScope.Area && declared.Subjects.Count == 0 && declared.AreaMember is null
-            || declared.Scope == EventScope.Cell && declared.Subjects.Count == 0 && declared.CellMember is null)
+        if (!declared.IsLocal && declared.Subjects.Count == 0
+            && (declared.Scope == EventScope.Area && declared.AreaMember is null || declared.Scope == EventScope.Cell && declared.CellMember is null))
             Report(context, location, "NEVT003", "No audience",
                 $"'{declared.Symbol.Name}' is EventScope.{declared.Scope} with no [Subject] to take its audience from. Mark a subject, or an [{declared.Scope}] member naming it.");
 
@@ -302,19 +312,22 @@ internal class GameEventContractGenerator : IIncrementalGenerator
             Report(context, location, "NEVT004", "No subject to check",
                 $"'{declared.Symbol.Name}' says {declared.StatedReplication}, which checks the subject, so one member must be marked [Subject].");
 
-        // Only properties travel, so a field would arrive as its default on every other side
+        // Only properties are taken, so a field would arrive as its default on every other side and never reach C++
         foreach (var field in declared.Symbol.GetMembers().OfType<IFieldSymbol>())
         {
-            if (field.IsStatic || field.IsConst || field.IsImplicitlyDeclared)
+            if (declared.IsLocal && !declared.IsNative || field.IsStatic || field.IsConst || field.IsImplicitlyDeclared)
                 continue;
 
             var property = declared.IsObsolete ? "" : "partial ";
 
-            Report(context, field.Locations.FirstOrDefault() ?? location, "NEVT015", "Field is not sent",
-                $"'{declared.Symbol.Name}.{field.Name}' is a field, and only an event's {property}properties are sent. Declare it as a {property}property with {{ get; set; }}.");
+            Report(context, field.Locations.FirstOrDefault() ?? location, "NEVT015", "Field is not part of the event",
+                $"'{declared.Symbol.Name}.{field.Name}' is a field, and only an event's {property}properties {(declared.IsLocal ? "reach C++" : "are sent")}. Declare it as a {property}property with {{ get; set; }}.");
 
             sendable = false;
         }
+
+        if (declared.IsLocal)
+            return false;
 
         foreach (var member in declared.Members)
         {
@@ -334,6 +347,109 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         }
 
         return sendable;
+    }
+
+    /// <summary>Reports which way the event goes when the declaration does not allow it, and what C++ cannot read.</summary>
+    private static void ValidateNative(SourceProductionContext context, DeclaredEvent declared)
+    {
+        var name = declared.Symbol.Name;
+        var location = declared.Symbol.Locations.FirstOrDefault();
+
+        if (!declared.IsNative)
+        {
+            // A tag says how C++ and the ECS hand the event to each other
+            if (declared.ExplicitData is { } unmarked && PropagationContracts.EventTagsOf(unmarked) is { Count: > 0 } meant)
+                Report(context, location, "NEVT023", "Data of the game is not native",
+                    $"'{unmarked.ToDisplayString()}' implements {string.Join(" and ", meant.Select(PropagationContracts.ShortName))}, which says how '{name}' goes between the game and the ECS, and has no [NativeEvent], so C++ has no struct for it. Add [NativeEvent], or remove the interface.");
+            else if (declared.StatedPropagation is not null)
+                Report(context, location, "NEVT027", "Propagation of an event the game takes no part in",
+                    $"'{name}' says {declared.StatedPropagation}, which is about the game, and has no data that C++ reads. Name a [NativeEvent] struct with [ExplicitGameEventData], or remove the Propagation.");
+
+            return;
+        }
+
+        var goes = ValidatePropagation(context, declared);
+
+        if (goes == Propagation.OwnershipBased && declared.Subjects.FirstOrDefault() is { } subject)
+        {
+            if (!RpcEntityParams.IsShape(subject.Type, out _, out var optional))
+                Report(context, subject.Locations.FirstOrDefault() ?? location, "NEVT004", "No subject to check",
+                    $"'{name}.{subject.Name}' is marked [Subject] but is '{subject.Type.ToDisplayString()}', which has no owner whose game could report the event. Mark a member that is an entity.");
+            else if (optional)
+                Report(context, subject.Locations.FirstOrDefault() ?? location, "NEVT019", "C++ cannot read the member",
+                    $"'{name}.{subject.Name}' is the [Subject] whose owner's game reports the event, so it may not be null. Declare it without the ?.");
+        }
+
+        // Under Replication.OwnershipBased the missing subject is reported with the replication
+        if (goes == Propagation.OwnershipBased && declared.IsLocal && declared.Subjects.Count == 0)
+            Report(context, location, "NEVT004", "No subject to check",
+                $"'{name}' says {declared.StatedPropagation}, where the game of the subject's owner reports the event, so one member must be marked [Subject].");
+
+        var data = declared.ExplicitData!;
+
+        if (goes is { } propagation)
+        {
+            var tag = PropagationContracts.Of(propagation);
+            var tags = PropagationContracts.EventTagsOf(data);
+
+            if (tags.Count != 1 || tags[0] != tag)
+                Report(context, location, "NEVT029", "The data goes another way",
+                    $"'{name}' goes Propagation.{propagation}, so '{data.ToDisplayString()}' has to implement {PropagationContracts.ShortName(tag)}{(tags.Count == 0 ? "" : $", and not {string.Join(" and ", tags.Where(t => t != tag).Select(PropagationContracts.ShortName))}")}.");
+        }
+    }
+
+    /// <returns>Which way the event goes, or null when that is an error.</returns>
+    private static Propagation? ValidatePropagation(SourceProductionContext context, DeclaredEvent declared)
+    {
+        var name = declared.Symbol.Name;
+        var location = declared.Symbol.Locations.FirstOrDefault();
+
+        if (declared.Replication == Replication.MasterClientBased)
+        {
+            Report(context, location, "NEVT026", "Native event of a master client",
+                $"'{name}' says {declared.StatedReplication}, and no Propagation asks for the master of an area or a cell. Remove [NativeEvent] from its data, and raise the networked event from a local event that the game takes part in.");
+
+            return null;
+        }
+
+        var forced = PropagationContracts.ForcedBy(declared.Replication);
+
+        if (declared.StatedPropagation is { } stated)
+        {
+            var instead = declared.Propagation switch
+            {
+                null => "which is no way an event can go. Write Propagation.AllDirections, GameToEcs, EcsToGame or OwnershipBased.",
+                { } other when forced is not null && other != forced => $"but one with {declared.StatedReplication} always goes Propagation.{forced}. Remove the Propagation.",
+                Propagation.OwnershipBased when declared.Replication == Replication.Anyone => $"where only the owner's game reports it, and {declared.StatedReplication}, where any client raises it. Write Replication.OwnershipBased, without a Propagation.",
+                _ => null
+            };
+
+            if (instead is not null)
+            {
+                Report(context, location, "NEVT025", "Propagation the Replication does not allow", $"'{name}' says {stated}, {instead}");
+
+                return null;
+            }
+        }
+
+        var goes = declared.Goes;
+
+        if (!declared.IsLocal && declared.Scope == EventScope.Server && goes is Propagation.EcsToGame or Propagation.AllDirections)
+        {
+            var instead = (forced, declared.IsObsolete) switch
+            {
+                (not null, _) => "State another Scope.",
+                (null, true) => "Declare it with [GameEvent] and state Propagation = Propagation.GameToEcs, or state another Scope.",
+                (null, false) => "State Propagation = Propagation.GameToEcs, or another Scope."
+            };
+
+            Report(context, location, "NEVT028", "No game to do it",
+                $"'{name}' goes Propagation.{goes}, so a game is to do it, and EventScope.Server, so no client gets it. {instead}");
+
+            return null;
+        }
+
+        return goes;
     }
 
     /// <summary>Whether the property keeps a value of its own, in a field the compiler adds, rather than computing it.</summary>
@@ -928,9 +1044,12 @@ public static class {{ManifestClassName}}
 
     private static void Report(
         SourceProductionContext context, Location? location, string id, string title, string message)
-        => context.ReportDiagnostic(Diagnostic.Create(
+        => context.ReportDiagnostic(Error(location, id, title, message));
+
+    internal static Diagnostic Error(Location? location, string id, string title, string message)
+        => Diagnostic.Create(
             new DiagnosticDescriptor(id, title, message, "NetworkedEvent", DiagnosticSeverity.Error, true),
-            location));
+            location);
 
     /// <summary>One declared event struct, with what its attribute and members say.</summary>
     private sealed class DeclaredEvent
@@ -961,7 +1080,16 @@ public static class {{ManifestClassName}}
             RejectType = declaration.NamedArguments
                 .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol;
 
+            foreach (var argument in declaration.NamedArguments.Where(n => n.Key == "Propagation").Select(n => n.Value))
+            {
+                var name = AttributeUtils.EnumMemberName(argument);
+
+                Propagation = System.Enum.TryParse<Propagation>(name, out var propagation) ? propagation : null;
+                StatedPropagation = name is null ? $"(Propagation){argument.Value}" : $"Propagation.{name}";
+            }
+
             ExplicitData = AttributeOf(symbol, ExplicitDataAttribute)?.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol;
+            IsNative = ExplicitData is not null && AttributeOf(ExplicitData, NativeEventAttribute) is not null;
 
             Members = [.. symbol.GetMembers().OfType<IPropertySymbol>()
                 .Where(p => !p.IsStatic && p.SetMethod is not null && (p.IsPartialDefinition || IsObsolete))];
@@ -987,11 +1115,34 @@ public static class {{ManifestClassName}}
         /// <summary>Null when the declaration states none.</summary>
         public EventScope? Scope { get; }
 
-        /// <summary>Who may raise it. Null when the declaration's value names nobody, as None does.</summary>
+        /// <summary>Who may raise it, or None for a local event. Null when the declaration's value has no name.</summary>
         public Replication? Replication { get; }
 
-        /// <summary>The value the declaration has, for the errors about it.</summary>
-        public string StatedReplication { get; } = "no Replication";
+        /// <summary>The value the declaration has, for the errors about it. Null only without the attribute's arguments.</summary>
+        public string? StatedReplication { get; }
+
+        /// <summary>Whether it stays on the machine that raised it.</summary>
+        public bool IsLocal => Replication == Archetypes.Replication.None;
+
+        /// <summary>What the declaration has that only an event that is sent can use, as an error names it.</summary>
+        public List<string> StatedForSending =>
+        [
+            .. Scope is null ? [] : new[] { "a Scope" },
+            .. RejectType is null ? [] : new[] { "a Reject" },
+            .. Target is null ? [] : new[] { "a [Target]" }
+        ];
+
+        /// <summary>Whether C++ reads its data, as <c>[NativeEvent]</c> on it says.</summary>
+        public bool IsNative { get; }
+
+        /// <summary>Which way it goes between the game and the ECS. Null when the declaration states none, or a value without a name.</summary>
+        public Propagation? Propagation { get; }
+
+        /// <summary>Which way it goes: what its Replication forces, else what it states, else both ways.</summary>
+        public Propagation Goes => PropagationContracts.ForcedBy(Replication) ?? Propagation ?? Archetypes.Propagation.AllDirections;
+
+        /// <summary>The Propagation the declaration has, for the errors about it. Null when it states none.</summary>
+        public string? StatedPropagation { get; }
 
         /// <summary>The declared <c>Reject</c> type, or null.</summary>
         public INamedTypeSymbol? RejectType { get; }
@@ -1029,6 +1180,7 @@ public static class {{ManifestClassName}}
         /// </summary>
         private static Replication? ReplicationOf(string? name) => name switch
         {
+            "None" => Archetypes.Replication.None,
             "Anyone" => Archetypes.Replication.Anyone,
             "ServerAuthoritative" => Archetypes.Replication.ServerAuthoritative,
             "OwnershipBased" or "SubjectOwner" => Archetypes.Replication.OwnershipBased,

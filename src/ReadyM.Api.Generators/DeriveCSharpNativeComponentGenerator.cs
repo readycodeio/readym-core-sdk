@@ -11,13 +11,9 @@ internal sealed class DeriveCSharpNativeComponentGenerator : IIncrementalGenerat
 {
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var typeLevelProvider = context.SyntaxProvider.CreateSyntaxProvider(Predicate, TransformTypeLevel);
-        var assemblyLevelProvider = context.SyntaxProvider.CreateSyntaxProvider(AssemblyPredicate, TransformAssemblyLevel);
         var codeProvider =
-            typeLevelProvider
-                .Collect()
-                .Combine(assemblyLevelProvider.Collect())
-                .SelectMany((result, _) => result.Left.Concat(result.Right))
+            DeriveDiscoverUtils.MarkedTypes(context, "NativeComponentAttribute")
+                .Concat(DeriveDiscoverUtils.TypesMarkedByAssembly(context, "NativeComponentForAttribute", "skipCSharp"))
                 .Where(static x => x != null)
                 .Select(Transform);
 
@@ -31,33 +27,6 @@ internal sealed class DeriveCSharpNativeComponentGenerator : IIncrementalGenerat
                 spc.AddSource($"{nameAndContent.Name}.g.cs", nameAndContent.Code);
             });
     }
-
-    private static bool Predicate(SyntaxNode syntaxNode, CancellationToken cancellationToken)
-        => DeriveDiscoverUtils.TypePredicate(
-            syntaxNode,
-            cancellationToken,
-            "NativeComponentAttribute",
-            "NativeComponentForAttribute");
-
-    private static bool AssemblyPredicate(SyntaxNode syntaxNode, CancellationToken cancellationToken)
-        => DeriveDiscoverUtils.AssemblyPredicate(
-            syntaxNode,
-            cancellationToken,
-            "NativeComponentAttribute",
-            "NativeComponentForAttribute");
-
-    private static DeriveDiscoverUtils.TargetCandidate? TransformTypeLevel(GeneratorSyntaxContext context, CancellationToken ct)
-        => DeriveDiscoverUtils.TransformTypeLevel(
-            context,
-            ct,
-            "NativeComponentAttribute");
-
-    private static DeriveDiscoverUtils.TargetCandidate? TransformAssemblyLevel(GeneratorSyntaxContext context, CancellationToken ct)
-        => DeriveDiscoverUtils.TransformAssemblyLevel(
-            context,
-            ct,
-            "NativeComponentForAttribute",
-            "skipCSharp");
 
     private (string Name, string Code) Transform(DeriveDiscoverUtils.TargetCandidate? candidate, CancellationToken ct)
     {

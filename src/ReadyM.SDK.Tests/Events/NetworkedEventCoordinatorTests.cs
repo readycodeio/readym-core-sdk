@@ -42,7 +42,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     /// <summary>What a mod's generated handler set is, as the coordinator sees it.</summary>
     private sealed class Handlers(string name, List<string> ran, params string[] after)
-        : IGameEventHandlers<Blow>
+        : IGameEventHandlers<BlowEvent>
     {
         /// <summary>The stage this one refuses in, and the reason it gives.</summary>
         public (Stage Stage, object? Reason)? Refuses { get; init; }
@@ -63,7 +63,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         public IReadOnlyList<string> After => after;
 
-        public void Run(Stage stage, ref Blow e, EventContext ctx)
+        public void Run(Stage stage, ref BlowEvent e, EventContext ctx)
         {
             ran.Add($"{name}:{stage}:{e.Damage}");
             RanOn.Add(Thread.CurrentThread);
@@ -80,7 +80,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         }
     }
 
-    private struct Blow : INetworkedEvent
+    private struct BlowEvent : INetworkedEvent
     {
         public int Damage { get; set; }
 
@@ -91,7 +91,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     /// <summary>Stands in for what the Common project generates beside the event struct.</summary>
     private sealed class Contract(EventScope scope, Replication replication, EntityHandle? subject = null)
-        : INetworkedEventContract<Blow>
+        : INetworkedEventContract<BlowEvent>
     {
         public RelayMessageCode Code => Wire;
 
@@ -99,25 +99,25 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         public Replication Replication => replication;
 
-        public EntityHandle? Subject(in Blow e) => subject;
+        public EntityHandle? Subject(in BlowEvent e) => subject;
 
-        public bool TryArea(in Blow e, out FullAreaId area)
+        public bool TryArea(in BlowEvent e, out FullAreaId area)
         {
             area = default;
             return false;
         }
 
-        public bool TryCell(in Blow e, out FullCellId cell)
+        public bool TryCell(in BlowEvent e, out FullCellId cell)
         {
             cell = default;
             return false;
         }
 
-        public PlayerId Target(in Blow e) => PlayerId.Invalid;
+        public PlayerId Target(in BlowEvent e) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Blow e)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out BlowEvent e)
         {
-            e = new Blow { Damage = reader.GetInt() };
+            e = new BlowEvent { Damage = reader.GetInt() };
 
             return true;
         }
@@ -153,17 +153,17 @@ public class NetworkedEventCoordinatorTests : IDisposable
         => new NetworkedEventEntityReader(_world.CreateEntityApi(), new FailOnErrorLogger());
 
     /// <summary>A server-scoped event, so nothing is sent but refusals.</summary>
-    private ServerNetworkedEventCoordinator<Blow> OnServer(Replication replication, params Handlers[] mods)
+    private ServerNetworkedEventCoordinator<BlowEvent> OnServer(Replication replication, params Handlers[] mods)
         => OnServer(new Contract(EventScope.Server, replication), mods);
 
-    private ServerNetworkedEventCoordinator<Blow> OnServer(Contract contract, params Handlers[] mods)
+    private ServerNetworkedEventCoordinator<BlowEvent> OnServer(Contract contract, params Handlers[] mods)
     {
         var api = _world.CreateEntityApi();
         var rpc = _rpc.CreateRpcApi();
         _rpcApis.Add(rpc);
         var scopes = new ServerEventScopes(api);
 
-        return new ServerNetworkedEventCoordinator<Blow>(
+        return new ServerNetworkedEventCoordinator<BlowEvent>(
             contract,
             mods,
             rpc,
@@ -176,13 +176,13 @@ public class NetworkedEventCoordinatorTests : IDisposable
             new FailOnErrorLogger());
     }
 
-    private ServerNetworkedEventCoordinator<Blow> OnServer(params Handlers[] mods) => OnServer(Replication.Anyone, mods);
+    private ServerNetworkedEventCoordinator<BlowEvent> OnServer(params Handlers[] mods) => OnServer(Replication.Anyone, mods);
 
-    private (ClientNetworkedEventCoordinator<Blow> Coordinator, FakeRpcClient Relay) OnClient(
+    private (ClientNetworkedEventCoordinator<BlowEvent> Coordinator, FakeRpcClient Relay) OnClient(
         PredictedRaiseRegistry predictions, params Handlers[] mods)
     {
         var relay = new FakeRpcClient();
-        var coordinator = new ClientNetworkedEventCoordinator<Blow>(
+        var coordinator = new ClientNetworkedEventCoordinator<BlowEvent>(
             new Contract(EventScope.Global, Replication.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
             new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
 
@@ -191,7 +191,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         return (coordinator, relay);
     }
 
-    private (ClientNetworkedEventCoordinator<Blow> Coordinator, FakeRpcClient Relay) OnClient(params Handlers[] mods)
+    private (ClientNetworkedEventCoordinator<BlowEvent> Coordinator, FakeRpcClient Relay) OnClient(params Handlers[] mods)
         => OnClient(new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), mods);
 
     /// <summary>What the server sends: the header, then the event.</summary>

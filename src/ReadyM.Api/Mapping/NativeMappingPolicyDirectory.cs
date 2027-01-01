@@ -106,21 +106,22 @@ internal class NativeMappingPolicyDirectory(
         return policy.CanGameEventNotifyEcs(default);
     }
 
-    // TODO: For now, we hard-code IntPtr as context, for IOwnershipBased events
-    public bool CanGameEventNotifyEcs(int eventId, IntPtr context)
+    // TODO: For now, we hard-code RawEntity as context, for IOwnershipBased events
+    public bool CanGameEventNotifyEcs(int eventId, RawEntity context)
     {
         var type = registry.GetComponentType(eventId);
 
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        if (!entityMapper.IsMapped(context, out var entity))
+        var entity = world.GetEntityByRawEntity(context);
+        if (entity.IsNull)
         {
-            logger.LogError("Failed to map entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
             return false;
         }
 
-        return ForEvent<Entity>(type).CanGameEventNotifyEcs(entity.Value);
+        return ForEvent<Entity>(type).CanGameEventNotifyEcs(entity);
     }
 
     public bool CanEcsInvokeGameEvent(int eventId)
@@ -134,20 +135,21 @@ internal class NativeMappingPolicyDirectory(
         return policy.CanEcsInvokeGameEvent(default);
     }
 
-    public bool CanEcsInvokeGameEvent(int eventId, IntPtr context)
+    public bool CanEcsInvokeGameEvent(int eventId, RawEntity context)
     {
         var type = registry.GetComponentType(eventId);
 
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        if (!entityMapper.IsMapped(context, out var entity))
+        var entity = world.GetEntityByRawEntity(context);
+        if (entity.IsNull)
         {
-            logger.LogError("Failed to map entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
             return false;
         }
 
-        return ForEvent<Entity>(type).CanEcsInvokeGameEvent(entity.Value);
+        return ForEvent<Entity>(type).CanEcsInvokeGameEvent(entity);
     }
 
     public bool CanGameEventRunLocally(int eventId)
@@ -161,19 +163,20 @@ internal class NativeMappingPolicyDirectory(
         return policy.CanGameEventRunLocally(default);
     }
 
-    public bool CanGameEventRunLocally(int eventId, IntPtr context)
+    public bool CanGameEventRunLocally(int eventId, RawEntity context)
     {
         var type = registry.GetComponentType(eventId);
 
         if (type == null)
             throw new ArgumentException($"No component type found for event ID {eventId}");
 
-        if (!entityMapper.IsMapped(context, out var entity))
+        var entity = world.GetEntityByRawEntity(context);
+        if (entity.IsNull)
         {
-            logger.LogError("Failed to map entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
+            logger.LogError("Failed to find entity context {Context} for native Game event with id {EventId} and type {eventType}", context, eventId, type.FullName);
             return false;
         }
 
-        return ForEvent<Entity>(type).CanGameEventRunLocally(entity.Value);
+        return ForEvent<Entity>(type).CanGameEventRunLocally(entity);
     }
 }

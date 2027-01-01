@@ -54,8 +54,8 @@ public class NetworkedEventThreadTests : IDisposable
 
         _server.Init();
         _server.RegisterSingleton<IEntityApi>(api);
-        _server.RegisterSingleton(new ServerNetworkedEventCoordinator<Ping>(
-            new PingContract(),
+        _server.RegisterSingleton(new ServerNetworkedEventCoordinator<PingEvent>(
+            new PingEventContract(),
             [new Handlers(_ran)],
             _rpc,
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()),
@@ -80,7 +80,7 @@ public class NetworkedEventThreadTests : IDisposable
             new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
 
     private IServerGameEvents Server()
-        => new ServerGameEvents([_server.Resolve<ServerNetworkedEventCoordinator<Ping>>()], _server.Resolve<IEntityApi>());
+        => new ServerGameEvents([_server.Resolve<ServerNetworkedEventCoordinator<PingEvent>>()], _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -107,7 +107,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_client_raise_on_the_ECS_thread_goes_to_the_server()
     {
-        Client().Raise(new Ping());
+        Client().Raise(new PingEvent());
 
         Assert.Equal(1, _relay.Sent);
     }
@@ -115,7 +115,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_client_raise_off_the_ECS_thread_is_refused_and_nothing_is_sent()
     {
-        var thrown = Elsewhere(() => Client().Raise(new Ping()));
+        var thrown = Elsewhere(() => Client().Raise(new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Equal(0, _relay.Sent);
@@ -124,7 +124,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_on_the_ECS_thread_runs_the_event()
     {
-        Server().Raise(new Ping());
+        Server().Raise(new PingEvent());
 
         Assert.Equal(["Apply"], _ran);
     }
@@ -132,7 +132,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_off_the_ECS_thread_is_refused_and_nothing_runs()
     {
-        var thrown = Elsewhere(() => Server().Raise(new Ping()));
+        var thrown = Elsewhere(() => Server().Raise(new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Empty(_ran);
@@ -141,7 +141,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void Raising_as_another_player_off_the_ECS_thread_is_refused_the_same_way()
     {
-        var thrown = Elsewhere(() => Server().RaiseAs(new PlayerId(3), new Ping()));
+        var thrown = Elsewhere(() => Server().RaiseAs(new PlayerId(3), new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Empty(_ran);
@@ -152,9 +152,9 @@ public class NetworkedEventThreadTests : IDisposable
     {
         var events = new ServerGameEvents([], _server.Resolve<IEntityApi>());
 
-        var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new Ping()));
+        var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new PingEvent()));
 
-        Assert.Contains("Ping", thrown.Message);
+        Assert.Contains("PingEvent", thrown.Message);
         Assert.Empty(_ran);
     }
 
@@ -163,13 +163,13 @@ public class NetworkedEventThreadTests : IDisposable
     {
         var refused = Assert.IsType<EventRaisedOffEcsThreadException>(thrown);
 
-        Assert.Contains("Ping", refused.Message);
+        Assert.Contains("PingEvent", refused.Message);
         Assert.Contains("Game callback", refused.Message);
         Assert.Contains("ECS thread", refused.Message);
         Assert.Contains("Schedule", refused.Message);
     }
 
-    private struct Ping : INetworkedEvent
+    private struct PingEvent : INetworkedEvent
     {
         public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
 
@@ -178,7 +178,7 @@ public class NetworkedEventThreadTests : IDisposable
         }
     }
 
-    private sealed class PingContract : INetworkedEventContract<Ping>
+    private sealed class PingEventContract : INetworkedEventContract<PingEvent>
     {
         public RelayMessageCode Code => (RelayMessageCode)ushort.MaxValue;
 
@@ -186,23 +186,23 @@ public class NetworkedEventThreadTests : IDisposable
 
         public Replication Replication => Replication.Anyone;
 
-        public EntityHandle? Subject(in Ping networkEvent) => null;
+        public EntityHandle? Subject(in PingEvent networkEvent) => null;
 
-        public bool TryArea(in Ping networkEvent, out FullAreaId area)
+        public bool TryArea(in PingEvent networkEvent, out FullAreaId area)
         {
             area = default;
             return false;
         }
 
-        public bool TryCell(in Ping networkEvent, out FullCellId cell)
+        public bool TryCell(in PingEvent networkEvent, out FullCellId cell)
         {
             cell = default;
             return false;
         }
 
-        public PlayerId Target(in Ping networkEvent) => PlayerId.Invalid;
+        public PlayerId Target(in PingEvent networkEvent) => PlayerId.Invalid;
 
-        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out Ping networkEvent)
+        public bool TryRead(INetworkedEventEntityReader entities, NetDataReader reader, in NetworkSerializationContext context, out PingEvent networkEvent)
         {
             networkEvent = default;
             return true;
@@ -215,13 +215,13 @@ public class NetworkedEventThreadTests : IDisposable
         public object? ReadReason(NetDataReader reader, in NetworkSerializationContext context) => null;
     }
 
-    private sealed class Handlers(List<string> ran) : IGameEventHandlers<Ping>
+    private sealed class Handlers(List<string> ran) : IGameEventHandlers<PingEvent>
     {
         public string Mod => "Pinger";
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref Ping networkEvent, EventContext context)
+        public void Run(Stage stage, ref PingEvent networkEvent, EventContext context)
         {
             if (stage == Stage.Apply)
                 ran.Add("Apply");
