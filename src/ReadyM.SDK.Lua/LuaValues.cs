@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Neo.IronLua;
 using ReadyM.Native.Container;
 using ReadyM.SDK.Archetypes;
@@ -18,9 +19,29 @@ internal static class LuaValues
     /// Reflection boxes both structs and object results. Only a declared value result is a snapshot.
     /// </summary>
     public static object? ToLua(object? value, Type declaredType)
-        => declaredType.IsValueType && value is not (null or INativeString or IArchetypeQueryable)
-            ? ToLua(LuaArgument.ByValue(value, declaredType).Value)
-            : ToLua(value);
+    {
+        if (declaredType.IsValueType && value is not (null or INativeString or IArchetypeQueryable))
+            return ToLua(LuaArgument.ByValue(value, declaredType).Value);
+
+        // A private implementation can still expose a public contract. Retain the
+        // contract for member lookup and the same adapter across fluent calls.
+        if (declaredType.IsInterface && declaredType.IsVisible && value != null
+            && !value.GetType().IsValueType && !value.GetType().IsVisible)
+            return AsContract(value, declaredType);
+        return ToLua(value);
+    }
+
+    private static readonly ConditionalWeakTable<object, Dictionary<Type, LuaObject>> Contracts = new();
+
+    internal static object? AsContract(object? value, Type contract)
+    {
+        if (value == null)
+            return null;
+        var views = Contracts.GetOrCreateValue(value);
+        lock (views)
+            return views.TryGetValue(contract, out var view)
+                ? view : views[contract] = new LuaObject(value, contract: contract);
+    }
 
     /// <summary>Preserve the identity and permissions of existing references and prepared snapshots.</summary>
     public static object? ToLua(object? value) => value switch

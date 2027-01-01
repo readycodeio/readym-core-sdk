@@ -53,9 +53,10 @@ internal sealed class LuaRpc : LuaDeclared
             if (client ? message.Direction != LuaDirection.ServerToClient : message.Direction == LuaDirection.ServerToClient)
             {
                 var send = "Send" + method;
-                this[send] = new Action<LuaTable, object?[]>((_, arguments) =>
+                this[send] = ((LuaGlobals)mod.Globals).Callback(values =>
                 {
-                    if (arguments.Length != message.Parameters.Length + (client ? 0 : 1))
+                    if (values is not [LuaTable receiver, .. var arguments] || !ReferenceEquals(receiver, this)
+                        || arguments.Length != message.Parameters.Length + (client ? 0 : 1))
                         throw new ArgumentException($"{Name}.{send} takes {(client ? "" : "a recipient and ")}{message.Parameters.Length} arguments");
                     try
                     {

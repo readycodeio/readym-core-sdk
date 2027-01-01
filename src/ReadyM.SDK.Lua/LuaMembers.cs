@@ -89,7 +89,7 @@ internal sealed class LuaMembers
         if (List(target, name) is { } list)
             return list;
         if (Methods(name).Count > 0 || AddedMethods(name).Count > 0)
-            return new LuaBoundMethod(target, name, []);
+            return new LuaBoundMethod(Type, name, []);
 
         if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
             return function;

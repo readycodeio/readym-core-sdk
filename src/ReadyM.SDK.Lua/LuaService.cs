@@ -50,7 +50,7 @@ internal sealed class LuaService(LuaMod mod, string name, LuaTable? options) : L
     public void Update(in UpdateTime time)
     {
         if (_started && !_disposed && Switch.On && this["Update"] is { } function)
-            mod.InvokeHandler(function, this, time);
+            mod.InvokeHandler(function, this, LuaArgument.ByValue(time).Value);
     }
 
     private void CallHook(string hook)

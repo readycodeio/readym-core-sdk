@@ -27,6 +27,18 @@ internal static class LuaDelegates
         return Expression.Lambda(type, Expression.Invoke(Expression.Constant(callback), values), parameters).Compile();
     }
 
+    // A callback through the SDK adapter can supply a context containing entity
+    // shapes. Reading these members must still see the mod's mixins and lists.
+    // Discover the shape once when compiling the delegate, never in the callback.
+    private static Expression Argument(ParameterExpression parameter)
+    {
+        var type = parameter.Type;
+        var context = type.IsClass && type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Any(property => typeof(Archetypes.IArchetypeQueryable).IsAssignableFrom(property.PropertyType));
+        return Expression.Call(typeof(LuaValues), context ? nameof(LuaValues.AsContract) : nameof(LuaValues.ToLua), null,
+            Expression.Convert(parameter, typeof(object)), Expression.Constant(type, typeof(Type)));
+    }
+
     private static (MethodInfo Method, List<ParameterExpression> Parameters, NewArrayExpression Values) Signature(Type type)
     {
         var signature = type.GetMethod("Invoke")!;
@@ -34,9 +46,7 @@ internal static class LuaDelegates
         if (parameters.FirstOrDefault(parameter => parameter.IsByRef || parameter.Type.IsByRefLike) is { } refused)
             throw new ArgumentException($"A Lua function cannot be a {type.Name}: its {refused.Name} is a reference");
 
-        var values = Expression.NewArrayInit(typeof(object), parameters.Select(parameter =>
-            Expression.Call(typeof(LuaValues), nameof(LuaValues.ToLua), null,
-                Expression.Convert(parameter, typeof(object)), Expression.Constant(parameter.Type, typeof(Type)))));
+        var values = Expression.NewArrayInit(typeof(object), parameters.Select(Argument));
         return (signature, parameters, values);
     }
 

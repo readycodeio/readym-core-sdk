@@ -52,6 +52,12 @@ internal static class LuaCall
             var methods = new LuaOverloadedMethod(instance, signatures);
             var result = (LuaResult)Neo.IronLua.Lua.RtInvoke(methods, [.. arguments.Select(arg =>
                 LuaArgument.ByReference(LuaValues.UnwrapAdapter(arg)))]);
+            // The binder returns the values without the selected signature.
+            // Recover a contract only when every result-bearing overload agrees.
+            if (result.Values is [object item] && !item.GetType().IsValueType && !item.GetType().IsVisible
+                && signatures.Select(m => m.ReturnType).Where(t => t != typeof(void)).Distinct().ToArray() is [var contract]
+                && contract.IsInterface && contract.IsInstanceOfType(item))
+                return [LuaValues.ToLua(item, contract)];
             return [.. result.Values.Select(LuaValues.ToLua)];
         }
 
@@ -64,7 +70,8 @@ internal static class LuaCall
                 var results = Invoke(method, instance, passed);
                 // Client registrations such as key binds return a removable subscription.
                 if (owner != null && method is MethodInfo info && info.ReturnType == typeof(IDisposable)
-                    && passed.Any(p => p is Delegate) && results is [IDisposable subscription])
+                    && passed.Any(p => p is Delegate) && results is [var returned]
+                    && LuaValues.UnwrapAdapter(returned) is IDisposable subscription)
                     owner.Track(subscription.Dispose);
                 return results;
             }

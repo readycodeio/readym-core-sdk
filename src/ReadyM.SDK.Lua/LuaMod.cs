@@ -247,7 +247,8 @@ public sealed class LuaMod : IDisposable
             return new LuaObject(entities.Base, this);
         var instance = LuaCall.Invoke("inject", [typeof(IDependencyResolver).GetMethod(nameof(IDependencyResolver.Resolve), [])!],
             Started(_services), [], types: [type])[0];
-        return instance is null ? null : new LuaObject(instance, this);
+        return instance is LuaObject wrapped ? wrapped.WithOwner(this)
+            : instance is null ? null : new LuaObject(instance, this);
     }
 
     internal void Print(LogLevel level, object?[] values)

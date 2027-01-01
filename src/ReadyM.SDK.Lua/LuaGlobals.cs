@@ -11,6 +11,7 @@ internal sealed class LuaGlobals : LuaGlobal
 {
     private readonly LuaMod _mod;
     private readonly LuaTypes _types;
+    private readonly object _forward;
 
     public LuaGlobals(Neo.IronLua.Lua lua, LuaMod mod, LuaTypes types) : base(lua)
     {
@@ -21,10 +22,26 @@ internal sealed class LuaGlobals : LuaGlobal
         this["Service"] = new Func<string, LuaTable?, LuaService>(mod.Service);
         this["inject"] = new Func<object, object?>(mod.Inject);
         this["require"] = new Func<string, object?>(mod.Require);
-        this["print"] = new Action<object?[]>(values => mod.Print(Microsoft.Extensions.Logging.LogLevel.Information, values));
-        this["warn"] = new Action<object?[]>(values => mod.Print(Microsoft.Extensions.Logging.LogLevel.Warning, values));
+        // Keep the argument list in Lua until the SDK can format values or assign them to typed parameters.
+        _forward = DoChunk("return function(target) return function(...) target(...) end end", "sdk-callback.lua")[0];
+        this["print"] = Callback(values => mod.Print(Microsoft.Extensions.Logging.LogLevel.Information, values.Select(LuaToString).ToArray()));
+        this["warn"] = Callback(values => mod.Print(Microsoft.Extensions.Logging.LogLevel.Warning, values.Select(LuaToString).ToArray()));
         this["ipairs"] = new Func<object, LuaResult>(Items);
         this["pairs"] = new Func<object, LuaResult>(all => all is LuaList ? Items(all) : LuaPairs(Table(all, "pairs")));
+    }
+
+    internal object Callback(Action<object?[]> action)
+        => LuaDelegates.Invoke(_forward, new Receiver(action))!;
+
+    // OnCall receives Lua values, including immutable snapshots and trailing nils. Ordinary CLR
+    // object[] parameters would request mutable boxes before the SDK gets to inspect the arguments.
+    private sealed class Receiver(Action<object?[]> action) : LuaTable
+    {
+        protected override LuaResult OnCall(object[] args)
+        {
+            action(args is [LuaVarArg values] ? values.Values : args);
+            return LuaResult.Empty;
+        }
     }
 
     [LuaProperty]

@@ -15,6 +15,59 @@ public sealed class ServerLuaServicesTests : ServerSdkTest
     [Fact]
     public void Server_resolves_the_server_contract() => ServiceLookup.Verify(Container, Entities, "server");
 
+    public sealed class Encounter(Server.Fixtures.Adventurer player)
+    {
+        public Server.Fixtures.Adventurer Player { get; } = player;
+    }
+
+    [Fact]
+    public void Callback_contexts_retain_their_identity_and_expose_nested_entities()
+    {
+        var player = Spawn<Server.Fixtures.Adventurer>();
+        player.Gold = 7;
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        var function = mod.RunForTests("""
+            local seen = {}
+            return function(context)
+                if context == nil then return -1 end
+                local row = context.Player
+                row.Gold = row.Gold + 1
+                seen[context] = (seen[context] or 0) + 1
+                return seen[context]
+            end
+            """)[0];
+        var visit = (Func<Encounter?, int>)LuaDelegates.Create(typeof(Func<Encounter, int>), function);
+        var encounter = new Encounter(player);
+        Assert.Equal(1, visit(encounter));
+        Assert.Equal(1, visit(new Encounter(player)));
+        Assert.Equal(2, visit(encounter));
+        Assert.Equal(-1, visit(null));
+        Assert.Equal(10, player.Gold);
+    }
+
+    [Fact]
+    public void Script_services_can_accumulate_frame_time_and_compare_ticks()
+    {
+        using var mod = ServiceLookup.Start(Container, Entities, "server");
+        var clock = (LuaService)mod.RunForTests("""
+            Clock = Service("Clock")
+            function Clock:Start() self.Elapsed = 0 end
+            function Clock:Update(time)
+                self.Ticks = cast(long, time.Ticks) + 1
+                self.Elapsed = self.Elapsed + time.DeltaTime
+            end
+            return Clock
+            """)[0];
+        clock.Start();
+        clock.Update(new UpdateTime(0.25f, 1, 0));
+        clock.Update(new UpdateTime(0.25f, 1.25f, 1));
+        var result = mod.RunForTests("return Clock.Ticks > 0, Clock.Elapsed > 0, Clock.Ticks, Clock.Elapsed");
+        Assert.True((bool)result[0]);
+        Assert.True((bool)result[1]);
+        Assert.Equal(2, Convert.ToInt32(result[2]));
+        Assert.Equal(0.5, Convert.ToDouble(result[3]));
+    }
+
     [Fact]
     public void Server_walks_a_saved_query_and_a_combination_only_requested_in_Lua()
     {

@@ -7,8 +7,10 @@ using ReadyM.SDK.Entities;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>Adapter for SDK service hooks and generated shape members. Ordinary values go straight to NeoLua.</summary>
-internal sealed class LuaObject(object value, LuaMod? owner = null) : DynamicObject, IEnumerable
+internal sealed class LuaObject(object value, LuaMod? owner = null, Type? contract = null) : DynamicObject, IEnumerable
 {
+    internal LuaObject WithOwner(LuaMod mod) => new(value, mod, contract);
+
     internal object Value => System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(value);
 
     public override string ToString() => value.ToString() ?? "";
@@ -20,21 +22,21 @@ internal sealed class LuaObject(object value, LuaMod? owner = null) : DynamicObj
     public override bool TryGetMember(GetMemberBinder binder, out object? result)
     {
         var target = Value;
-        result = owner?.SpecialMember(target, binder.Name) ?? LuaMembers.Of(target.GetType()).Get(target, binder.Name);
+        result = owner?.SpecialMember(target, binder.Name) ?? LuaMembers.Of(contract ?? target.GetType()).Get(target, binder.Name);
         return true;
     }
 
     public override bool TrySetMember(SetMemberBinder binder, object? assigned)
     {
         var target = Value;
-        LuaMembers.Of(target.GetType()).Set(target, binder.Name, assigned);
+        LuaMembers.Of(contract ?? target.GetType()).Set(target, binder.Name, assigned);
         return true;
     }
 
     public override bool TryInvokeMember(InvokeMemberBinder binder, object?[]? args, out object? result)
     {
         var target = Value;
-        var members = LuaMembers.Of(target.GetType());
+        var members = LuaMembers.Of(contract ?? target.GetType());
         result = owner is not null && args is [var function] && members.Event(binder.Name) is { } raised
             ? owner.Subscribe(new LuaEventOf(target, raised), function!)
             : members.Call(target, binder.Name, args ?? [], owner: owner is { IsClient: true } ? owner : null);
@@ -60,8 +62,8 @@ internal sealed class LuaBoundMethod(object target, string name, Type[] types, I
             result = LuaCall.ToLua(LuaCall.Invoke($"{((Type)target).Name}.{name}", statics, null, arguments, types: types));
         else if (target is ILuaEntities)
             result = LuaMembers.Of(target.GetType()).Call(target, name, arguments, types);
-        else if (arguments is [LuaObject self, ..] && target.GetType().IsInstanceOfType(self.Value))
-            result = LuaMembers.Of(target.GetType()).Call(self.Value, name, arguments[1..], types);
+        else if (target is Type declaring && arguments is [LuaObject self, ..] && declaring.IsInstanceOfType(self.Value))
+            result = LuaMembers.Of(declaring).Call(self.Value, name, arguments[1..], types);
         else
             throw new ArgumentException($"{name} requires an explicit receiver");
         return true;
