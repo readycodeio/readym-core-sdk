@@ -10,7 +10,7 @@ internal sealed record LuaMessage(LuaDirection Direction, RelayMode? Mode, objec
     internal bool Receives(bool client) => client ? Direction != LuaDirection.ClientToServer : Direction == LuaDirection.ClientToServer;
 
     internal static LuaMessage Peer(object mode, object[] parameters)
-        => LuaValues.Unwrap(mode) is RelayMode routing && Enum.IsDefined(routing)
+        => LuaBindings.Unwrap(mode) is RelayMode routing && Enum.IsDefined(routing)
             ? new(LuaDirection.ClientToClients, routing, parameters)
             : throw new ArgumentException("ClientToClients takes a RelayMode before its payload types");
 }
@@ -60,7 +60,7 @@ internal sealed class LuaRpc : LuaDeclared
                         throw new ArgumentException($"{Name}.{send} takes {(client ? "" : "a recipient and ")}{message.Parameters.Length} arguments");
                     try
                     {
-                        LuaMembers.Of(handler.GetType()).Call(handler, send, arguments);
+                        mod.Bindings.Members(handler.GetType()).Call(handler, send, arguments);
                     }
                     catch (ArgumentException error)
                     {

@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Neo.IronLua;
 using ReadyM.Api.DI;
 using ReadyM.SDK.Archetypes;
@@ -11,11 +11,11 @@ namespace ReadyM.SDK.Lua;
 /// <summary>The SDK's generic methods for a script, which has a type as a value: one compiled delegate per type.</summary>
 internal static class LuaGenerics
 {
-    private static readonly ConcurrentDictionary<Type, Func<EntityHandle, object?>> Casts = new();
+    private static readonly ConditionalWeakTable<Type, Func<EntityHandle, object?>> Casts = new();
 
     /// <summary>The entity as another shape, or nil when it is not one.</summary>
     public static object? As(EntityHandle handle, Type type)
-        => Casts.GetOrAdd(type, static to => Bind<Func<EntityHandle, object?>>(nameof(AsShape), to))(handle);
+        => Casts.GetValue(type, static to => Bind<Func<EntityHandle, object?>>(nameof(AsShape), to))(handle);
 
     /// <summary>The mod's handlers for one event, in the container.</summary>
     public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type networkEvent, LuaMod mod)

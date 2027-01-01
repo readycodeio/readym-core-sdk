@@ -5,20 +5,20 @@ using Neo.IronLua;
 namespace ReadyM.SDK.Lua;
 
 /// <summary>A script's function as a delegate of any type. It gets as many of the arguments as it names.</summary>
-internal static class LuaDelegates
+internal sealed partial class LuaBindings
 {
-    public static Delegate Create(Type type, object function)
+    public Delegate Create(Type type, object function)
     {
         var (signature, parameters, values) = Signature(type);
         var result = Expression.Call(
-            typeof(LuaDelegates).GetMethod(nameof(Call), BindingFlags.NonPublic | BindingFlags.Static)!,
+            Expression.Constant(this), typeof(LuaBindings).GetMethod(nameof(Call), BindingFlags.NonPublic | BindingFlags.Instance)!,
             Expression.Constant(function), Expression.Constant(signature.ReturnType),
             values);
         return Expression.Lambda(type, signature.ReturnType == typeof(void) ? result : Expression.Convert(result, signature.ReturnType), parameters).Compile();
     }
 
     // Enter Lua directly. Going through a CLR object[] delegate would try to export immutable snapshots.
-    public static Delegate CreateHandler(Type type, Action<object?[]> callback)
+    public Delegate CreateHandler(Type type, Action<object?[]> callback)
     {
         var (_, parameters, values) = Signature(type);
         return Expression.Lambda(type, Expression.Invoke(Expression.Constant(callback), values), parameters).Compile();
@@ -27,16 +27,16 @@ internal static class LuaDelegates
     // A callback through the SDK adapter can supply a context containing entity
     // shapes. Reading these members must still see the mod's mixins and lists.
     // Discover the shape once when compiling the delegate, never in the callback.
-    private static Expression Argument(ParameterExpression parameter)
+    private Expression Argument(ParameterExpression parameter)
     {
         var type = parameter.Type;
         var context = type.IsClass && type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
             .Any(property => typeof(Archetypes.IArchetypeQueryable).IsAssignableFrom(property.PropertyType));
-        return Expression.Call(typeof(LuaValues), context ? nameof(LuaValues.AsContract) : nameof(LuaValues.ToLua), null,
+        return Expression.Call(Expression.Constant(this), context ? nameof(AsContract) : nameof(ToLua), null,
             Expression.Convert(parameter, typeof(object)), Expression.Constant(type, typeof(Type)));
     }
 
-    private static (MethodInfo Method, List<ParameterExpression> Parameters, NewArrayExpression Values) Signature(Type type)
+    private (MethodInfo Method, List<ParameterExpression> Parameters, NewArrayExpression Values) Signature(Type type)
     {
         var signature = type.GetMethod("Invoke")!;
         var parameters = signature.GetParameters().Select(parameter => Expression.Parameter(parameter.ParameterType, parameter.Name)).ToList();
@@ -47,18 +47,18 @@ internal static class LuaDelegates
         return (signature, parameters, values);
     }
 
-    private static object? Call(object function, Type returns, object?[] arguments)
+    private object? Call(object function, Type returns, object?[] arguments)
     {
         var result = Invoke(function, arguments);
         if (returns == typeof(void))
             return null;
 
-        return LuaValues.TryConvert(result, returns, out var converted)
+        return TryConvert(result, returns, out var converted)
             ? converted
-            : throw new InvalidCastException($"The function has to return a {returns.Name}, and returned {LuaValues.Shown(result)}");
+            : throw new InvalidCastException($"The function has to return a {returns.Name}, and returned {Shown(result)}");
     }
 
     /// <summary>The function's first result. It gets the arguments as a script takes them.</summary>
-    public static object? Invoke(object function, params object?[] arguments)
-        => ((LuaResult)Neo.IronLua.Lua.RtInvoke(function, [.. arguments.Select(arg => LuaArgument.ByReference(LuaValues.ToLua(arg)))]))[0];
+    public object? Invoke(object function, params object?[] arguments)
+        => ((LuaResult)Neo.IronLua.Lua.RtInvoke(function, [.. arguments.Select(arg => LuaArgument.ByReference(ToLua(arg)))]))[0];
 }

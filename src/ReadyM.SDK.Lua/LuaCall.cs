@@ -6,9 +6,9 @@ namespace ReadyM.SDK.Lua;
 /// <summary>
 /// Resolves SDK overloads after bracket syntax supplies the explicit generic arguments.
 /// </summary>
-internal static class LuaCall
+internal sealed partial class LuaBindings
 {
-    public static object?[] Invoke(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
+    public object?[] CallClr(string name, IReadOnlyList<MethodBase> overloads, object? instance, object?[] arguments,
         object? self = null, Type[]? types = null)
     {
         string? refusal = null;
@@ -47,14 +47,14 @@ internal static class LuaCall
         {
             var methods = new LuaOverloadedMethod(instance, signatures);
             var result = (LuaResult)Neo.IronLua.Lua.RtInvoke(methods, [.. arguments.Select(arg =>
-                LuaArgument.ByReference(LuaValues.UnwrapAdapter(arg)))]);
+                LuaArgument.ByReference(UnwrapAdapter(arg)))]);
             // The binder returns the values without the selected signature.
             // Recover a contract only when every result-bearing overload agrees.
             if (result.Values is [object item] && !item.GetType().IsValueType && !item.GetType().IsVisible
                 && signatures.Select(m => m.ReturnType).Where(t => t != typeof(void)).Distinct().ToArray() is [var contract]
                 && contract.IsInterface && contract.IsInstanceOfType(item))
-                return [LuaValues.ToLua(item, contract)];
-            return [.. result.Values.Select(LuaValues.ToLua)];
+                return [ToLua(item, contract)];
+            return [.. result.Values.Select(ToLua)];
         }
 
         foreach (var method in candidates)
@@ -62,33 +62,33 @@ internal static class LuaCall
             if (method is MethodInfo { ReturnType: { IsByRefLike: true } stack })
                 refusal = $"it returns a {stack.Name}, which a script cannot hold";
             else if (Prepare(method, arguments) is { } passed)
-                return Invoke(method, instance, passed);
+                return InvokeClr(method, instance, passed);
         }
 
-        throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(LuaValues.Shown))})" + (refusal is null ? "" : $": {refusal}"));
+        throw new ArgumentException($"{name} takes no ({string.Join(", ", arguments.Select(Shown))})" + (refusal is null ? "" : $": {refusal}"));
     }
 
-    private static object?[] Invoke(MethodBase method, object? instance, object?[] passed)
+    private object?[] InvokeClr(MethodBase method, object? instance, object?[] passed)
     {
         var result = method is ConstructorInfo constructor
             ? constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, passed, null)
             : method.Invoke(method.IsStatic ? null : instance, BindingFlags.DoNotWrapExceptions, null, passed, null);
         var outs = method.GetParameters().Where(parameter => parameter.IsOut)
-            .Select(parameter => LuaValues.ToLua(passed[parameter.Position], parameter.ParameterType.GetElementType()!));
+            .Select(parameter => ToLua(passed[parameter.Position], parameter.ParameterType.GetElementType()!));
         var returned = method is MethodInfo info ? info.ReturnType : method.DeclaringType!;
-        return returned == typeof(void) ? [.. outs] : [LuaValues.ToLua(result, returned), .. outs];
+        return returned == typeof(void) ? [.. outs] : [ToLua(result, returned), .. outs];
     }
 
     /// <summary>Return a single collection directly so a for loop iterates its elements.</summary>
-    public static object? ToLua(IReadOnlyList<object?> results)
+    public static object? Results(IReadOnlyList<object?> results)
         => results is [var only] ? only : new LuaResult([.. results]);
 
-    private static object?[]? Prepare(MethodBase overload, object?[] arguments)
+    private object?[]? Prepare(MethodBase overload, object?[] arguments)
     {
         var parameters = overload.GetParameters();
         var given = parameters.Where(parameter => !parameter.IsOut).ToList();
         if (given is [.., var last] && last.IsDefined(typeof(ParamArrayAttribute)) && arguments.Length >= given.Count - 1
-            && !(arguments.Length == given.Count && LuaValues.Unwrap(arguments[^1])?.GetType() == last.ParameterType))
+            && !(arguments.Length == given.Count && Unwrap(arguments[^1])?.GetType() == last.ParameterType))
             arguments = [.. arguments[..(given.Count - 1)], Rest(arguments[(given.Count - 1)..], last.ParameterType.GetElementType()!)];
         if (arguments.Length > given.Count || given.Skip(arguments.Length).Any(parameter => !parameter.HasDefaultValue))
             return null;
@@ -103,7 +103,7 @@ internal static class LuaCall
                 continue;
             }
 
-            if (!LuaValues.TryConvert(arguments[next++], LuaValues.Bare(parameter.ParameterType), out passed[parameter.Position]))
+            if (!TryConvert(arguments[next++], Bare(parameter.ParameterType), out passed[parameter.Position]))
                 return null;
         }
 
@@ -111,12 +111,12 @@ internal static class LuaCall
     }
 
     // What a params parameter collects; null in an array of values makes the overload not fit
-    private static object? Rest(object?[] arguments, Type item)
+    private object? Rest(object?[] arguments, Type item)
     {
         var rest = Array.CreateInstance(item, arguments.Length);
         for (var i = 0; i < arguments.Length; i++)
         {
-            if (!LuaValues.TryConvert(arguments[i], item, out var converted))
+            if (!TryConvert(arguments[i], item, out var converted))
                 return typeof(void);
             rest.SetValue(converted, i);
         }

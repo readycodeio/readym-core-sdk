@@ -75,7 +75,7 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : IGameEventHandlers
             {
                 if (stage == Stage.Filter)
                 {
-                    using var view = new LuaEventView<T>(networkEvent);
+                    using var view = new LuaEventView<T>(mod.Bindings, networkEvent);
                     if (!mod.InvokeHandler(row.Function, view, Neo.IronLua.LuaArgument.ByValue(context).Value))
                         return;
                     networkEvent = view.Result;

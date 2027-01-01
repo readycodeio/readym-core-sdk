@@ -68,7 +68,7 @@ public sealed class ServerLuaServicesTests : ServerSdkTest
                 return count
             end
             """)[0];
-        var visit = (Func<Region, int>)LuaDelegates.Create(typeof(Func<Region, int>), function);
+        var visit = (Func<Region, int>)mod.Bindings.Create(typeof(Func<Region, int>), function);
         Assert.Equal(1, visit(new Region(area)));
     }
 
@@ -109,7 +109,7 @@ public sealed class ServerLuaServicesTests : ServerSdkTest
                 return seen[context]
             end
             """)[0];
-        var visit = (Func<Encounter?, int>)LuaDelegates.Create(typeof(Func<Encounter, int>), function);
+        var visit = (Func<Encounter?, int>)mod.Bindings.Create(typeof(Func<Encounter, int>), function);
         var encounter = new Encounter(player);
         Assert.Equal(1, visit(encounter));
         Assert.Equal(1, visit(new Encounter(player)));
@@ -228,7 +228,7 @@ public sealed class ClientLuaServicesTests : ClientSdkTest
         var monster = Entities.Create<Client.Fixtures.Monster>(north);
         var region = new Region(Entities.Query<Client.Fixtures.Monster>().InScope(north));
         using var mod = ServiceLookup.Start(Container, Entities, "client");
-        mod.Globals["region"] = new LuaObject(region);
+        mod.Globals["region"] = new LuaObject(mod.Bindings, region);
         var result = mod.RunForTests("""
             local query : ReadyM.SDK.Client.Entities.ScopedQuery[ReadyM.SDK.Tests.Client.Fixtures.Monster] = region.Monsters
             local kept
@@ -314,12 +314,11 @@ public sealed class ClientLuaServicesTests : ClientSdkTest
 
 internal static class ServiceLookup
 {
-    static ServiceLookup() => LuaMembers.AddFrom([typeof(ServiceLookup).Assembly]);
-
     internal static LuaMod Start<T>(IDependencyResolver services, T entities, string side) where T : class, IEntitiesBase
     {
         var mod = new LuaMod("Queries", Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
             new LuaTypes([typeof(T).Assembly, typeof(IServices).Assembly, typeof(ServiceLookup).Assembly]), new FailOnErrorLogger(), client: side == "client");
+        mod.Bindings.AddFrom([typeof(ServiceLookup).Assembly]);
         mod.Start(services, side);
         return mod;
     }
@@ -328,6 +327,7 @@ internal static class ServiceLookup
     {
         using var mod = new LuaMod("Services", Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()),
             new LuaTypes([typeof(T).Assembly, typeof(IServices).Assembly]), new FailOnErrorLogger(), client: side == "client");
+        mod.Bindings.AddFrom([typeof(ServiceLookup).Assembly]);
         mod.Start(services, side);
         var result = mod.RunForTests("""
             local entities = services[Entities]

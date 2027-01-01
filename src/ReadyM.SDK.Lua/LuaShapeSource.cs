@@ -3,7 +3,6 @@ using static ReadyM.SDK.Lua.LuaModSource;
 
 namespace ReadyM.SDK.Lua;
 
-/// <summary>Write ordinary SDK declarations. Their generated handlers keep the SDK's own lifetime and ordering.</summary>
 internal static class LuaShapeSource
 {
     internal static void Write(StringBuilder source, string ns, LuaShape shape)
@@ -34,18 +33,7 @@ internal static class LuaShapeSource
         source.AppendLine("{");
         foreach (var field in shape.Fields)
             WriteField(source, ns, field);
-        Hook("OnCreated", "CreateHandler");
-        Hook("OnDeleted", "DeleteHandler");
         source.AppendLine("}");
-
-        void Hook(string name, string attribute)
-        {
-            if (!shape.Members.ContainsKey(name))
-                return;
-            // Bind once after loading. The common assembly has no dependency on the Lua runtime.
-            source.AppendLine($"    internal static global::System.Action<{shape.Name}> Lua{name};");
-            source.AppendLine($"    [{attribute}] private void {name}() => Lua{name}?.Invoke(this);");
-        }
     }
 
     private static void WriteField(StringBuilder source, string ns, LuaMember field)

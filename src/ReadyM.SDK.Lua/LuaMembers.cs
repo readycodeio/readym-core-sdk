@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Neo.IronLua;
@@ -14,82 +13,38 @@ internal sealed class LuaMembers
 {
     private const BindingFlags Own = BindingFlags.Public | BindingFlags.Instance;
 
-    private static readonly ConcurrentDictionary<Type, LuaMembers> All = new();
-
-    private static readonly ConcurrentDictionary<Type, LuaShape> Shapes = new();
-
-    internal static Action Bind(LuaShape shape)
-    {
-        var type = shape.Type!;
-        var hooks = new List<(FieldInfo Field, Delegate Handler)>();
-        foreach (var name in new[] { "OnCreated", "OnDeleted" })
-        {
-            if (type.GetField("Lua" + name, BindingFlags.NonPublic | BindingFlags.Static) is { } field)
-                hooks.Add((field, LuaDelegates.Create(field.FieldType, shape.Members[name])));
-        }
-        Shapes[type] = shape;
-        foreach (var (field, handler) in hooks)
-            field.SetValue(null, handler);
-        return () =>
-        {
-            if (Shapes.TryRemove(new KeyValuePair<Type, LuaShape>(type, shape)))
-                foreach (var (field, _) in hooks)
-                    field.SetValue(null, null);
-        };
-    }
-
-    // Of the SDK's and the mods', for as long as the process lives
-    private static readonly ConcurrentDictionary<Assembly, IReadOnlyList<MethodInfo>> Added = new()
-    {
-        [typeof(LuaMembers).Assembly] = typeof(LuaAdditions).GetMethods(BindingFlags.Public | BindingFlags.Static),
-    };
-
-    private readonly ConcurrentDictionary<string, IReadOnlyList<MethodInfo>> _methods = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, MemberInfo?> _values = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, IReadOnlyList<MethodInfo>> _addedMethods = new(StringComparer.Ordinal);
+    private readonly LuaBindings _bindings;
+    private readonly Dictionary<string, IReadOnlyList<MethodInfo>> _methods = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MemberInfo?> _values = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<MethodInfo>> _addedMethods = new(StringComparer.Ordinal);
 
     // An interface's too, which a class may implement without showing it
     private readonly Type[] _types;
 
-    private LuaMembers(Type type) => (Type, _types) = (type, [type, .. type.GetInterfaces()]);
+    internal LuaMembers(LuaBindings bindings, Type type) => (_bindings, Type, _types) = (bindings, type, [type, .. type.GetInterfaces()]);
 
     public Type Type { get; }
-
-    public static LuaMembers Of(Type type) => All.GetOrAdd(type, one => new LuaMembers(one));
-
-    /// <summary>What the assembly's static classes add to other types. A type looked at before is looked at again.</summary>
-    public static void AddFrom(IEnumerable<Assembly> assemblies)
-    {
-        foreach (var assembly in assemblies)
-            Added.GetOrAdd(assembly, static one =>
-                [.. one.GetExportedTypes().Where(type => type is { IsAbstract: true, IsSealed: true, IsGenericTypeDefinition: false })
-                    .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)).Where(IsAdded)]);
-        // Make the same extensions available on native CLR values and callback payloads.
-        foreach (var method in Added.Values.SelectMany(methods => methods).Where(method => method.IsDefined(typeof(ExtensionAttribute))))
-            LuaType.RegisterMethodExtension(method);
-        All.Clear();
-    }
 
     public object? Get(object target, string name)
     {
         switch (Value(name))
         {
             case PropertyInfo property:
-                return LuaValues.ToLua(property.GetValue(target, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
+                return _bindings.ToLua(property.GetValue(target, BindingFlags.DoNotWrapExceptions, null, null, null), property.PropertyType);
             case FieldInfo field:
-                return LuaValues.ToLua(field.GetValue(target), field.FieldType);
+                return _bindings.ToLua(field.GetValue(target), field.FieldType);
             case EventInfo raised:
                 return new LuaEventOf(target, raised);
         }
 
         if (AddedMethods("get_" + name) is [var getter, ..])
-            return LuaCall.Invoke(name, [getter], null, [target])[0];
+            return _bindings.CallClr(name, [getter], null, [target])[0];
         if (List(target, name) is { } list)
             return list;
         if (Methods(name).Count > 0 || AddedMethods(name).Count > 0)
-            return new LuaBoundMethod(Type, name, []);
+            return new LuaBoundMethod(_bindings, Type, name, []);
 
-        if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
+        if (_bindings.Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
             return function;
         throw Missing(name);
     }
@@ -100,7 +55,7 @@ internal sealed class LuaMembers
         if (member is null)
         {
             if (AddedMethods("set_" + name) is { Count: > 0 } setters)
-                LuaCall.Invoke(name, setters, null, [target, value]);
+                _bindings.CallClr(name, setters, null, [target, value]);
             else
                 throw AddedMethods("get_" + name).Count > 0 || List(target, name) is not null
                     ? new InvalidOperationException($"{Type.Name}.{name} cannot be assigned")
@@ -117,19 +72,19 @@ internal sealed class LuaMembers
         if (Type.IsValueType && !IsReadOnly(setter))
             throw new InvalidOperationException($"This {Type.Name} is a copy, so setting {name} on it would change nothing: assign a whole new {Type.Name}");
 
-        LuaValues.Set(target, member, value);
+        _bindings.Set(target, member, value);
     }
 
     public object? Call(object target, string name, object?[] arguments, Type[]? types = null)
     {
         if (Methods(name) is { Count: > 0 } own)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), own, target, arguments, types: types));
+            return LuaBindings.Results(_bindings.CallClr(Shown(name), own, target, arguments, types: types));
         if (AddedMethods(name) is { Count: > 0 } added)
-            return LuaCall.ToLua(LuaCall.Invoke(Shown(name), added, null, arguments, target, types));
+            return LuaBindings.Results(_bindings.CallClr(Shown(name), added, null, arguments, target, types));
         if (types is { Length: > 0 })
             throw Missing(name);
-        if (Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
-            return LuaDelegates.Invoke(function, [new LuaObject(target), .. arguments]);
+        if (_bindings.Shapes.TryGetValue(Type, out var shape) && shape.Members.TryGetValue(name, out var function))
+            return _bindings.Invoke(function, [new LuaObject(_bindings, target), .. arguments]);
         var held = Get(target, name);
         return Neo.IronLua.Lua.RtInvokeable(held)
             ? Neo.IronLua.Lua.RtInvoke(held, [.. arguments.Select(arg => LuaArgument.ByReference(arg))])
@@ -138,7 +93,7 @@ internal sealed class LuaMembers
 
     /// <summary>The members to choose from in a message, without what the compiler writes.</summary>
     public IEnumerable<string> Names => Type.GetMembers(Own).Where(member => member is not MethodInfo { IsSpecialName: true }).Select(member => member.Name)
-        .Concat(Added.Values.SelectMany(methods => methods).Where(Fits).Select(method => method.Name.StartsWith("get_", StringComparison.Ordinal) ? method.Name[4..] : method.Name))
+        .Concat(_bindings.Extensions.Where(Fits).Select(method => method.Name.StartsWith("get_", StringComparison.Ordinal) ? method.Name[4..] : method.Name))
         .SelectMany(name => name.EndsWith("Count", StringComparison.Ordinal) && name.Length > 5 ? new[] { name, name[..^5] } : [name])
         .Where(name => name is not ("GetType" or "Equals" or "GetHashCode" or "ToString" or ".ctor") && !name.StartsWith("set_", StringComparison.Ordinal));
 
@@ -157,18 +112,32 @@ internal sealed class LuaMembers
         bool Has(string method) => Methods(method).Count > 0 || AddedMethods(method).Count > 0;
     }
 
-    private MemberInfo? Value(string name) => _values.GetOrAdd(name, one =>
-        _types.Select(type => (MemberInfo?)type.GetProperty(one, Own) ?? (MemberInfo?)type.GetField(one, Own) ?? type.GetEvent(one, Own)).FirstOrDefault(member => member is not null));
+    private MemberInfo? Value(string name)
+    {
+        if (!_values.TryGetValue(name, out var value))
+            _values[name] = value = _types.Select(type => (MemberInfo?)type.GetProperty(name, Own)
+                ?? (MemberInfo?)type.GetField(name, Own) ?? type.GetEvent(name, Own)).FirstOrDefault(member => member is not null);
+        return value;
+    }
 
-    private IReadOnlyList<MethodInfo> Methods(string name) => _methods.GetOrAdd(name, one =>
-        [.. _types.SelectMany(type => type.GetMethods(Own)).Where(method => method.Name == one && !method.IsSpecialName).DistinctBy(method => method.ToString())]);
+    private IReadOnlyList<MethodInfo> Methods(string name)
+    {
+        if (!_methods.TryGetValue(name, out var methods))
+            _methods[name] = methods = [.. _types.SelectMany(type => type.GetMethods(Own))
+                .Where(method => method.Name == name && !method.IsSpecialName).DistinctBy(method => method.ToString())];
+        return methods;
+    }
 
-    internal IReadOnlyList<MethodInfo> AddedMethods(string name) => _addedMethods.GetOrAdd(name, one =>
-        [.. Added.Values.SelectMany(methods => methods).Where(method => method.Name == one && Fits(method))]);
+    internal IReadOnlyList<MethodInfo> AddedMethods(string name)
+    {
+        if (!_addedMethods.TryGetValue(name, out var methods))
+            _addedMethods[name] = methods = [.. _bindings.Extensions.Where(method => method.Name == name && Fits(method))];
+        return methods;
+    }
 
     private bool Fits(MethodInfo method)
     {
-        var first = LuaValues.Bare(method.GetParameters()[0].ParameterType);
+        var first = LuaBindings.Bare(method.GetParameters()[0].ParameterType);
         if (!first.IsGenericParameter)
             return first.IsAssignableFrom(Type);
 
@@ -184,7 +153,7 @@ internal sealed class LuaMembers
     }
 
     // An extension method, or the half of an extension property the compiler writes beside it
-    private static bool IsAdded(MethodInfo method)
+    internal static bool IsAdded(MethodInfo method)
         => method.IsDefined(typeof(ExtensionAttribute))
             || method.GetParameters().Length is var count
                 && (method.Name.StartsWith("get_", StringComparison.Ordinal) && count == 1 || method.Name.StartsWith("set_", StringComparison.Ordinal) && count == 2);

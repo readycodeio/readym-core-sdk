@@ -18,6 +18,9 @@ public sealed class LuaMod : IDisposable
     private const string CommonFile = "common";
 
     private readonly Neo.IronLua.Lua _lua = new();
+    private readonly LuaMods _mods;
+    internal LuaBindings Bindings { get; }
+    private bool _disposed;
     private readonly LuaGlobals _environment;
     private readonly string _folder;
     private readonly ILogger _logger;
@@ -51,8 +54,10 @@ public sealed class LuaMod : IDisposable
     /// <summary>Called by the generated server service inside the creation of a scope.</summary>
     public void Seed(string kind, object shape) => _seeding?.Invoke(kind, shape);
 
-    internal LuaMod(string id, string folder, LuaTypes types, ILogger logger, bool client = false)
+    internal LuaMod(string id, string folder, LuaTypes types, ILogger logger, bool client = false, LuaMods? mods = null)
     {
+        _mods = mods ?? new LuaMods();
+        Bindings = new LuaBindings(_lua, _mods);
         Id = id;
         _client = client;
         _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -79,7 +84,7 @@ public sealed class LuaMod : IDisposable
         _environment["ClientToServer"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ClientToServer, null, types));
         _environment["ServerToClient"] = new Func<object[], LuaMessage>(types => new(LuaDirection.ServerToClient, null, types));
         _environment["ClientToClients"] = new Func<object, object[], LuaMessage>(LuaMessage.Peer);
-        _environment["Seeding"] = LuaTypeTable.Of(typeof(LuaSeeding));
+        _environment["Seeding"] = Bindings.TypeTable(typeof(LuaSeeding));
         _environment["Archetype"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Archetype", LuaReading.Shape(name, options, false)));
         _environment["Mixin"] = new Func<string, LuaTable, LuaShape>((name, options) => Declare("Mixin", LuaReading.Shape(name, options, true)));
         _environment["Struct"] = new Func<string, LuaTable, LuaStruct>((name, options) => Declare("Struct", LuaReading.Struct(name, options)));
@@ -120,8 +125,19 @@ public sealed class LuaMod : IDisposable
     /// <typeparam name="TMod">That entry, a type no other mod has.</typeparam>
     public void Register<TMod>(IDependencyRegistrar services)
     {
-        foreach (var type in LuaMods.GameEvents())
-            _handlers[type] = LuaGenerics.RegisterHandlers<TMod>(services, type, this);
+        try
+        {
+            foreach (var shape in Declared.OfType<LuaShape>())
+                LuaShapeHandlers.Register(services, shape, this);
+            foreach (var type in _mods.GameEvents())
+                _handlers[type] = LuaGenerics.RegisterHandlers<TMod>(services, type, this);
+        }
+        catch
+        {
+            // The loader may continue with another package in this container.
+            Detach();
+            throw;
+        }
     }
 
     /// <summary>Called by the mod's built entry once every registration is in: runs server.lua or client.lua.</summary>
@@ -185,7 +201,7 @@ public sealed class LuaMod : IDisposable
     // A client hook can run long after Init, including during Unreal startup or an ECS update.
     // Leave the rest of the client running. On the server each caller logs it and goes on, as for a C# handler.
     internal bool InvokeHandler(object function, params object?[] arguments)
-        => TryCallback(() => LuaDelegates.Invoke(function, arguments), out _);
+        => TryCallback(() => Bindings.Invoke(function, arguments), out _);
 
     internal bool TryCallback<T>(Func<T> callback, out T result)
     {
@@ -234,6 +250,9 @@ public sealed class LuaMod : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         Detach();
         _lua.Dispose();
     }
@@ -258,7 +277,7 @@ public sealed class LuaMod : IDisposable
 
     /// <summary>What the mod's file gives, or the types of a mod loaded before this one when there is no such file.</summary>
     internal object? Require(string name)
-        => !File.Exists(PathOf(name)) && LuaMods.TypesOf(name) is { } types ? new LuaModTypes(name, types) : Run(name)[0];
+        => !File.Exists(PathOf(name)) && _mods.TypesOf(name) is { } types ? new LuaModTypes(name, types, Bindings) : Run(name)[0];
 
     /// <summary>
     /// Runs one of the mod's files the first time it is asked for, and gives what it returned every time. A name is a path
@@ -317,12 +336,12 @@ public sealed class LuaMod : IDisposable
         {
             Neo.IronLua.LuaEvent { Instance: { } source } member when member.Type.GetEvent(member.Name) is { } info => (source, info),
             LuaEventOf contract => (contract.Target, contract.Raised),
-            _ => throw new ArgumentException($"subscribe takes a C# object's event, such as events.OnPlayerConnected, got {LuaValues.Shown(target)}"),
+            _ => throw new ArgumentException($"subscribe takes a C# object's event, such as events.OnPlayerConnected, got {LuaBindings.Shown(target)}"),
         };
         if (!Neo.IronLua.Lua.RtInvokeable(function))
-            throw new ArgumentException($"subscribe to {raised.Name} takes a function, got {LuaValues.Shown(function)}");
+            throw new ArgumentException($"subscribe to {raised.Name} takes a function, got {LuaBindings.Shown(function)}");
 
-        var handler = LuaDelegates.CreateHandler(raised.EventHandlerType!, arguments =>
+        var handler = Bindings.CreateHandler(raised.EventHandlerType!, arguments =>
         {
             try
             {
@@ -351,11 +370,17 @@ public sealed class LuaMod : IDisposable
 
         if (!LuaReading.Identifier(declared.Name) || Declared.Any(other => other.Name == declared.Name))
             throw new ArgumentException($"Invalid or duplicate declaration {declared.Name}");
+        declared.Bindings = Bindings;
         Declared.Add(declared);
         return declared;
     }
 
-    internal void Bind(LuaShape shape) => Track(LuaMembers.Bind(shape));
+    internal void Bind(LuaShape shape)
+    {
+        var type = shape.Type!;
+        _mods.Shapes.Add(type, shape);
+        Track(() => _mods.Shapes.Remove(type));
+    }
 
     internal Action Track(Action detach)
     {
@@ -411,7 +436,7 @@ public sealed class LuaMod : IDisposable
         var type = LuaReading.TypeOf(networkEvent, "On");
         if (!_handlers.TryGetValue(type, out var handlers))
             throw new ArgumentException($"{type.Name} is no networked event");
-        if (LuaValues.Unwrap(stage) is not Stage whenToRun || !Enum.IsDefined(whenToRun))
+        if (LuaBindings.Unwrap(stage) is not Stage whenToRun || !Enum.IsDefined(whenToRun))
             throw new ArgumentException("On takes a Stage value");
         CheckFunction(function);
         if (options?["After"] is not (null or string))

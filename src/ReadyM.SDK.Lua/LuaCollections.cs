@@ -77,13 +77,13 @@ internal sealed class LuaList(ILuaItems items) : DynamicObject, ICollection
         ? (int)at
         : throw new ArgumentOutOfRangeException(null, $"{items.Name} has {items.Count} items, and {at} is not one of them");
 
-    private long At(object key) => LuaValues.Unwrap(key) is double or float or int or long or byte or short or ushort or uint or sbyte && Convert.ToDouble(key) % 1 == 0
+    private long At(object key) => LuaBindings.Unwrap(key) is double or float or int or long or byte or short or ushort or uint or sbyte && Convert.ToDouble(key) % 1 == 0
         ? Convert.ToInt64(key)
-        : throw new ArgumentException($"{items.Name} is a list, which {LuaValues.Shown(key)} is no index of");
+        : throw new ArgumentException($"{items.Name} is a list, which {LuaBindings.Shown(key)} is no index of");
 }
 
 /// <summary>Any list C# has.</summary>
-internal sealed class ListItems(IList list) : ILuaItems
+internal sealed class ListItems(LuaBindings bindings, IList list) : ILuaItems
 {
     private readonly Type _item = list.GetType() is var type && type.IsArray
         ? type.GetElementType()!
@@ -97,7 +97,7 @@ internal sealed class ListItems(IList list) : ILuaItems
 
     public object? this[int index]
     {
-        get => LuaValues.ToLua(list[index], _item);
+        get => bindings.ToLua(list[index], _item);
         set => list[index] = Converted(value);
     }
 
@@ -107,11 +107,11 @@ internal sealed class ListItems(IList list) : ILuaItems
 
     public void RemoveAt(int index) => list.RemoveAt(index);
 
-    public bool Contains(object? item) => LuaValues.TryConvert(item, _item, out var converted) && list.Contains(converted);
+    public bool Contains(object? item) => bindings.TryConvert(item, _item, out var converted) && list.Contains(converted);
 
-    private object? Converted(object? value) => LuaValues.TryConvert(value, _item, out var converted)
+    private object? Converted(object? value) => bindings.TryConvert(value, _item, out var converted)
         ? converted
-        : throw new ArgumentException($"The list holds {_item.Name}, got {LuaValues.Shown(value)}");
+        : throw new ArgumentException($"The list holds {_item.Name}, got {LuaBindings.Shown(value)}");
 }
 
 /// <summary>A shape's list, by the methods the SDK writes for it: ItemsCount, GetItems, SetItems, AddItems and the rest.</summary>

@@ -11,12 +11,12 @@ namespace ReadyM.SDK.Lua;
 /// Between a script's values and C#'s, both ways: the one place that says what a script gets of a C# value, and what a
 /// table or a string of its own becomes.
 /// </summary>
-internal static class LuaValues
+internal sealed partial class LuaBindings
 {
     /// <summary>
     /// Reflection boxes both structs and object results. Only a declared value result is a snapshot.
     /// </summary>
-    public static object? ToLua(object? value, Type declaredType)
+    public object? ToLua(object? value, Type declaredType)
     {
         if (declaredType.IsValueType && value is not (null or INativeString))
             return ToLua(LuaArgument.ByValue(value, declaredType).Value);
@@ -29,27 +29,26 @@ internal static class LuaValues
         return ToLua(value);
     }
 
-    private static readonly ConditionalWeakTable<object, Dictionary<Type, LuaObject>> Contracts = new();
+    private readonly ConditionalWeakTable<object, Dictionary<Type, LuaObject>> _contracts = new();
 
-    internal static object? AsContract(object? value, Type contract)
+    internal object? AsContract(object? value, Type contract)
     {
         if (value == null)
             return null;
-        var views = Contracts.GetOrCreateValue(value);
-        lock (views)
-            return views.TryGetValue(contract, out var view)
-                ? view : views[contract] = new LuaObject(value, contract: contract);
+        var views = _contracts.GetOrCreateValue(value);
+        return views.TryGetValue(contract, out var view)
+            ? view : views[contract] = new LuaObject(this, value, contract);
     }
 
     /// <summary>Preserve the identity and permissions of existing references and prepared snapshots.</summary>
-    public static object? ToLua(object? value) => value switch
+    public object? ToLua(object? value) => value switch
     {
         null or string or bool or Delegate or LuaTable or LuaObject or LuaResult => value,
         // ReadyLua represents integral values with a signed 64-bit integer, including service tick counts.
         ulong number when number <= long.MaxValue => (long)number,
         INativeString text => text.ToManaged(),
-        Type type => LuaTypeTable.Of(type),
-        IList list => new LuaList(new ListItems(list)),
+        Type type => TypeTable(type),
+        IList list => new LuaList(new ListItems(this, list)),
         _ => value,
     };
 
@@ -70,7 +69,7 @@ internal static class LuaValues
     /// <summary>A value a script passes, as the type a parameter or a member has.</summary>
     /// <exception cref="ArgumentException">A table names a member the type does not have, or gives it the wrong value.</exception>
     /// <exception cref="InvalidOperationException">A text is too long for the type.</exception>
-    public static bool TryConvert(object? value, Type target, out object? converted)
+    public bool TryConvert(object? value, Type target, out object? converted)
     {
         converted = value = target == typeof(LuaTable) ? value : Unwrap(value);
         var type = Nullable.GetUnderlyingType(target) ?? target;
@@ -81,12 +80,12 @@ internal static class LuaValues
 
         if (typeof(Delegate).IsAssignableFrom(type) && Neo.IronLua.Lua.RtInvokeable(value))
         {
-            converted = LuaDelegates.Create(type, value);
+            converted = Create(type, value);
             return true;
         }
 
-        if (IsNumber(value.GetType()) && (IsNumber(type) || type.IsEnum))
-            return Number(value, type, out converted);
+        if (IsNumber(type) || type.IsEnum)
+            return ConvertNumber(value, type, out converted);
 
         if (value is string text && type.IsAssignableTo(typeof(INativeString)))
         {
@@ -101,10 +100,6 @@ internal static class LuaValues
             return true;
         }
 
-        // C# has a cast there, as from CharacterAttribute to the byte a list is kept by
-        if (value is Enum && IsNumber(type))
-            return Number(Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()), CultureInfo.InvariantCulture), type, out converted);
-
         // Last, since making one can refuse a member by name
         if (value is LuaTable table && value.GetType() == typeof(LuaTable) && IsMadeFromTable(type))
         {
@@ -116,7 +111,7 @@ internal static class LuaValues
     }
 
     /// <summary>A collection of the table's items, or a new value with the members the table names.</summary>
-    public static object FromTable(LuaTable table, Type type)
+    public object FromTable(LuaTable table, Type type)
     {
         if (ItemOf(type) is { } item)
             return Collection(table, type, item);
@@ -134,7 +129,7 @@ internal static class LuaValues
         return made;
     }
 
-    internal static object? ConvertMember(MemberInfo member, object? value)
+    internal object? ConvertMember(MemberInfo member, object? value)
     {
         var type = member is PropertyInfo property ? property.PropertyType : ((FieldInfo)member).FieldType;
         if (!TryConvert(value, type, out var converted))
@@ -143,7 +138,7 @@ internal static class LuaValues
         return converted;
     }
 
-    public static void Set(object target, MemberInfo member, object? value)
+    public void Set(object target, MemberInfo member, object? value)
     {
         var converted = ConvertMember(member, value);
         if (member is PropertyInfo settable)
@@ -178,7 +173,7 @@ internal static class LuaValues
         return all.FirstOrDefault(one => one.IsGenericType && one.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
     }
 
-    private static object Collection(LuaTable table, Type type, Type item)
+    private object Collection(LuaTable table, Type type, Type item)
     {
         if (table.Members.Count > 0)
             throw new ArgumentException($"A {type.Name} is made from a list, and the table names {table.Members.Keys.First()}");
@@ -202,6 +197,28 @@ internal static class LuaValues
         return made.IsAssignableTo(type) && made.GetConstructor([typeof(IEnumerable<>).MakeGenericType(item)]) is { } from
             ? from.Invoke([items])
             : throw new ArgumentException($"A {type.Name} is not made from a list");
+    }
+
+    internal static bool TryNumber(object? value, Type type, out object? converted)
+    {
+        converted = null;
+        return Unwrap(value) is { } number && ConvertNumber(number, type, out converted);
+    }
+
+    private static bool ConvertNumber(object value, Type type, out object? converted)
+    {
+        if (IsNumber(value.GetType()))
+            return Number(value, type, out converted);
+        if (ImplicitConversion(value.GetType(), type) is { } conversion)
+        {
+            converted = conversion.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [value], null);
+            return true;
+        }
+
+        // C# has an explicit conversion from an enum to its numeric representation.
+        converted = null;
+        return value is Enum && IsNumber(type)
+            && Number(Convert.ChangeType(value, Enum.GetUnderlyingType(value.GetType()), CultureInfo.InvariantCulture), type, out converted);
     }
 
     private static bool Number(object value, Type type, out object? converted)

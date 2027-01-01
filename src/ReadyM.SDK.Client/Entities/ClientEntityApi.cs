@@ -17,6 +17,12 @@ using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Client.Entities;
 
+internal interface IClientFieldWrites
+{
+    bool Override<TShape>(TShape shape, IEnumerable<KeyValuePair<string, object>> fields) where TShape : struct, IArchetypeQueryable;
+    void Predict<TShape>(TShape shape, IEnumerable<KeyValuePair<string, object>> fields) where TShape : struct, IArchetypeQueryable;
+}
+
 internal sealed class ClientEntityApi : IClientEntityApi
 {
     private readonly EntityStore _store;
@@ -50,7 +56,8 @@ internal sealed class ClientEntityApi : IClientEntityApi
         ShapeMappingRegistry shapeMappingRegistry,
         IMappingPolicyDirectory? policies = null,
         INetworkedEntityManager? networked = null,
-        GuessedValueRegistry? guessedValues = null)
+        GuessedValueRegistry? guessedValues = null,
+        IClientFieldWrites? fieldWrites = null)
     {
         _store = store;
         _logger = logger;
@@ -60,7 +67,10 @@ internal sealed class ClientEntityApi : IClientEntityApi
         _networked = networked;
         _guessedValues = guessedValues;
         _shapeMappingRegistry = shapeMappingRegistry;
+        FieldWrites = fieldWrites;
     }
+
+    internal IClientFieldWrites? FieldWrites { get; }
 
     /// <summary>Each entity this api creates, whole; ClientEntityLifecycle runs its native inits and create handlers.</summary>
     internal event Action<EntityHandle, ComponentSet>? EntityCreated;

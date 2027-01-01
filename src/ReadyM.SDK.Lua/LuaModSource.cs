@@ -58,25 +58,27 @@ internal static class LuaModSource
     /// The mod's entry and script lifetime. The script is held by a type of this assembly's own, so that two Lua mods do not
     /// register the same service.
     /// </summary>
-    public static string Mod(string ns, string id, string side, IReadOnlyList<LuaDeclared> declarations)
+    public static string Mod(string ns, string side, IReadOnlyList<LuaDeclared> declarations)
     {
         var source = Header(ns);
         var contracts = declarations.OfType<LuaRpc>().ToArray();
         var bindings = string.Join("\n        ", contracts.Select(rpc =>
             $"mod.BindRpc({Quoted(rpc.Name)}, services.Resolve<{rpc.Name}Handlers>());"));
         source.AppendLine($$"""
-            public sealed class LuaScript : global::System.IDisposable
+            public sealed class LuaScript(global::ReadyM.SDK.Lua.LuaMod mod) : global::System.IDisposable
             {
                 public void Dispose() => Mod.Dispose();
-                public global::ReadyM.SDK.Lua.LuaMod Mod { get; } = global::ReadyM.SDK.Lua.LuaMods.Of({{Quoted(id)}});
+                public global::ReadyM.SDK.Lua.LuaMod Mod { get; } = mod;
             }
 
             [ModEntry]
-            public sealed partial class LuaModEntry
+            public sealed partial class LuaModEntry : global::ReadyM.SDK.Lua.ILuaModEntry
             {
+                public global::ReadyM.SDK.Lua.LuaMod Script { private get; set; } = null!;
+
                 private void Register(global::ReadyM.Api.DI.IDependencyRegistrar services)
                 {
-                    var script = new LuaScript();
+                    var script = new LuaScript(Script);
                     services.RegisterSingleton(script);
                     script.Mod.Register<LuaModEntry>(services);
                 }
