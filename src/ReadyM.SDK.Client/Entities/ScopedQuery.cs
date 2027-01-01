@@ -1,12 +1,15 @@
 ﻿using System.ComponentModel;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+#if NET
+using ReadyM.SDK.Chunks;
+#endif
 
 namespace ReadyM.SDK.Client.Entities;
 
 /// <summary>
-/// Every entity a scope holds that carries the shape. Walked by entity only, through <see cref="Entities"/>: a scope's entities are
-/// scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries the shape. A plain foreach walks by view when the shape is known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T> where T : struct, IArchetypeQueryable
 {
@@ -25,6 +28,13 @@ public readonly struct ScopedQuery<T> where T : struct, IArchetypeQueryable
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk

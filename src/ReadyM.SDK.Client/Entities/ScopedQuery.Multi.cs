@@ -1,12 +1,15 @@
 ﻿using System.ComponentModel;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Entities;
+#if NET
+using ReadyM.SDK.Chunks;
+#endif
 
 namespace ReadyM.SDK.Client.Entities;
 
 /// <summary>
-/// Every entity a scope holds that carries all 2 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
-/// are scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries all 2 shapes. A plain foreach walks by view when the shapes are known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2>
     where T1 : struct, IArchetypeQueryable
@@ -30,6 +33,13 @@ public readonly struct ScopedQuery<T1, T2>
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
@@ -108,8 +118,8 @@ public readonly struct ScopedQuery<T1, T2>
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 3 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
-/// are scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries all 3 shapes. A plain foreach walks by view when the shapes are known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3>
     where T1 : struct, IArchetypeQueryable
@@ -134,6 +144,13 @@ public readonly struct ScopedQuery<T1, T2, T3>
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
@@ -213,8 +230,8 @@ public readonly struct ScopedQuery<T1, T2, T3>
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 4 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
-/// are scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries all 4 shapes. A plain foreach walks by view when the shapes are known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4>
     where T1 : struct, IArchetypeQueryable
@@ -240,6 +257,13 @@ public readonly struct ScopedQuery<T1, T2, T3, T4>
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
@@ -320,8 +344,8 @@ public readonly struct ScopedQuery<T1, T2, T3, T4>
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 5 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
-/// are scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries all 5 shapes. A plain foreach walks by view when the shapes are known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
     where T1 : struct, IArchetypeQueryable
@@ -348,6 +372,13 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk
@@ -429,8 +460,8 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5>
 }
 
 /// <summary>
-/// Every entity a scope holds that carries all 6 shapes. Walked by entity only, through <see cref="Entities"/>: a scope's entities
-/// are scattered through the archetypes they belong to, so there are no chunks to hand back.
+/// Every entity a scope holds that carries all 6 shapes. A plain foreach walks by view when the shapes are known.
+/// <see cref="Entities"/> walks by entity.
 /// </summary>
 public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
     where T1 : struct, IArchetypeQueryable
@@ -458,6 +489,13 @@ public readonly struct ScopedQuery<T1, T2, T3, T4, T5, T6>
     /// in it is not visited, and one deleted before the walk reaches it is skipped.
     /// </summary>
     public EntityWalk Entities() => new(_api?.Api, _scope);
+
+#if NET
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public ScopedViewEnumerator<TView> Chunks<TView>()
+        where TView : IArchetypeChunkView<TView>, allows ref struct
+        => ClientEntityContext.ScopedViews<TView>(_api, _scope);
+#endif
 
     /// <summary>The query walked by entity, which a foreach takes: see <see cref="Entities"/>.</summary>
     public readonly struct EntityWalk

@@ -29,6 +29,11 @@ public interface IArchetypeChunkView<out TSelf> : IEntityShape
     [EditorBrowsable(EditorBrowsableState.Never)]
     static abstract ComponentSet Components { get; }
 
+    /// <summary>Binds a single scoped entity. Views built before scoped walks only support whole chunks.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    static virtual TSelf BindEntity(in RawEntity entity, EntityHandle handle)
+        => throw new NotSupportedException("Rebuild the shape with scoped view support to iterate this query by view.");
+
     /// <summary>Binds the view to one chunk, positioned at its first entity.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
     static abstract TSelf Bind(

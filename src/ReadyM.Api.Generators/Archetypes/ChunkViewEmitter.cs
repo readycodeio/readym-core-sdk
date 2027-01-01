@@ -90,11 +90,27 @@ internal static class ChunkViewEmitter
 
     private static void EmitBinding(StringBuilder sb, DeclarationModel model, string qualified, IReadOnlyList<Slot> slots)
     {
-        var arguments = Held(slots)
+        var held = Held(slots);
+        var arguments = held
             .Select(slot => $"new {ChunkNames.ComponentChunk}(slots[{slot.Index}])")
             .Concat(["in global::System.Runtime.InteropServices.MemoryMarshal.GetReference(entities)", "prototype", "0"]);
 
-        var moved = Held(slots).Select(slot => slot.Field).Concat(["in _entities", "_prototype", "index"]);
+        var moved = held.Select(slot => slot.Field).Concat(["in _entities", "_prototype", "index"]);
+
+        // An older referenced mixin may lack the single-entity accessor. Keep ordinary walks usable
+        // and let the interface's default implementation explain that the mixin needs rebuilding.
+        if (held.All(slot => slot.Include is null || CanBindComponent(slot.Include.Type, model.Symbol.ContainingAssembly)))
+        {
+            var single = held
+                .Select(slot => $"{slot.Include?.Accessors ?? model.QualifiedAccessors}.{AccessorEmitter.BindComponentName}(handle)")
+                .Concat(["in entity", "handle", "0"]);
+
+            sb.AppendLine($"""
+
+    static {qualified} {ChunkNames.ChunkView}<{qualified}>.BindEntity(in {ArchetypeNames.RawEntity} entity, {ArchetypeNames.EntityHandle} handle)
+        => new({string.Join(", ", single)});
+""");
+        }
 
         sb.AppendLine($"""
 
@@ -127,6 +143,11 @@ internal static class ChunkViewEmitter
     public {model.QualifiedName} Keep() => new(Handle);
 """);
     }
+
+    private static bool CanBindComponent(INamedTypeSymbol shape, IAssemblySymbol assembly)
+        => SymbolEqualityComparer.Default.Equals(shape.ContainingAssembly, assembly)
+           || shape.ContainingNamespace.GetTypeMembers(AccessorEmitter.ClassNameOf(shape.Name))
+               .Any(accessors => !accessors.GetMembers(AccessorEmitter.BindComponentName).IsEmpty);
 
     /// <summary>
     /// A view over the component a caller already holds, in place: the chunk it is made of is one component long, read at

@@ -61,6 +61,9 @@ public class EmptyQueryTests : ClientSdkTest
     {
         var count = 0;
 
+        foreach (var _ in NoScope)
+            count++;
+
         foreach (var _ in NoScope.Entities())
             count++;
 
@@ -101,6 +104,9 @@ public class EmptyQueryTests : ClientSdkTest
         SpawnMonster();
 
         var count = 0;
+
+        foreach (var (_, _) in NoScopeMulti)
+            count++;
 
         foreach (var (_, _) in NoScopeMulti.Entities())
             count++;

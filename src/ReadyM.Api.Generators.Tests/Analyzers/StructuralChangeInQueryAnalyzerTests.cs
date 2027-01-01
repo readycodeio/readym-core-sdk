@@ -139,6 +139,21 @@ public class StructuralChangeInQueryAnalyzerTests(ITestOutputHelper output)
                                           entities.Create<Npc>();
                           """);
 
+    [Theory]
+    [InlineData("Server")]
+    [InlineData("Client")]
+    public void Creating_inside_a_scoped_view_walk_is_an_error(string half)
+    {
+        AssertReported("""
+                               foreach (var npc in entities.Query<Npc>().InScope(default))
+                                   entities.Create<Npc>();
+                       """, half);
+        AssertReported("""
+                               foreach (var (position, vitals) in entities.Query<Position, Vitals>().InScope(default))
+                                   entities.Create<Npc>();
+                       """, half);
+    }
+
     // -- what has to be left alone ----------------------------------------------------------------
 
     /// <summary>A walk by entity opens no query scope, so creating inside one is allowed.</summary>
@@ -159,7 +174,7 @@ public class StructuralChangeInQueryAnalyzerTests(ITestOutputHelper output)
                                """));
 
     [Fact]
-    public void Creating_inside_a_scoped_walk_is_allowed()
+    public void Creating_inside_a_scoped_entity_walk_is_allowed()
         => Assert.Empty(Report("""
                                        foreach (var npc in entities.Query<Npc>().InScope(default).Entities())
                                            entities.Create<Npc>();

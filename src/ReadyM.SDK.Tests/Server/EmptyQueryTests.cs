@@ -72,6 +72,9 @@ public class EmptyQueryTests : ServerSdkTest
     {
         var count = 0;
 
+        foreach (var _ in NoScope)
+            count++;
+
         foreach (var _ in NoScope.Entities())
             count++;
 
@@ -116,6 +119,9 @@ public class EmptyQueryTests : ServerSdkTest
         Spawn<Npc>();
 
         var count = 0;
+
+        foreach (var (_, _) in NoScopeMulti)
+            count++;
 
         foreach (var (_, _) in NoScopeMulti.Entities())
             count++;
