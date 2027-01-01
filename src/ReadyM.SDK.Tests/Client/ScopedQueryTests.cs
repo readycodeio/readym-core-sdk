@@ -97,6 +97,22 @@ public class ScopedQueryTests : ClientSdkTest
     }
 
     [Fact]
+    public void Disposing_a_scoped_cursor_releases_its_buffer_only_once()
+    {
+        var north = Area(1);
+        Spawn<Guard>(north);
+        var query = Entities.Query<Guard>().InScope(north);
+        var previous = query.GetEnumerator();
+        previous.Dispose();
+
+        // The next walk can rent the same buffer. Its rows belong only to that walk.
+        using var current = query.GetEnumerator();
+        Assert.False(previous.MoveNext());
+        previous.Dispose();
+        Assert.True(current.MoveNext());
+    }
+
+    [Fact]
     public void Scoped_view_iteration_does_not_allocate_per_row()
     {
         var north = Area(1);

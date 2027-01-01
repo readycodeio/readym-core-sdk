@@ -42,12 +42,14 @@ public ref struct ScopedViewEnumerator<TView>
         return false;
     }
 
-    public readonly void Dispose()
+    public void Dispose()
     {
         if (_buffer is null)
             return;
 
+        var api = _api!;
         _buffer.Return();
-        _api!.LeaveQuery();
+        this = default;
+        api.LeaveQuery();
     }
 }
