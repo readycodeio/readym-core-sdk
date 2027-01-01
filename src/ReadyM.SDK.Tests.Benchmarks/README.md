@@ -1,7 +1,7 @@
 # ReadyM.SDK.Tests.Benchmarks
 
 Five comparisons, three arms each: what the same work costs through raw ECS access, through the v0
-shape, and through v1.
+shape, and through v1. Two more compare a query in Lua with the same one in C#.
 
 ```bash
 dotnet run -c Release --project ReadyM.SDK.Tests.Benchmarks -- --filter '*'
@@ -16,6 +16,11 @@ dotnet run -c Release --project ReadyM.SDK.Tests.Benchmarks -- --filter '*'
 | `ArchetypeQueryBenchmarks` | a query over one archetype, reading five fields from its five mixins |
 | `MixinsQueryBenchmarks` | a query over five mixins named at the call site, one field from each |
 | `ClientQueryBenchmarks` | the archetype query again, on the client, where there is no boundary |
+| `LuaQueryBenchmarks` | one field summed over 20,000 entities, in C# and in Lua, each Lua arm knowing more types than the last |
+| `LuaWriteBenchmarks` | one field set from another on every entity, as a mod restoring health does |
+
+`HeroRow` is a query's current entity as a class that moves, for an engine that cannot hold a ref struct. The arms
+that say "the SDK's own query" need no such class: the script loops over `EntityQuery<Hero>` and its view itself.
 
 ## Which half each runs on
 

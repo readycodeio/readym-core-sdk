@@ -15,6 +15,28 @@ namespace ReadyM.SDK.Tests.Client;
 public class ServiceTests : ClientSdkTest
 {
     [Fact]
+    public void The_client_binds_its_services_before_the_last_mod_seals_the_schedule()
+    {
+        Container.Resolve<ModSystemUpdates>();
+        var schedule = Container.Resolve<ServiceSchedule>();
+        Assert.Same(Container.Resolve<Counting>(), schedule.Find(ServiceKey.Of(typeof(Counting))));
+        schedule.SealStartup();
+        Frame();
+        Assert.Equal(1, Container.Resolve<Counting>().Ticks);
+    }
+
+    [Fact]
+    public void Scripts_can_open_the_same_live_world_query_as_the_client()
+    {
+        var provider = Assert.IsAssignableFrom<ReadyM.SDK.Chunks.IChunkQueryProvider>(Entities);
+        Entities.Create<World>();
+        var count = 0;
+        foreach (var world in provider.QueryViews<WorldView>())
+            count++;
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
     public void A_service_is_one_instance_anything_can_ask_for()
     {
         Assert.Same(Container.Resolve<Counting>(), Container.Resolve<Counting>());

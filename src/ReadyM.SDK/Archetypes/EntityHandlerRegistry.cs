@@ -6,6 +6,21 @@ namespace ReadyM.SDK.Archetypes;
 /// <summary>One container's entity handlers and native inits, sealed by construction.</summary>
 internal sealed class EntityHandlerRegistry
 {
+    private event Action<EntityHandle>? CreatedWatchers;
+    private event Action<EntityHandle>? DeletedWatchers;
+
+    internal Action Watch(bool created, Action<EntityHandle> callback)
+    {
+        if (created)
+        {
+            CreatedWatchers += callback;
+            return () => CreatedWatchers -= callback;
+        }
+
+        DeletedWatchers += callback;
+        return () => DeletedWatchers -= callback;
+    }
+
     private readonly HandlerTable _created;
     private readonly HandlerTable _deleted;
     private readonly Dictionary<Type, NativeInitRegistration> _nativeInitOf = [];
@@ -42,8 +57,16 @@ internal sealed class EntityHandlerRegistry
     }
 
     /// <summary>Runs the create handlers, the shape's own first, so a watcher reads what the shape set up for itself.</summary>
-    public void RunCreateHandlers(in EntityHandle handle) => _created.Run(handle, shapeFirst: true);
+    public void RunCreateHandlers(in EntityHandle handle)
+    {
+        _created.Run(handle, shapeFirst: true);
+        CreatedWatchers?.Invoke(handle);
+    }
 
     /// <summary>Runs the delete handlers, the shape's own last.</summary>
-    public void Deleting(in EntityHandle handle) => _deleted.Run(handle, shapeFirst: false);
+    public void Deleting(in EntityHandle handle)
+    {
+        DeletedWatchers?.Invoke(handle);
+        _deleted.Run(handle, shapeFirst: false);
+    }
 }

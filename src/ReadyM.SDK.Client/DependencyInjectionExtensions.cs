@@ -48,6 +48,7 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<EntityHandlerRegistry>();
         container.RegisterSingleton<ClientEntityLifecycle>();
         container.RegisterSingleton<ServiceSwitchboard>();
+        container.RegisterSingleton<ServiceSchedule>();
         container.RegisterMapping<IServices, ServiceSwitchboard>();
         container.RegisterSingleton<ModSystemGate>();
         container.RegisterSingleton<ModSystemUpdates>();

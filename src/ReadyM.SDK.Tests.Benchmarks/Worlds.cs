@@ -31,16 +31,7 @@ public abstract class ServerWorld
     [GlobalSetup]
     public void Setup()
     {
-        Relay = new FakeRelay();
-
-        Relay.RegisterBlittable<StaminaComponent>();
-        Relay.RegisterBlittable<ArmorComponent>();
-        Relay.RegisterBlittable<SpeedComponent>();
-        Relay.RegisterManaged<PurseComponent>();
-        Relay.RegisterManaged<MoraleComponent>();
-        Relay.RegisterBlittable<HeroArchetypeMarker>();
-
-        Relay.RegisterShapes(typeof(Hero).Assembly);
+        Relay = CreateRelay();
         Sdk = new ServerEntities(Relay.CreateEntityApi());
         _query = Marshal.GetDelegateForFunctionPointer<QueryDelegate>(Relay.QueryEngineBinding.Query);
 
@@ -56,6 +47,25 @@ public abstract class ServerWorld
         }
     }
 
+    /// <summary>A relay that knows every component this assembly's shapes hold, and the shapes.</summary>
+    internal static FakeRelay CreateRelay()
+    {
+        var relay = new FakeRelay();
+
+        relay.RegisterBlittable<StaminaComponent>();
+        relay.RegisterBlittable<ArmorComponent>();
+        relay.RegisterBlittable<SpeedComponent>();
+        relay.RegisterManaged<PurseComponent>();
+        relay.RegisterManaged<MoraleComponent>();
+        relay.RegisterBlittable<HeroArchetypeMarker>();
+        relay.RegisterBlittable<VitalityComponent>();
+        relay.RegisterBlittable<CreepComponent>();
+        relay.RegisterBlittable<CreepArchetypeMarker>();
+
+        relay.RegisterShapes(typeof(Hero).Assembly);
+        return relay;
+    }
+
     [GlobalCleanup]
     public void Cleanup() => Relay.Dispose();
 
@@ -63,7 +73,7 @@ public abstract class ServerWorld
     internal unsafe void WalkChunks(int[] componentIds, ChunkCallback body)
     {
         fixed (int* ids = componentIds)
-            _query(ids, componentIds.Length, default, body);
+            _query(ids, componentIds.Length, body);
     }
 
     internal int[] ComponentIds<T1>() where T1 : struct

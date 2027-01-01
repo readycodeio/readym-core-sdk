@@ -35,8 +35,8 @@ internal sealed class ServiceTimings(ILogger logger, TimeProvider? time = null)
         {
             _services = services;
             _timings.Fit(
-                [.. services.Select(service => service.GetType().Name)],
-                [.. services.Select(service => service.GetType().Assembly.GetName().Name ?? "(unnamed assembly)")]);
+                [.. services.Select(service => ServiceKey.Of(service).Name)],
+                [.. services.Select(service => ServiceKey.Of(service).Mod)]);
         }
 
         for (var i = 0; i < services.Count; i++)
@@ -56,7 +56,7 @@ internal sealed class ServiceTimings(ILogger logger, TimeProvider? time = null)
             catch (Exception ex)
             {
                 logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
-                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
+                    ServiceKey.Of(service).FullName, ServiceKey.Of(service).Mod);
             }
 
             _timings.Add(i, (_time.GetTimestamp() - started) * Stopwatch.Frequency / _time.TimestampFrequency);

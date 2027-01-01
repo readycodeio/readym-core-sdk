@@ -108,6 +108,19 @@ internal sealed class ChunkBuffer
         return new Span<ChunkSlot>(_slots, start, Width);
     }
 
+    // Distinct components are collected in order of first use. Each input slot
+    // therefore lies at or before its output slot. Expand backwards in place.
+    internal void ExpandSlots(int[] map)
+    {
+        var required = checked(ChunkCount * map.Length);
+        if (required > _slots.Length)
+            Array.Resize(ref _slots, required);
+        for (var chunk = ChunkCount - 1; chunk >= 0; chunk--)
+            for (var slot = map.Length - 1; slot >= 0; slot--)
+                _slots[chunk * map.Length + slot] = _slots[chunk * Width + map[slot]];
+        Width = map.Length;
+    }
+
     internal int CountOf(int chunk) => _counts[chunk];
 
     internal ReadOnlySpan<ChunkSlot> SlotsOf(int chunk) => new(_slots, chunk * Width, Width);

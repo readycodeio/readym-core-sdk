@@ -15,6 +15,7 @@ public interface IEntities : IEntitiesBase
     /// <c>.Entities()</c> walks it by entity: see <see cref="EntityQuery{T}"/>.
     /// </summary>
     /// <typeparam name="T">Archetype or Mixin</typeparam>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T> Query<T>() where T : struct, IArchetypeQueryable;
 
     /// <summary>Remove an entity from the world.</summary>
@@ -55,17 +56,20 @@ public interface IEntities : IEntitiesBase
     bool IsResident(in EntityHandle handle);
 
     /// <summary>Iterate over every entity carrying both mixins.</summary>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T1, T2> Query<T1, T2>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin;
 
     /// <summary>Iterate over every entity carrying all 3 mixins.</summary>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T1, T2, T3> Query<T1, T2, T3>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
         where T3 : struct, IArchetypeMixin;
 
     /// <summary>Iterate over every entity carrying all 4 mixins.</summary>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T1, T2, T3, T4> Query<T1, T2, T3, T4>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
@@ -73,6 +77,7 @@ public interface IEntities : IEntitiesBase
         where T4 : struct, IArchetypeMixin;
 
     /// <summary>Iterate over every entity carrying all 5 mixins.</summary>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T1, T2, T3, T4, T5> Query<T1, T2, T3, T4, T5>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin
@@ -81,6 +86,7 @@ public interface IEntities : IEntitiesBase
         where T5 : struct, IArchetypeMixin;
 
     /// <summary>Iterate over every entity carrying all 6 mixins.</summary>
+    [Neo.IronLua.LuaProperty]
     EntityQuery<T1, T2, T3, T4, T5, T6> Query<T1, T2, T3, T4, T5, T6>()
         where T1 : struct, IArchetypeQueryable
         where T2 : struct, IArchetypeMixin

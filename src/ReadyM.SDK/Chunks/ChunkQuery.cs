@@ -43,7 +43,10 @@ public readonly ref struct ChunkQuery<TView>
 
             _source = source;
             _prototype = source.Prototype;
-            _buffer = source.Collect(TView.Components);
+            var components = TView.Components;
+            _buffer = source.Collect(components);
+            if (components.SlotMap is { } map)
+                _buffer.ExpandSlots(map);
 
             // Only once the chunks are collected: the enumerator is made before the loop's try, so a collect that
             // throws after the scope opened would leave it open, and every later create would be refused.
@@ -57,6 +60,7 @@ public readonly ref struct ChunkQuery<TView>
         public readonly TView Current => _chunk.At(_index);
 
         /// <summary>Walks entities within a chunk, and binds the next chunk when one runs out.</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public bool MoveNext()
         {
             if (_buffer is null)

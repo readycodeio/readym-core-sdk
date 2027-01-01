@@ -1,4 +1,4 @@
-﻿using Friflo.Engine.ECS.Systems;
+using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
 using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Services;
@@ -9,13 +9,10 @@ namespace ReadyM.SDK.Client.Systems;
 /// <summary>The [Service]s' updates as a Friflo system: the switch phase, then the updates, as on the server.</summary>
 internal sealed class ModSystemUpdates : BaseSystem
 {
-    private readonly Dictionary<Type, IService> _byType;
+    private readonly ServiceSchedule _schedule;
     private readonly ServiceSwitchboard _switchboard;
     private readonly ModSystemGate _gate;
     private readonly ILogger _logger;
-
-    /// <summary>The updating services in the order their updates run.</summary>
-    private readonly IReadOnlyList<IUpdatingService> _updating;
 
     private readonly IReadOnlyList<PredictedRaiseRegistry> _predictedRaises;
 
@@ -26,37 +23,25 @@ internal sealed class ModSystemUpdates : BaseSystem
     /// <summary>What each service's update cost, while the client's metrics want it.</summary>
     internal ServiceTimings Timings { get; }
 
-    /// <exception cref="ServiceOrderException">The update constraints contain a cycle.</exception>
     /// <exception cref="InvalidOperationException">An updating service has no declaration of its update order.</exception>
     public ModSystemUpdates(
         IEnumerable<IService> services,
         IEnumerable<ServiceDeclaration> orders,
         ServiceSwitchboard switchboard,
+        ServiceSchedule schedule,
         ModSystemGate gate,
         IEnumerable<PredictedRaiseRegistry> predictedRaises,
         IEnumerable<IGameEvents> gameEvents,
         ILogger logger)
     {
-        var all = services.ToList();
-        var orderOf = orders.ToDictionary(declaration => declaration.Service, declaration => declaration.Order);
-
-        _byType = all.ToDictionary(service => service.GetType());
+        _schedule = schedule;
+        schedule.Bind(services, orders);
         _switchboard = switchboard;
         _gate = gate;
         _logger = logger;
         Timings = new ServiceTimings(logger);
         _predictedRaises = [.. predictedRaises];
         _events = [.. gameEvents.OfType<ClientGameEvents>()];
-
-        _updating = ServiceOrdering.Sort(
-            all.OfType<IUpdatingService>().ToList(),
-            service => service.GetType(),
-            service => orderOf.TryGetValue(service.GetType(), out var order)
-                ? order
-                : throw new InvalidOperationException(
-                    $"{service.GetType().FullName} updates but declares no update order; register it through "
-                    + "ServiceRegistrationHelper.RegisterUpdating."),
-            ServiceOrdering.WarnUnknown(logger));
     }
 
     public override string Name => "Mod systems";
@@ -66,6 +51,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         if (!_gate.Running)
             return;
 
+        var updating = _schedule.BeginTick();
         SwitchServices();
 
         var moment = new UpdateTime(Tick.deltaTime, Tick.time, _count++);
@@ -79,11 +65,11 @@ internal sealed class ModSystemUpdates : BaseSystem
 
         if (Timings.Wanted)
         {
-            Timings.UpdateTimed(_updating, in moment);
+            Timings.UpdateTimed(updating, in moment);
             return;
         }
 
-        foreach (var service in _updating)
+        foreach (var service in updating)
         {
             try
             {
@@ -92,7 +78,7 @@ internal sealed class ModSystemUpdates : BaseSystem
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Service update {Service}.Update of mod '{Mod}' threw, it is skipped this frame",
-                    service.GetType().FullName, service.GetType().Assembly.GetName().Name);
+                    ServiceKey.Of(service).FullName, ServiceKey.Of(service).Mod);
             }
         }
     }
@@ -108,9 +94,9 @@ internal sealed class ModSystemUpdates : BaseSystem
             Switch(type, false);
     }
 
-    private void Switch(Type type, bool enabled)
+    private void Switch(ServiceKey type, bool enabled)
     {
-        if (!_byType.TryGetValue(type, out var service))
+        if (_schedule.Find(type) is not { } service)
         {
             _logger.LogWarning("{Service} is not a [Service] of these mods, so switching it was dropped.", type.Name);
             return;
@@ -125,7 +111,7 @@ internal sealed class ModSystemUpdates : BaseSystem
         catch (Exception ex)
         {
             _logger.LogError(ex, "Service switch {Service}.{Method} of mod '{Mod}' threw, the switch has moved all the same",
-                service.GetType().FullName, enabled ? "OnEnabled" : "OnDisabled", service.GetType().Assembly.GetName().Name);
+                ServiceKey.Of(service).FullName, enabled ? "OnEnabled" : "OnDisabled", ServiceKey.Of(service).Mod);
         }
     }
 }

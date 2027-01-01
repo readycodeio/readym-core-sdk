@@ -2,13 +2,16 @@
 using ReadyM.Api.Idents;
 using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Archetypes.Core;
+using ReadyM.SDK.Chunks;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Exceptions;
 
 namespace ReadyM.SDK.Server.Entities;
 
-internal class ServerEntities(ModServerEntityApi api) : IEntities
+internal class ServerEntities(ModServerEntityApi api) : IEntities, IChunkQueryProvider
 {
+    ChunkQuery<TView> IChunkQueryProvider.QueryViews<TView>() => new(api);
+
     public EntityQuery<T> Query<T>()
         where T : struct, IArchetypeQueryable
         => new(api);

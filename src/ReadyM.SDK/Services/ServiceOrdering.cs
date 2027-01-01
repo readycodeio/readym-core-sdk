@@ -32,9 +32,18 @@ public static class ServiceOrdering
         Func<T, Type> typeOf,
         Func<T, ServiceOrder> orderOf,
         Action<Type, Type>? onUnknown = null)
+        => Sort(services, typeOf, service =>
+        {
+            var order = orderOf(service);
+            return (order.Priority, order.Before, order.After);
+        }, type => type.Name, onUnknown);
+
+    internal static List<T> Sort<T, TKey>(IReadOnlyList<T> services, Func<T, TKey> typeOf,
+        Func<T, (int Priority, TKey[] Before, TKey[] After)> orderOf, Func<TKey, string> name,
+        Action<TKey, TKey>? onUnknown = null) where TKey : notnull
     {
-        var byType = new Dictionary<Type, T>();
-        var position = new Dictionary<Type, int>();
+        var byType = new Dictionary<TKey, T>();
+        var position = new Dictionary<TKey, int>();
 
         for (var i = 0; i < services.Count; i++)
         {
@@ -42,8 +51,8 @@ public static class ServiceOrdering
             position[typeOf(services[i])] = i;
         }
 
-        var after = new Dictionary<Type, List<Type>>();
-        var blocking = new Dictionary<Type, int>();
+        var after = new Dictionary<TKey, List<TKey>>();
+        var blocking = new Dictionary<TKey, int>();
 
         foreach (var service in services)
         {
@@ -64,7 +73,7 @@ public static class ServiceOrdering
         }
 
         // Everything nothing is waiting on, which is where the walk starts.
-        var ready = new List<Type>();
+        var ready = new List<TKey>();
 
         foreach (var pair in blocking)
             if (pair.Value == 0)
@@ -91,7 +100,7 @@ public static class ServiceOrdering
 
         return sorted;
 
-        void Edge(Type earlier, Type later, Type named, Type by)
+        void Edge(TKey earlier, TKey later, TKey named, TKey by)
         {
             // A service that is not updating here cannot be ordered against. The one that named it
             // is told so it can carry on, because a mod naming another mod's service is ordinary.
@@ -105,7 +114,7 @@ public static class ServiceOrdering
             blocking[later]++;
         }
 
-        int Compare(Type left, Type right)
+        int Compare(TKey left, TKey right)
         {
             var byPriority = orderOf(byType[left]).Priority.CompareTo(orderOf(byType[right]).Priority);
 
@@ -116,7 +125,7 @@ public static class ServiceOrdering
 
         string Cycle(List<T> emitted)
         {
-            var left = new HashSet<Type>();
+            var left = new HashSet<TKey>();
 
             foreach (var service in services)
                 left.Add(typeOf(service));
@@ -124,22 +133,22 @@ public static class ServiceOrdering
             foreach (var service in emitted)
                 left.Remove(typeOf(service));
 
-            // Walking forward from anything left over has to come back on itself, since every one
+            // Walking backwards from anything left over has to come back on itself, since every one
             // of them is still waiting on another one of them.
-            var walk = new List<Type>();
-            var seen = new HashSet<Type>();
+            var walk = new List<TKey>();
+            var seen = new HashSet<TKey>();
             var at = left.First();
 
             while (seen.Add(at))
             {
                 walk.Add(at);
-                at = after[at].First(left.Contains);
+                at = left.First(previous => after[previous].Contains(at));
             }
 
             var from = walk.IndexOf(at);
-            var loop = walk.GetRange(from, walk.Count - from).Select(type => type.Name);
+            var loop = walk.GetRange(from, walk.Count - from).AsEnumerable().Reverse().Select(name);
 
-            return string.Join(" -> ", loop) + " -> " + at.Name;
+            return name(at) + " -> " + string.Join(" -> ", loop);
         }
     }
 }

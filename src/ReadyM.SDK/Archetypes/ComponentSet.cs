@@ -46,6 +46,24 @@ public sealed class ComponentSet
         return types.Length == 0 ? Empty : new ComponentSet(types);
     }
 
+    // The engine matches each component once. Each constituent view needs its own
+    // slice of slots, even for an archetype queried alongside one of its mixins.
+    internal int[]? SlotMap { get; private init; }
+
+    internal static ComponentSet ForViews(params ComponentSet[] views)
+    {
+        var types = Distinct(views);
+        if (views.Sum(view => view.SlotMap?.Length ?? view.Count) == types.Length)
+            return new ComponentSet(types);
+
+        return new ComponentSet(types)
+        {
+            SlotMap = views.SelectMany(view => view.SlotMap is { } map
+                    ? map.Select(i => view.Types[i]) : view.Types)
+                .Select(type => Array.IndexOf(types, type)).ToArray(),
+        };
+    }
+
     public static ComponentSet Archetype(bool replicated, params ComponentSet[] sets)
         => new(Distinct(sets), replicated: replicated);
 

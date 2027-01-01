@@ -2,11 +2,25 @@ using ReadyM.SDK.Attributes;
 
 namespace ReadyM.SDK.Events;
 
+/// <summary>Runtime registrations can change their owning mod's ordering constraints after binding.</summary>
+internal interface IChangingEventOrder
+{
+    event Action? OrderChanged;
+}
+
 /// <summary>Runs every mod's handlers for one event, one stage at a time.</summary>
-internal abstract class GameEventCoordinatorBase<T>(IEnumerable<IGameEventHandlers<T>> handlers)
+internal abstract class GameEventCoordinatorBase<T>
     where T : struct, INetworkedEvent
 {
-    private readonly IReadOnlyList<IGameEventHandlers<T>> _handlers = SortByAfter([.. handlers]);
+    private IReadOnlyList<IGameEventHandlers<T>> _handlers;
+
+    protected GameEventCoordinatorBase(IEnumerable<IGameEventHandlers<T>> handlers)
+    {
+        var registered = handlers.ToList();
+        _handlers = SortByAfter(registered);
+        foreach (var changing in registered.OfType<IChangingEventOrder>())
+            changing.OrderChanged += () => _handlers = SortByAfter(registered);
+    }
 
     /// <summary>
     /// Runs one stage across every mod. Validate and Filter stop at the first cancellation, and do not start at
