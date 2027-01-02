@@ -304,8 +304,9 @@ public static class NetworkedEventHandlerDeclarations
         return handler.TakesContext ? $"{self}, context" : self;
     }
 
+    // A service named GameEvent or Context must not share a name with Run's parameters.
     private static string FieldName(ISymbol owner, List<ISymbol?> owners)
-        => char.ToLowerInvariant(owner.Name[0]) + owner.Name.Substring(1) + Apart(owner, owners);
+        => $"handler{owners.FindIndex(other => SymbolEqualityComparer.Default.Equals(other, owner))}{owner.Name}";
 
     private static string NameOf(ISymbol declared, List<IGrouping<ISymbol?, Handler>> byEvent)
         => declared.Name + Apart(declared, [.. byEvent.Select(group => group.Key)]);

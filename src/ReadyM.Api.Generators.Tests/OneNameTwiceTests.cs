@@ -82,6 +82,21 @@ public sealed class OneNameTwiceTests(ITestOutputHelper output)
             """, side, references: common).AssertBuilds();
     }
 
+    [Fact]
+    public void A_service_named_GameEvent_can_handle_an_event()
+        => GeneratedMod.Build(output, """
+            using ReadyM.SDK.Attributes;
+            namespace Mod;
+            [GameEventAttribute(Replication.None)]
+            public partial struct HitEvent { public partial int Damage { get; set; } }
+            [Service]
+            public sealed partial class GameEvent
+            {
+                [EventHandler(Stage.Apply)]
+                public void OnHit(in HitEvent e) { }
+            }
+            """, ModSide.Server).AssertBuilds();
+
     /// <summary>Each handler class of a name is told from the other, and each event from another assembly's of its name.</summary>
     [Fact]
     public void Handler_classes_and_events_of_one_name_are_kept_apart()
@@ -99,9 +114,9 @@ public sealed class OneNameTwiceTests(ITestOutputHelper output)
             namespace Mod.Two { [Service] public sealed partial class Nose { [EventHandler(Stage.Apply)] public void On(in Phones.RungEvent e) { } } }
             """, ModSide.Server, references: [Common("Bells"), Common("Phones")]).AssertBuilds().Generated;
 
-        Assert.Contains("ears0.On(in networkEvent);", handlers);
-        Assert.Contains("ears1.On(in networkEvent);", handlers);
-        Assert.Contains("nose.On(in networkEvent);", handlers);
+        Assert.Contains("handler0Ears.On(in gameEvent);", handlers);
+        Assert.Contains("handler1Ears.On(in gameEvent);", handlers);
+        Assert.Contains("handler0Nose.On(in gameEvent);", handlers);
     }
 
     private GeneratedMod Build(string source) => GeneratedMod.Build(output, Usings + source, name: GeneratedMod.SdkInternals);
