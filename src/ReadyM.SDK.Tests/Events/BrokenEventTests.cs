@@ -51,13 +51,13 @@ public sealed class BrokenEventTests : IDisposable
         _server = new ServerNetworkedEventCoordinator<DeliveryEvent>(
             _contract, [_onServer], _rpc, entities, new ServerNetworkedEventPolicy(scopes), scopes,
             new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            _world.Networked, _world.Log);
+            _world.Networked, _world.Log, _world.Events);
         _server.OnScopeStart();
 
         _client = new ClientNetworkedEventCoordinator<DeliveryEvent>(
             _contract, [_onClient], _toClient, entities,
             new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), _world.Log), _world.Log),
-            new StubInternedStrings(), _world.Networked, _world.Log, _world.Ecs);
+            new StubInternedStrings(), _world.Networked, _world.Log, _world.Ecs, _world.Events);
         _client.OnScopeStart();
 
         _context = new NetworkSerializationContext(new StubInternedStrings(), _world.Networked, _world.Log, nameof(BrokenEventTests));
@@ -103,6 +103,7 @@ public sealed class BrokenEventTests : IDisposable
             var body = new NetDataWriter();
             body.Put(bytes);
             _toServer.Deliver(_contract.Code, Somebody, body, DimensionId.Main);
+            _world.Events.Drain();
             return;
         }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Attributes;
@@ -136,11 +137,13 @@ public sealed class ThrowingModServerTests : IDisposable
         var scopes = new ServerEventScopes(api);
         var listener = new ShoutListener();
 
+        var events = new GameEventQueue(new FailOnErrorLogger());
         new ServerNetworkedEventCoordinator<ShoutEvent>(
             new ShoutEventContract(), [new ShoutEventHandlers(new ShoutBreaker(), listener, _log)], rpc,
             new NetworkedEventEntityReader(api, new FailOnErrorLogger()), new ServerNetworkedEventPolicy(scopes), scopes,
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger()).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
+            new FakeNetworkedEntities(), new FailOnErrorLogger(), events).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
+        events.Drain();
 
         return listener;
     }

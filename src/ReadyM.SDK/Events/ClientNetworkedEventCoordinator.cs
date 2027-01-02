@@ -6,6 +6,7 @@ using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Extensions;
 using ReadyM.Api.Multiplayer.Interning;
@@ -28,7 +29,8 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
     ILogger logger,
-    PendingActionScheduler<CommandBufferSynced> ecsScheduler)
+    PendingActionScheduler<CommandBufferSynced> ecsScheduler,
+    GameEventQueue queue)
     : GameEventCoordinatorBase<T>(handlers), IHostedService, IClientGameEventCoordinator<T>
     where T : struct, INetworkedEvent
 {
@@ -36,13 +38,21 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;
+    private Action<T>? _enqueueSend;
+    private Action<(T Event, EventContext Context)>? _enqueueReceived;
 
     public INetworkedEventRaise Raise(T gameEvent, double now)
+    {
+        _enqueueSend ??= queue.Bind<T>(Send);
+        _enqueueSend(gameEvent);
+        return predictedRaises.StartRaise(gameEvent.Code, now);
+    }
+
+    private void Send(T gameEvent)
     {
         var message = RelayMessage.ToServer(gameEvent.Code, DeliveryMethod.ReliableOrdered);
         gameEvent.WriteNetwork(message.Writer, in _context);
         relay.SendMessage(message);
-        return predictedRaises.StartRaise(gameEvent.Code, now);
     }
 
     public void OnScopeStart()
@@ -80,21 +90,23 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
             || !contract.TryRead(entities, reader, in _context, out var networkEvent))
             return;
 
-        if (eventHeader.Refused)
+        var cancellation = eventHeader.Refused
+            ? EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in _context))
+            : new EventCancellation();
+        var context = new EventContext(eventHeader.Origin, eventHeader.Origin == relay.PlayerId, cancellation, DimensionId.Invalid);
+        _enqueueReceived ??= queue.Bind<(T, EventContext)>(Dispatch);
+        _enqueueReceived((networkEvent, context));
+    }
+
+    private void Dispatch((T Event, EventContext Context) item)
+    {
+        if (!item.Context.IsCancelled)
         {
-            OnRefusalReceived(ref networkEvent, reader, eventHeader.Origin);
+            ApplyAndObserve(ref item.Event, item.Context);
             return;
         }
 
-        var context = new EventContext(eventHeader.Origin, eventHeader.Origin == relay.PlayerId, new EventCancellation(), DimensionId.Invalid);
-        ApplyAndObserve(ref networkEvent, context);
-    }
-
-    private void OnRefusalReceived(ref T networkEvent, NetDataReader reader, PlayerId origin)
-    {
         predictedRaises.RollBackRefused(contract.Code);
-
-        var cancellation = EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in _context));
-        RunStage(Stage.Rejected, ref networkEvent, new EventContext(origin, origin == relay.PlayerId, cancellation, DimensionId.Invalid));
+        RunStage(Stage.Rejected, ref item.Event, item.Context);
     }
 }

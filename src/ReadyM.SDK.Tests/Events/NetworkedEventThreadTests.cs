@@ -41,6 +41,7 @@ public class NetworkedEventThreadTests : IDisposable
     private readonly RpcApi _rpc = new FakeRpcRelay().CreateRpcApi();
 
     private readonly List<string> _ran = [];
+    private readonly GameEventQueue _events = new(new FailOnErrorLogger());
 
     public NetworkedEventThreadTests()
     {
@@ -65,7 +66,7 @@ public class NetworkedEventThreadTests : IDisposable
             new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()),
             new StubInternedStrings(),
             new FakeNetworkedEntities(),
-            new FailOnErrorLogger()));
+            new FailOnErrorLogger(), _events));
     }
 
     public void Dispose()
@@ -82,7 +83,7 @@ public class NetworkedEventThreadTests : IDisposable
         var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger);
         var coordinator = new ClientNetworkedEventCoordinator<PingEvent>(
             new PingEventContract(), [], _relay, new NetworkedEventEntityReader(_server.Resolve<IEntityApi>(), logger),
-            predictions, new StubInternedStrings(), new FakeNetworkedEntities(), logger, new PendingActionUpdater<CommandBufferSynced>(null!, logger));
+            predictions, new StubInternedStrings(), new FakeNetworkedEntities(), logger, new PendingActionUpdater<CommandBufferSynced>(null!, logger), _events);
         return new ClientGameEvents(Routes(coordinator), _archetypes);
     }
 
@@ -123,6 +124,8 @@ public class NetworkedEventThreadTests : IDisposable
     {
         Client().Raise(new PingEvent());
 
+        Assert.Equal(0, _relay.Sent);
+        _events.Drain();
         Assert.Equal(1, _relay.Sent);
     }
 
@@ -140,6 +143,8 @@ public class NetworkedEventThreadTests : IDisposable
     {
         Server().Raise(new PingEvent());
 
+        Assert.Empty(_ran);
+        _events.Drain();
         Assert.Equal(["Apply"], _ran);
     }
 

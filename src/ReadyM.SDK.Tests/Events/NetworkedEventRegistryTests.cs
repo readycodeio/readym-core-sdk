@@ -125,6 +125,7 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton(new Ran(_ran));
+        container.RegisterSingleton<GameEventQueue>();
 
         // The container owns the relay, so disposing the container disposes it
         var relay = new FakeRelay();
@@ -182,6 +183,7 @@ public class NetworkedEventRegistryTests
         using var container = OnServer();
 
         container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
+        container.Resolve<GameEventQueue>().Drain();
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }
@@ -205,6 +207,7 @@ public class NetworkedEventRegistryTests
             RpcSide.Server, new ServerNetworkedEventCoordinatorRegistration(), declarations: 2);
 
         container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
+        container.Resolve<GameEventQueue>().Drain();
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }

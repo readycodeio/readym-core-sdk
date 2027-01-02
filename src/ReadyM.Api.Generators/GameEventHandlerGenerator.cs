@@ -109,7 +109,7 @@ namespace {mod}.Generated;
             Report(context, location, "NEVT010", "Only a filter may change an event",
                 $"'{name}' takes the event by ref at Stage.{handler.Stage}. Only Stage.Filter may change it; the rest take it by in.");
 
-        if (handler.Stage == Stage.Rejected)
+        if (handler.Stage == Stage.Rejected && (!handler.IsLocal || handler.ReasonType is not null))
         {
             if (handler.RejectType is null)
                 Report(context, location, "NEVT012", "Nothing to reject with",
@@ -356,6 +356,8 @@ public static class NetworkedEventHandlerDeclarations
 
         public INamedTypeSymbol? RejectType { get; private set; }
 
+        public bool IsLocal { get; private set; }
+
         public INamedTypeSymbol? ReasonType { get; private set; }
 
         public bool TakesEventByRef { get; private set; }
@@ -376,7 +378,7 @@ public static class NetworkedEventHandlerDeclarations
                 ? (Stage)System.Convert.ToInt32(attribute.ConstructorArguments[0].Value)
                 : Stage.Observe;
 
-            var reason = method.Parameters.Length > 1
+            var reason = method.Parameters.Length > 1 && method.Parameters[1].Type.Name != "EventContext"
                 ? method.Parameters[1].Type as INamedTypeSymbol
                 : null;
 
@@ -386,6 +388,8 @@ public static class NetworkedEventHandlerDeclarations
                 SkipOnRaisingClient = NamedArgument(attribute, "SkipOnRaisingClient") is true,
                 After = NamedArgument(attribute, "After") as string,
                 Event = declared,
+                IsLocal = declaration.ConstructorArguments.Length == 1
+                    && AttributeUtils.EnumMemberName(declaration.ConstructorArguments[0]) == "None",
                 RejectType = declaration.NamedArguments
                     .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol,
                 ReasonType = stage == Stage.Rejected ? reason : null,

@@ -6,6 +6,7 @@ using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Relay.Server.Sdk.Players;
@@ -76,6 +77,8 @@ public class FormerNamesTests
         mod.Shared.Raise(new ChimeEvent { Hour = 4 });
 
         Assert.Equal(1, predicted);
+        Assert.Equal(0, relay.Sent);
+        container.Resolve<GameEventQueue>().Drain();
         Assert.Equal(2, relay.Sent);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);
         Assert.Same(container.Resolve<IClientGameEvents>(), mod.Client);
@@ -103,6 +106,8 @@ public class FormerNamesTests
 
         var mod = container.Resolve<ServerMod>();
         mod.Chime();
+        Assert.Empty(chimes.Heard);
+        container.Resolve<GameEventQueue>().Drain();
 
         Assert.Equal([(1, PlayerId.Server), (2, new PlayerId(5)), (3, PlayerId.Server)], chimes.Heard);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);

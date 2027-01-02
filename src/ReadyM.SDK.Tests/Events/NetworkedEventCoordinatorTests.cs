@@ -13,6 +13,7 @@ using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.Serialization;
 using ReadyM.Relay.Server.Sdk.Rpc;
 using ReadyM.SDK.Attributes;
+using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Server.Entities;
@@ -36,6 +37,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     private static readonly PlayerId Somebody = new(5);
 
     private readonly List<string> _ran = [];
+    private readonly GameEventQueue _events = new(new FailOnErrorLogger());
 
     /// <summary>The scheduler of the ECS thread, which is the test's: what the test hands it itself runs at once.</summary>
     private readonly PendingActionUpdater<CommandBufferSynced> _ecs = new(null!, new FailOnErrorLogger());
@@ -59,6 +61,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
         /// <summary>The dimension each stage ran in.</summary>
         public List<DimensionId> RanIn { get; } = [];
 
+        public EventContext Rejection { get; private set; }
+
         public string Mod => name;
 
         public IReadOnlyList<string> After => after;
@@ -71,6 +75,9 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
             if (stage == Stage.Apply)
                 AppliedOnRaisingClient.Add(ctx.IsRaisingClient);
+
+            if (stage == Stage.Rejected)
+                Rejection = ctx;
 
             if (stage == Stage.Filter)
                 e.Damage += Adds;
@@ -173,7 +180,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
             new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()),
             new StubInternedStrings(),
             new FakeNetworkedEntities(),
-            new FailOnErrorLogger());
+            new FailOnErrorLogger(), _events);
     }
 
     private ServerNetworkedEventCoordinator<BlowEvent> OnServer(params Handlers[] mods) => OnServer(Replication.Anyone, mods);
@@ -184,7 +191,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var relay = new FakeRpcClient();
         var coordinator = new ClientNetworkedEventCoordinator<BlowEvent>(
             new Contract(EventScope.Global, Replication.Anyone), mods, relay, Reader(), predictions, new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs);
+            new FakeNetworkedEntities(), new FailOnErrorLogger(), _ecs, _events);
 
         coordinator.OnScopeStart();
 
@@ -225,7 +232,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         var late = new Handlers("Late", _ran) { Refuses = (stage, null) };
 
-        var thrown = Assert.Throws<InvalidOperationException>(() => OnServer(late).Raise(default, PlayerId.Server));
+        var thrown = Assert.Throws<InvalidOperationException>(
+            () => OnServer(late).Dispatch(default, PlayerId.Server, checkPolicy: false, DimensionId.Main));
 
         Assert.Contains($"Stage.{stage}", thrown.Message);
         Assert.Contains("Validate", thrown.Message);
@@ -239,7 +247,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var late = new Handlers("Late", _ran) { Refuses = (Stage.Rejected, null) };
 
         var thrown = Assert.Throws<InvalidOperationException>(
-            () => OnServer(refuser, late).Raise(default, PlayerId.Server));
+            () => OnServer(refuser, late).Dispatch(default, PlayerId.Server, checkPolicy: false, DimensionId.Main));
 
         Assert.Contains("Stage.Rejected", thrown.Message);
     }
@@ -251,7 +259,9 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var refuser = new Handlers("Refuser", _ran) { Refuses = (Stage.Filter, null) };
 
         OnServer(refuser).Raise(default, PlayerId.Server);
+        _events.Drain();
 
+        Assert.Contains("Refuser:Rejected:0", _ran);
         Assert.DoesNotContain("Refuser:Apply:0", _ran);
     }
 
@@ -265,6 +275,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     public void A_stage_runs_across_every_mod_before_the_next_stage_starts()
     {
         OnServer(new Handlers("A", _ran), new Handlers("B", _ran)).Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(
             [
@@ -276,6 +287,34 @@ public class NetworkedEventCoordinatorTests : IDisposable
             _ran);
     }
 
+    [Fact]
+    public void Local_handlers_and_replicated_sends_and_receives_share_one_client_queue()
+    {
+        var (replicated, relay) = OnClient(new Handlers("A", _ran));
+        var local = new ClientLocalEventCoordinator<EchoEvent>([new EchoObserver(relay, _ran)], relay, _events);
+        local.Raise(new EchoEvent { Count = 1 }, 0);
+        replicated.Raise(default, 0);
+        relay.Deliver(Wire, Arriving(false, Somebody, 3));
+        local.Raise(new EchoEvent { Count = 2 }, 0);
+
+        Assert.Empty(_ran);
+        Assert.Equal(0, relay.Sent);
+        _events.Drain();
+        Assert.Equal(["Echo 1 after 0 sends", "A:Apply:3", "A:Observe:3", "Echo 2 after 1 sends"], _ran);
+    }
+
+    private sealed class EchoObserver(FakeRpcClient relay, List<string> ran) : IGameEventHandlers<EchoEvent>
+    {
+        public string Mod => "Echo";
+        public IReadOnlyList<string> After => [];
+
+        public void Run(Stage stage, ref EchoEvent echo, EventContext context)
+        {
+            if (stage == Stage.Observe)
+                ran.Add($"Echo {echo.Count} after {relay.Sent} sends");
+        }
+    }
+
     /// <summary>A client runs the two stages that reach it, and neither of the two that never leave the server.</summary>
     [Fact]
     public void A_client_runs_apply_and_observe_across_every_mod_and_nothing_else()
@@ -283,6 +322,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var (_, relay) = OnClient(new Handlers("A", _ran), new Handlers("B", _ran));
 
         relay.Deliver(Wire, Arriving(false, Somebody, 3));
+        _events.Drain();
 
         Assert.Equal(["A:Apply:3", "B:Apply:3", "A:Observe:3", "B:Observe:3"], _ran);
     }
@@ -297,6 +337,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         relay.Deliver(Wire, Arriving(false, Me, 3));
         relay.Deliver(Wire, Arriving(false, Somebody, 3));
+        _events.Drain();
 
         Assert.Equal([true, false], mod.AppliedOnRaisingClient);
     }
@@ -310,6 +351,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
         server.Raise(default, PlayerId.Server);
         server.Raise(default, Somebody);
+        _events.Drain();
 
         Assert.Equal([false, false], mod.AppliedOnRaisingClient);
     }
@@ -320,6 +362,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         OnServer(new Handlers("A", _ran) { Adds = 5 }, new Handlers("B", _ran) { Adds = 2 })
             .Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(["A:Apply:7", "B:Apply:7"], _ran.Where(step => step.Contains(":Apply:")));
     }
@@ -337,6 +380,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
                 new Handlers("Owner", _ran),
                 new Handlers("Rules", _ran) { Refuses = (Stage.Validate, 9) })
             .Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(["Owner:Validate:0", "Rules:Validate:0", "Owner:Rejected:0", "Rules:Rejected:0"], _ran);
     }
@@ -347,6 +391,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         OnServer(new Handlers("A", _ran) { Refuses = (Stage.Validate, 1) }, new Handlers("B", _ran))
             .Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(["A:Validate:0", "A:Rejected:0", "B:Rejected:0"], _ran);
     }
@@ -356,6 +401,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     {
         OnServer(new Handlers("A", _ran) { Refuses = (Stage.Filter, 1) }, new Handlers("B", _ran))
             .Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.DoesNotContain(_ran, step => step.Contains(":Apply:"));
         Assert.Contains("B:Validate:0", _ran);
@@ -368,12 +414,42 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var mods = new[] { new Handlers("A", _ran), new Handlers("B", _ran) };
         var (_, relay) = OnClient(mods);
 
-        relay.Deliver(Wire, Arriving(true, Me, 4, "AntiCheat", 7));
+        var message = Arriving(true, Me, 4, "AntiCheat", 7);
+        relay.Deliver(Wire, message);
+        Array.Clear(message.Data);
+        Assert.Empty(_ran);
+        _events.Drain();
 
         Assert.Equal(["A:Rejected:4", "B:Rejected:4"], _ran);
+        Assert.All(mods, mod =>
+        {
+            Assert.Equal(Me, mod.Rejection.Origin);
+            Assert.Equal("AntiCheat", mod.Rejection.CancelledBy);
+            Assert.Equal(7, mod.Rejection.CancellationReason);
+        });
     }
 
     // -- the policy ------------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_message_is_copied_before_return_and_checked_with_its_sender_and_dimension_later()
+    {
+        var mod = new Handlers("A", _ran);
+        var server = OnServer(Replication.ServerAuthoritative, mod);
+        server.OnScopeStart();
+        var body = new NetDataWriter();
+        body.Put(4);
+        _rpc.Deliver(Wire, Somebody, body, new DimensionId(2));
+        body.Reset();
+        body.Put(99);
+
+        Assert.Empty(_ran);
+        Assert.Empty(_rpc.Sent);
+        _events.Drain();
+        Assert.Equal(["A:Rejected:4"], _ran);
+        Assert.Equal([new DimensionId(2)], mod.RanIn);
+        Assert.Equal(Somebody, Assert.Single(_rpc.Sent).Player);
+    }
 
     /// <summary>
     /// Asked once, before any mod sees the event. A per-mod ladder asks it once per mod, which is the same
@@ -393,6 +469,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     public void The_server_raising_as_a_player_is_not_asked_the_policy()
     {
         OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran)).Raise(default, Somebody);
+        _events.Drain();
 
         Assert.Contains("A:Apply:0", _ran);
     }
@@ -407,6 +484,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var mod = new Handlers("A", _ran);
 
         OnServer(mod).RaiseIn(default, PlayerId.Server, instance);
+        _events.Drain();
 
         Assert.Equal([instance, instance, instance, instance], mod.RanIn);
     }
@@ -425,6 +503,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         Assert.Empty(_ran);
 
         server.RaiseIn(default, PlayerId.Server, new DimensionId(3));
+        _events.Drain();
         Assert.Contains("A:Apply:0", _ran);
     }
 
@@ -434,6 +513,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     public void A_mod_that_names_another_runs_behind_it_whatever_its_name_sorts_as()
     {
         OnServer(new Handlers("Second", _ran, "First"), new Handlers("First", _ran)).Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(["First:Apply:0", "Second:Apply:0"], _ran.Where(step => step.Contains(":Apply:")));
     }
@@ -447,6 +527,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     public void Mods_that_name_nobody_run_in_name_order()
     {
         OnServer(new Handlers("Z", _ran), new Handlers("A", _ran)).Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Equal(["A:Apply:0", "Z:Apply:0"], _ran.Where(step => step.Contains(":Apply:")));
     }
@@ -458,6 +539,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var (_, relay) = OnClient(new Handlers("Second", _ran, "First"), new Handlers("First", _ran));
 
         relay.Deliver(Wire, Arriving(false, Somebody, 1));
+        _events.Drain();
 
         Assert.Equal(["First:Apply:1", "Second:Apply:1"], _ran.Where(step => step.Contains(":Apply:")));
     }
@@ -478,6 +560,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
         predictions.StartRaise(Wire, 0).Predicting(() => _ran.Add("guess")).Rollback(() => _ran.Add("undo"));
 
         relay.Deliver(Wire, Arriving(true, Me, 1, "Someone", 0));
+        Assert.Equal(["guess"], _ran);
+        _events.Drain();
 
         Assert.Equal(["guess", "undo"], _ran);
     }
@@ -506,6 +590,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
         Assert.Empty(_ran);
 
         _ecs.Update();
+        Assert.Empty(_ran);
+        _events.Drain();
 
         Assert.Equal(["A:Apply:3", "A:Observe:3"], _ran);
         Assert.All(mod.RanOn, thread => Assert.Same(Thread.CurrentThread, thread));
@@ -552,6 +638,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var coordinator = OnServer();
 
         coordinator.Raise(default, PlayerId.Server);
+        _events.Drain();
 
         Assert.Empty(_ran);
     }

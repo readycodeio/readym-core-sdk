@@ -6,6 +6,8 @@ namespace ReadyM.Api.Multiplayer.Interop;
 /// <exclude/>
 public delegate void TickSystemsDelegate(float deltaTime, float totalTime);
 
+internal delegate void DrainGameEventsDelegate();
+
 /// <exclude/>
 ///<remarks>
 /// Called by the host right after it creates an entity, to raise <c>EntityCreated</c> on the managed mod side; local is 0

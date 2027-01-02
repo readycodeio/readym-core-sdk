@@ -7,6 +7,8 @@ namespace ReadyM.SDK.Attributes;
 /// <param name="stage">Which stage of event propagation this method handles.</param>
 /// <example>
 /// Validate, Apply, Observe, and Rejected need an <c>in</c> parameter for the event, and optionally an <c>EventContext</c> parameter.
+/// For replicated events, Rejected also takes the declared rejection reason immediately after the event.
+/// A local server event has no reason parameter.
 /// <code>
 /// [EventHandler(Stage.Validate)] // Apply, Observe
 /// public void CheckPlayerCanJoin(in PlayerJoinedEvent e, EventContext ctx)

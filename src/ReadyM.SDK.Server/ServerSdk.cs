@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.Relay.Server.Sdk.Ecs.Components;
@@ -33,6 +34,7 @@ internal static class ServerSdk
         services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
 
         // A mod's Start can raise an event, so bind every coordinator before starting the services.
+        services.RegisterSingleton<GameEventQueue>();
         services.RegisterSingleton<SDK.Events.GameEventRoutes>();
         services.RegisterSingleton<SDK.Events.GameEventStartup>();
         services.RegisterSingleton<ServiceStarter>();

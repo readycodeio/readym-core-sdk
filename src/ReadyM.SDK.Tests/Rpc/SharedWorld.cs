@@ -56,7 +56,8 @@ internal sealed class SharedWorld : IDisposable
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();
         Api = _container.Resolve<IEntityApi>();
-        _receive = new ReceiveSystem(Log);
+        Events = new GameEventQueue(Log);
+        _receive = new ReceiveSystem(Log, [Events]);
         _frames = new SystemRoot(store);
         _frames.Add(_receive);
     }
@@ -68,6 +69,8 @@ internal sealed class SharedWorld : IDisposable
     }
 
     public LevelLogger Log { get; } = new();
+
+    public GameEventQueue Events { get; }
 
     public IEntities Entities { get; }
 

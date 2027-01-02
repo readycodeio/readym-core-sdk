@@ -2,6 +2,7 @@ using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
@@ -26,7 +27,8 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     ServerNetworkedEventSender sender,
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
-    ILogger logger)
+    ILogger logger,
+    GameEventQueue queue)
     : GameEventCoordinatorBase<T>(handlers), IHostedService, IServerGameEventCoordinator<T>
     where T : struct, INetworkedEvent
 {
@@ -37,6 +39,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;
+    private Action<(T Event, PlayerId Origin, bool CheckPolicy, DimensionId Dimension)>? _enqueue;
 
     public void OnScopeStart()
     {
@@ -57,7 +60,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     /// subject's dimension, else in the dimension of the place it names, else in the main one.
     /// </summary>
     public void Raise(T networkEvent, PlayerId origin)
-        => Dispatch(networkEvent, origin, checkPolicy: false, DimensionOf(in networkEvent));
+        => Enqueue(networkEvent, origin, checkPolicy: false, DimensionOf(in networkEvent));
 
     /// <summary>
     /// Raises the event from server code as <paramref name="origin"/> in <paramref name="dimension"/>. The policy is
@@ -79,14 +82,21 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
                 $"{typeof(T).Name} was raised in {dimension}, but names a place in another dimension.", nameof(dimension));
         }
 
-        Dispatch(networkEvent, origin, checkPolicy: false, dimension);
+        Enqueue(networkEvent, origin, checkPolicy: false, dimension);
     }
 
     // The dimension is the sender's current one, as the relay passes it
     private void OnMessageReceived(ServerEventHeader header, DimensionId dimension, NetDataReader reader)
     {
         if (contract.TryRead(entities, reader, in _context, out var networkEvent))
-            Dispatch(networkEvent, header.Sender, checkPolicy: true, dimension);
+            Enqueue(networkEvent, header.Sender, checkPolicy: true, dimension);
+    }
+
+    private void Enqueue(T networkEvent, PlayerId origin, bool checkPolicy, DimensionId dimension)
+    {
+        _enqueue ??= queue.Bind<(T Event, PlayerId Origin, bool CheckPolicy, DimensionId Dimension)>(
+            item => Dispatch(item.Event, item.Origin, item.CheckPolicy, item.Dimension));
+        _enqueue((networkEvent, origin, checkPolicy, dimension));
     }
 
     private DimensionId DimensionOf(in T networkEvent)
