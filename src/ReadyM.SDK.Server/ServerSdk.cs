@@ -33,7 +33,7 @@ internal static class ServerSdk
         // Ticks the updating services, before any mod's system
         services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
 
-        // A mod's Start can raise an event, so bind every coordinator before starting the services.
+        // Bind every game event coordinator before starting mod services.
         services.RegisterSingleton<GameEventQueue>();
         services.RegisterSingleton<SDK.Events.GameEventRoutes>();
         services.RegisterSingleton<SDK.Events.GameEventStartup>();
