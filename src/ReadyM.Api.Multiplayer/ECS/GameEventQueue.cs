@@ -25,8 +25,6 @@ internal sealed class GameEventQueue(ILogger logger)
         };
     }
 
-    public bool HasWork => _order.Count != 0;
-
     public void Drain()
     {
         if (_draining)

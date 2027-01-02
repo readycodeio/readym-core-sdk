@@ -23,6 +23,7 @@ using ReadyM.SDK.Client.Relay.Accounting;
 using ReadyM.SDK.Client.Relay.ConflictResolution;
 using ReadyM.SDK.Client.Relay.ECS.Systems;
 using ReadyM.SDK.Client.Relay.State;
+using ReadyM.SDK.Client.Systems;
 
 namespace ReadyM.SDK.Client.Relay;
 
@@ -92,7 +93,8 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         ClientOwnershipManager ownershipManager,
         PredictionDeltaHooks predictionHooks,
         ClientInternedStringIndex internedStrings,
-        ILogger logger)
+        ILogger logger,
+        ClientGameEventSystem? gameEvents = null)
     {
         _predictionHooks = predictionHooks;
         _internedStrings = internedStrings;
@@ -113,7 +115,7 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         // filtered out by the `ClientSendEntityCreatedSystem`. For all newly created entities, a message is sent to the
         // server.
 
-        ReceiveSystemGroup = new SchedulerSystemGroup("Receive", _receiveSystem);
+        ReceiveSystemGroup = CreateReceiveGroup(receiveSystem, gameEvents);
 #if DEBUG
         ReceiveSystemGroup.SetMonitorPerf(true);
 #endif
@@ -133,6 +135,15 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
 #if DEBUG
         _clearDirtySystemGroup.SetMonitorPerf(true);
 #endif
+    }
+
+    internal static SchedulerSystemGroup CreateReceiveGroup(ReceiveSystem receive, ClientGameEventSystem? gameEvents)
+    {
+        var group = new SchedulerSystemGroup("Receive", receive);
+        group.Add(receive);
+        if (gameEvents is not null)
+            group.Add(gameEvents);
+        return group;
     }
 
     public virtual void OnScopeStart()
@@ -180,7 +191,6 @@ internal class ClientNetworkedStateSynchronizer : IHostedService
         _ecsLoop.AddSystem(SendSystemGroup);
         _ecsLoop.AddSystem(_clearDirtySystemGroup);
 
-        ReceiveSystemGroup.Add(_receiveSystem);
         SyncSystemGroup.Add(State.System);
         SendSystemGroup.Add(new ClientLedgerSendSystem(State.World, Ledger, NetworkedComponentJobRegistry, RelayClient, Logger));
 

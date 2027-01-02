@@ -76,5 +76,8 @@ internal static class ServerSdk
         var networkedEvents = new SDK.Events.NetworkedEventRegistry(logger);
         networkedEvents.DeclareGenerated(assemblies);
         networkedEvents.RegisterAll(services, RpcSide.Server, new Events.ServerNetworkedEventCoordinatorRegistration());
+
+        // After the mod entries have registered their systems, still inside server authoring.
+        services.RegisterSingleton<ModSystemBase, ServerGameEventSystem>();
     }
 }

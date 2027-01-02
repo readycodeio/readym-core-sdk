@@ -57,6 +57,7 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
         container.RegisterSingleton<GameEventQueue>();
+        container.RegisterSingleton<ClientGameEventSystem>();
         container.RegisterSingleton<GameEventRoutes>();
         container.RegisterSingleton<GameEventStartup>();
         container.RegisterSingleton<ClientGameEvents>();

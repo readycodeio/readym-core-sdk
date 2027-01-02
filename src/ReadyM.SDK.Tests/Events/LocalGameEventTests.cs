@@ -2,21 +2,26 @@ using Friflo.Engine.ECS;
 using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
-using ReadyM.Api.ECS.Systems;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Systems;
+using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Events;
+using ReadyM.SDK.Client.Relay;
+using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.Lua;
 using ReadyM.SDK.Server;
 using ReadyM.SDK.Server.Dimensions;
 using ReadyM.SDK.Server.Events;
+using ReadyM.SDK.Server.Systems;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Rpc;
 
@@ -38,11 +43,13 @@ internal sealed class Bells(IGameEvents events)
 {
     public List<string> Heard { get; } = [];
     public List<DimensionId> Dimensions { get; } = [];
+    public List<bool> Authoring { get; } = [];
 
     [EventHandler(Stage.Validate)]
     public void Check(in LocalBellEvent bell, EventContext context)
     {
         Heard.Add($"Check {bell.Count}");
+        Authoring.Add(ComponentWriteContext.Current.AutoMarkApiOnWrite);
         Dimensions.Add(context.Dimension);
         if (bell.Count < 0)
             context.Cancel();
@@ -89,8 +96,24 @@ public sealed class LocalGameEventTests
         return services;
     }
 
+    private sealed class Clock : INetworkTime
+    {
+        public uint GetCurrentTime() => 1;
+    }
+
+    private sealed class RaiseBells(IServerGameEvents events, Bells bells) : ModSystemBase
+    {
+        protected override void OnUpdate(UpdateTick tick)
+        {
+            events.RaiseAs(new PlayerId(4), new LocalBellEvent { Count = 3 });
+            events.RaiseIn(new DimensionId(9), new LocalBellEvent { Count = -1 });
+            Assert.Empty(bells.Heard);
+            bells.Heard.Add("Raised");
+        }
+    }
+
     [Fact]
-    public void A_generated_server_handler_can_raise_another_event_after_duplicate_scans()
+    public void One_server_tick_runs_the_mod_then_its_events_as_author_after_duplicate_scans()
     {
         using var relay = new FakeRelay();
         relay.RegisterShapes(typeof(FakeRelay).Assembly);
@@ -98,20 +121,23 @@ public sealed class LocalGameEventTests
         services.RegisterSingleton<IEntityApi>(relay.CreateEntityApi());
         ServerSdk.Register(services);
         services.RegisterSingleton<Bells>();
+        services.RegisterSingleton<INetworkTime, Clock>();
+        services.RegisterSingleton<IChangeTrackingStore, StubChangeTracking>();
+        services.RegisterSingleton<ModTickSystems>();
+        services.RegisterSingleton<ModSystemBase, RaiseBells>();
         var assembly = typeof(LocalBellEvent).Assembly;
         ServerSdk.RegisterModDeclarations(services, [assembly], new FailOnErrorLogger());
         ServerSdk.RegisterModDeclarations(services, [assembly], new FailOnErrorLogger());
+        var tick = services.Resolve<ModTickSystems>();
         services.StartHostedServices();
-
-        var events = services.Resolve<IServerGameEvents>();
-        events.RaiseAs(new PlayerId(4), new LocalBellEvent { Count = 3 });
-        events.RaiseIn(new DimensionId(9), new LocalBellEvent { Count = -1 });
+        tick.Tick(0.1f, 0.1f);
 
         var bells = services.Resolve<Bells>();
-        Assert.Empty(bells.Heard);
-        services.Resolve<GameEventQueue>().Drain();
-        Assert.Equal(["Check 3", "Ring 6 from 4", "Done 6", "Check -1", "Refused -1 in 9", "Echo 6"], bells.Heard);
+        Assert.Equal(["Raised", "Check 3", "Ring 6 from 4", "Done 6", "Check -1", "Refused -1 in 9", "Echo 6"], bells.Heard);
         Assert.Equal([DimensionId.Main, new DimensionId(9)], bells.Dimensions);
+        Assert.Equal([true, true], bells.Authoring);
+        Assert.False(ComponentWriteContext.Current.AutoMarkApiOnWrite);
+        Assert.Single(services.ResolveAll<ModSystemBase>().OfType<ServerGameEventSystem>());
     }
 
     [Fact]
@@ -123,6 +149,7 @@ public sealed class LocalGameEventTests
         archetypes.SetThread(Thread.CurrentThread);
         services.RegisterSingleton<IRpcClient>(relay);
         services.RegisterSingleton(archetypes);
+        services.RegisterSingleton<ReceiveSystem>();
         services.RegisterSdk();
         services.RegisterModDeclarations([typeof(LocalBellEvent).Assembly], new FailOnErrorLogger());
         var listener = new Listener();
@@ -140,7 +167,11 @@ public sealed class LocalGameEventTests
         var raise = services.Resolve<IClientGameEvents>().Raise(new LocalBellEvent { Count = 7 });
 
         Assert.Empty(listener.Stages);
-        services.Resolve<GameEventQueue>().Drain();
+        archetypes.SystemRoot.Add(services.Resolve<ReceiveSystem>());
+        archetypes.SystemRoot.Update(default);
+        Assert.Empty(listener.Stages);
+        archetypes.SystemRoot.Add(services.Resolve<ClientGameEventSystem>());
+        archetypes.SystemRoot.Update(default);
         Assert.Equal([Stage.Apply, Stage.Observe], listener.Stages);
         Assert.Equal(relay.PlayerId, listener.Context.Origin);
         Assert.True(listener.Context.IsRaisingClient);
@@ -197,18 +228,23 @@ public sealed class LocalGameEventTests
 
         var root = new SystemRoot(store);
         var receive = services.Resolve<ReceiveSystem>();
-        using var group = new SchedulerSystemGroup("Receive", receive);
+        using var group = ClientNetworkedStateSynchronizer.CreateReceiveGroup(receive, services.Resolve<ClientGameEventSystem>());
         root.Add(group);
-        group.Add(receive);
-        root.Add(new BellQuery(services.Resolve<IGameEvents>()));
+        var events = services.Resolve<IGameEvents>();
+        root.Add(new BellQuery(events));
         var entity = store.CreateEntity(new Position());
         var heard = services.Resolve<Bells>().Heard;
         root.Update(default);
         Assert.Empty(heard);
 
         entity.DeleteEntity();
+        receive.Scheduler.Schedule(_ =>
+        {
+            events.Raise(new EchoEvent { Count = 5 });
+            heard.Add("Received");
+        });
         root.Update(default);
-        Assert.Equal(["Ring 3 from 1", "Done 3", "Echo 4", "Echo 3"], heard);
+        Assert.Equal(["Received", "Ring 3 from 1", "Done 3", "Echo 4", "Echo 5", "Echo 3"], heard);
     }
 
     private sealed class BellQuery(IGameEvents events) : QuerySystem<Position>
