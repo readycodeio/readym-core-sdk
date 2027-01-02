@@ -48,7 +48,10 @@ internal sealed class ServerGameEvents(GameEventRegistry registry, IEntityApi en
             }
         }
 
-        access.Enqueue(gameEvent, new EventContext(origin, false, new EventCancellation(), resolved));
+        access.Enqueue(gameEvent, new EventContext(origin, false, new EventCancellation(), resolved)
+        {
+            OriginConnection = origin == PlayerId.Server || access.Contract is null ? 0 : scopes.ConnectionOf(origin),
+        });
     }
 
     private bool IsOnWorldThread()

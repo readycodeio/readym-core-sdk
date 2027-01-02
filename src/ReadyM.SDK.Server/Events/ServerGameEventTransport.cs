@@ -51,7 +51,10 @@ internal sealed class ServerGameEventTransport(
             header.Sender,
             dimension);
         var cancellation = allowed ? new EventCancellation() : EventCancellation.Cancelled("policy", null);
-        access.Enqueue(gameEvent, new EventContext(header.Sender, false, cancellation, dimension));
+        access.Enqueue(gameEvent, new EventContext(header.Sender, false, cancellation, dimension)
+        {
+            OriginConnection = scopes.ConnectionOf(header.Sender),
+        });
     }
 
     public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext delivery) where T : struct, INetworkedEvent
@@ -59,6 +62,9 @@ internal sealed class ServerGameEventTransport(
         var contract = access.Contract;
         if (delivery.IsCancelled)
         {
+            if (delivery.OriginConnection == 0 || delivery.OriginConnection != scopes.ConnectionOf(delivery.Origin))
+                return;
+
             var payload = Serialize(access, gameEvent);
             payload.Put(delivery.CancelledBy);
             contract.WriteReason(payload, in access.Serialization, delivery.CancellationReason);

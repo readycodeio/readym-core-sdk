@@ -48,6 +48,7 @@ public sealed class BrokenEventTests : IDisposable
         _rpc = _toServer.CreateRpcApi(_world.Log);
         var api = _relay.CreateEntityApi();
         var scopes = new ServerEventScopes(api);
+        scopes.PlayerConnected(Somebody);
         var entities = new NetworkedEventEntityReader(_world.Api, _world.Log);
 
         var registration = new NetworkedGameEventRegistration<DeliveryEvent>(_contract, new StubInternedStrings(), _world.Networked, _world.Log);
@@ -183,6 +184,24 @@ public sealed class BrokenEventTests : IDisposable
     }
 
     [Fact]
+    public void A_failed_refusal_send_is_logged_and_the_server_still_runs_rejected()
+    {
+        _onServer.Refuse = true;
+        var body = new NetDataWriter();
+        _event.WriteNetwork(body, in _context);
+        _toServer.Deliver(_contract.Code, Somebody, body, DimensionId.Main);
+        _world.Entities.Delete(_event.By);
+
+        _serverEvents.Drain();
+
+        Assert.Empty(_toServer.Sent);
+        var error = Assert.Single(_world.Log.Entries);
+        Assert.Equal(LogLevel.Error, error.Level);
+        Assert.Contains(nameof(DeliveryEvent), error.Message);
+        Assert.Equal([Stage.Validate, Stage.Rejected], _onServer.Ran.Select(entry => entry.Stage));
+    }
+
+    [Fact]
     public void A_refusal_arrives_with_its_reason()
     {
         Deliver(onServer: false, Message(onServer: false, refused: true, new DeliveryReject { Code = 7, Text = "closed" }));
@@ -221,6 +240,13 @@ public sealed class BrokenEventTests : IDisposable
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref DeliveryEvent e, EventContext context) => Ran.Add((stage, e, context.Cancellation.Reason));
+        public bool Refuse { get; set; }
+
+        public void Run(Stage stage, ref DeliveryEvent e, EventContext context)
+        {
+            Ran.Add((stage, e, context.Cancellation.Reason));
+            if (Refuse && stage == Stage.Validate)
+                context.Cancel();
+        }
     }
 }

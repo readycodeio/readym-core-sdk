@@ -135,6 +135,7 @@ public sealed class ThrowingModServerTests : IDisposable
         var api = _world.CreateEntityApi();
         using var rpc = _rpc.CreateRpcApi();
         var scopes = new ServerEventScopes(api);
+        scopes.PlayerConnected(Somebody);
         var listener = new ShoutListener();
 
         var logger = new FailOnErrorLogger();

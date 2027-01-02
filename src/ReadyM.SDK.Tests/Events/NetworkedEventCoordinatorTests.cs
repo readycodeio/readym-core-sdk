@@ -177,6 +177,8 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var rpc = _rpc.CreateRpcApi();
         _rpcApis.Add(rpc);
         var scopes = new ServerEventScopes(api);
+        scopes.PlayerConnected(Me);
+        scopes.PlayerConnected(Somebody);
 
         var logger = new FailOnErrorLogger();
         var queue = new GameEventQueue(logger, RpcSide.Server);

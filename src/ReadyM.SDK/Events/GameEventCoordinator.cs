@@ -24,8 +24,14 @@ internal sealed class GameEventCoordinator(
         if (context.IsCancelled)
         {
             // Send a refusal or roll back the client's prediction before notifying the mods.
-            access.Publish(_transport, gameEvent, context);
-            RunStage(handlers, Stage.Rejected, ref gameEvent, context);
+            try
+            {
+                access.Publish(_transport, gameEvent, context);
+            }
+            finally
+            {
+                RunStage(handlers, Stage.Rejected, ref gameEvent, context);
+            }
             return;
         }
 

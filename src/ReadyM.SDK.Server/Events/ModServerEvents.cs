@@ -40,6 +40,7 @@ internal sealed class ModServerEvents : IServerEvents, IDisposable
     private readonly ServerEventHandlerDelegate _dispatch;
     private readonly PinnedDelegateStore _pinnedDelegates;
     private readonly IEntityApi _entities;
+    private readonly ServerEventScopes _scopes;
     private readonly INetworkTime _netTime;
     private readonly IChangeTrackingStore _changeTracking;
     private readonly ILogger _logger;
@@ -48,11 +49,13 @@ internal sealed class ModServerEvents : IServerEvents, IDisposable
 
     public ModServerEvents(
         IEntityApi entities,
+        ServerEventScopes scopes,
         INetworkTime netTime,
         IChangeTrackingStore changeTracking,
         ILogger logger)
     {
         _entities = entities;
+        _scopes = scopes;
         _netTime = netTime;
         _changeTracking = changeTracking;
         _logger = logger;
@@ -104,9 +107,11 @@ internal sealed class ModServerEvents : IServerEvents, IDisposable
         switch (kind)
         {
             case ServerEventKind.PlayerConnected:
+                _scopes.PlayerConnected(payload.Player);
                 OnPlayerConnected?.Invoke(Shape<Player>(payload.Entity), payload.ReadyMId);
                 break;
             case ServerEventKind.PlayerDisconnected:
+                _scopes.PlayerDisconnected(payload.Player);
                 OnPlayerDisconnected?.Invoke(Shape<Player>(payload.Entity), payload.ReadyMId, payload.Reason);
                 break;
             case ServerEventKind.AreaCreated:

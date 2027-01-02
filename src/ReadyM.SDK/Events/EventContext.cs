@@ -20,6 +20,9 @@ public readonly struct EventContext
     /// </summary>
     internal DimensionId EventDimension { get; }
 
+    /// <summary>The server's connection at receipt or RaiseAs, for a possible refusal. Zero means no connection.</summary>
+    internal long OriginConnection { get; init; }
+
     /// <summary>Who raised it: a player, or <see cref="PlayerId.Server"/>.</summary>
     public PlayerId Origin { get; }
 
