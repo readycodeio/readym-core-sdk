@@ -3,6 +3,7 @@ using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.ECS;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Interop;
@@ -34,8 +35,9 @@ public sealed class BrokenEventTests : IDisposable
     private readonly RpcApi _rpc;
     private readonly Recorder _onServer = new();
     private readonly Recorder _onClient = new();
-    private readonly ServerNetworkedEventCoordinator<DeliveryEvent> _server;
-    private readonly ClientNetworkedEventCoordinator<DeliveryEvent> _client;
+    private readonly ServerGameEventTransport _server;
+    private readonly GameEventCoordinator _serverEvents;
+    private readonly ClientGameEventTransport _client;
     private readonly DeliveryEventContract _contract = new();
     private readonly NetworkSerializationContext _context;
     private readonly DeliveryEvent _event;
@@ -48,16 +50,17 @@ public sealed class BrokenEventTests : IDisposable
         var scopes = new ServerEventScopes(api);
         var entities = new NetworkedEventEntityReader(_world.Api, _world.Log);
 
-        _server = new ServerNetworkedEventCoordinator<DeliveryEvent>(
-            _contract, [_onServer], _rpc, entities, new ServerNetworkedEventPolicy(scopes), scopes,
-            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            _world.Networked, _world.Log, _world.Events);
+        var registration = new NetworkedGameEventRegistration<DeliveryEvent>(_contract, new StubInternedStrings(), _world.Networked, _world.Log);
+        var server = new GameEventQueue(_world.Log, RpcSide.Server);
+        _server = new ServerGameEventTransport(new GameEventRegistry(server, [registration]), _rpc, entities,
+            new ServerNetworkedEventPolicy(scopes), scopes, new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()));
+        _serverEvents = new GameEventCoordinator(server, [new GameEventHandlerSet<DeliveryEvent>([_onServer])], [_server]);
         _server.OnScopeStart();
 
-        _client = new ClientNetworkedEventCoordinator<DeliveryEvent>(
-            _contract, [_onClient], _toClient, entities,
-            new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), _world.Log), _world.Log),
-            new StubInternedStrings(), _world.Networked, _world.Log, _world.Ecs, _world.Events);
+        var client = new GameEventQueue(_world.Log, RpcSide.Client);
+        _client = new ClientGameEventTransport(new GameEventRegistry(client, [registration]), _toClient, entities,
+            new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), _world.Log), _world.Log), _world.Ecs);
+        _world.AddEvents(new GameEventCoordinator(client, [new GameEventHandlerSet<DeliveryEvent>([_onClient])], [_client]));
         _client.OnScopeStart();
 
         _context = new NetworkSerializationContext(new StubInternedStrings(), _world.Networked, _world.Log, nameof(BrokenEventTests));
@@ -103,7 +106,7 @@ public sealed class BrokenEventTests : IDisposable
             var body = new NetDataWriter();
             body.Put(bytes);
             _toServer.Deliver(_contract.Code, Somebody, body, DimensionId.Main);
-            _world.Events.Drain();
+            _serverEvents.Drain();
             return;
         }
 

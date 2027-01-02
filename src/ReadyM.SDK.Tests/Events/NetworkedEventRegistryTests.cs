@@ -24,9 +24,7 @@ using Xunit;
 namespace ReadyM.SDK.Tests.Events;
 
 /// <summary>
-/// What a host gets out of the registry once the mods are in: one coordinator per declared event, built by the
-/// container from every handler set this side declared for it. Generated code never names a coordinator, so
-/// this is the only place the two halves meet.
+/// One coordinator serves every declared event and only this side's handlers.
 /// </summary>
 public class NetworkedEventRegistryTests
 {
@@ -117,7 +115,7 @@ public class NetworkedEventRegistryTests
     private sealed class Container : DependencyContainerBase;
 
     private Container Registered(
-        RpcSide side, INetworkedEventCoordinatorRegistration registration, int declarations = 1)
+        RpcSide side, int declarations = 1)
     {
         var container = new Container();
 
@@ -125,7 +123,9 @@ public class NetworkedEventRegistryTests
         container.RegisterSingleton<ILoggerFactory>(new LoggerFactory([new FailOnErrorLoggerProvider()]));
         container.RegisterSingleton<ILogger>(new FailOnErrorLogger());
         container.RegisterSingleton(new Ran(_ran));
-        container.RegisterSingleton<GameEventQueue>();
+        container.RegisterSingleton(new GameEventQueue(new FailOnErrorLogger(), side));
+        container.RegisterSingleton<GameEventRegistry>();
+        container.RegisterSingleton<GameEventCoordinator>();
 
         // The container owns the relay, so disposing the container disposes it
         var relay = new FakeRelay();
@@ -157,12 +157,24 @@ public class NetworkedEventRegistryTests
             _registry.AddHandlers<Rules, KnockEvent>(RpcSide.Server);
         }
 
-        _registry.RegisterAll(container, side, registration);
+        if (side == RpcSide.Server)
+            _registry.RegisterAll<ServerGameEventTransport>(container, side);
+        else
+            _registry.RegisterAll<ClientGameEventTransport>(container, side);
 
         return container;
     }
 
-    private Container OnServer() => Registered(RpcSide.Server, new ServerNetworkedEventCoordinatorRegistration());
+    private Container OnServer() => Registered(RpcSide.Server);
+
+    [Fact]
+    public void Duplicate_inputs_to_the_world_registry_are_a_configuration_error()
+    {
+        var queue = new GameEventQueue(new FailOnErrorLogger(), RpcSide.Client);
+        var duplicate = new LocalGameEventRegistration<EchoEvent>();
+        var error = Assert.Throws<InvalidOperationException>(() => new GameEventRegistry(queue, [duplicate, duplicate]));
+        Assert.Contains(nameof(EchoEvent), error.Message);
+    }
 
     [Fact]
     public void A_declared_event_gets_one_coordinator_the_container_can_build()
@@ -170,7 +182,7 @@ public class NetworkedEventRegistryTests
         using var container = OnServer();
 
         Assert.Same(
-            container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>(), container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>());
+            container.Resolve<GameEventCoordinator>(), container.Resolve<GameEventCoordinator>());
     }
 
     /// <summary>
@@ -182,8 +194,9 @@ public class NetworkedEventRegistryTests
     {
         using var container = OnServer();
 
-        container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
-        container.Resolve<GameEventQueue>().Drain();
+        container.Resolve<GameEventRegistry>().Access<KnockEvent>().Enqueue(default,
+            new EventContext(PlayerId.Server, false, new EventCancellation(), DimensionId.Main));
+        container.Resolve<GameEventCoordinator>().Drain();
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }
@@ -196,7 +209,7 @@ public class NetworkedEventRegistryTests
 
         container.StartHostedServices();
 
-        Assert.NotNull(container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>());
+        Assert.NotNull(container.Resolve<GameEventCoordinator>());
     }
 
     /// <summary>An assembly loaded into two contexts declares its events twice.</summary>
@@ -204,10 +217,11 @@ public class NetworkedEventRegistryTests
     public void Declaring_everything_twice_still_raises_each_handler_once()
     {
         using var container = Registered(
-            RpcSide.Server, new ServerNetworkedEventCoordinatorRegistration(), declarations: 2);
+            RpcSide.Server, declarations: 2);
 
-        container.Resolve<ServerNetworkedEventCoordinator<KnockEvent>>().Raise(default, PlayerId.Server);
-        container.Resolve<GameEventQueue>().Drain();
+        container.Resolve<GameEventRegistry>().Access<KnockEvent>().Enqueue(default,
+            new EventContext(PlayerId.Server, false, new EventCancellation(), DimensionId.Main));
+        container.Resolve<GameEventCoordinator>().Drain();
 
         Assert.Equal(["Owner", "Rules"], _ran);
     }
@@ -220,11 +234,18 @@ public class NetworkedEventRegistryTests
     [Fact]
     public void A_client_gets_a_coordinator_without_the_servers_handlers()
     {
-        using var container = Registered(RpcSide.Client, new ClientNetworkedEventCoordinatorRegistration());
+        using var container = Registered(RpcSide.Client, declarations: 2);
+        var relay = Assert.IsType<FakeRpcClient>(container.Resolve<IRpcClient>());
+        Assert.Equal(0, relay.Subscriptions);
 
         container.StartHostedServices();
 
-        Assert.NotNull(container.Resolve<ClientNetworkedEventCoordinator<KnockEvent>>());
+        Assert.NotNull(container.Resolve<GameEventCoordinator>());
         Assert.Empty(container.ResolveAll<IGameEventHandlers<KnockEvent>>());
+        Assert.Equal(1, relay.Subscriptions);
+        var transport = Assert.Single(container.ResolveAll<IGameEventTransport>());
+        transport.Dispose();
+        transport.Dispose();
+        Assert.Equal(0, relay.Subscriptions);
     }
 }

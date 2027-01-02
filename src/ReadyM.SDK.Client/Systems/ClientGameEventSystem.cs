@@ -1,9 +1,9 @@
 using Friflo.Engine.ECS.Systems;
-using ReadyM.Api.Multiplayer.ECS;
+using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Client.Systems;
 
-internal sealed class ClientGameEventSystem(GameEventQueue events) : BaseSystem
+internal sealed class ClientGameEventSystem(GameEventCoordinator events) : BaseSystem
 {
     protected internal override void OnUpdateGroup() => events.Drain();
 }

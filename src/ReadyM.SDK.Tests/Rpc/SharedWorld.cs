@@ -17,6 +17,7 @@ using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Mapping;
 using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.Events;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 
@@ -57,11 +58,9 @@ internal sealed class SharedWorld : IDisposable
         Entities = _container.Resolve<IEntities>();
         Networked = _container.Resolve<INetworkedEntityManager>();
         Api = _container.Resolve<IEntityApi>();
-        Events = new GameEventQueue(Log);
         _receive = new ReceiveSystem(Log);
         _frames = new SystemRoot(store);
         _frames.Add(_receive);
-        _frames.Add(new ClientGameEventSystem(Events));
     }
 
     public void Dispose()
@@ -72,7 +71,7 @@ internal sealed class SharedWorld : IDisposable
 
     public LevelLogger Log { get; } = new();
 
-    public GameEventQueue Events { get; }
+    public void AddEvents(GameEventCoordinator events) => _frames.Add(new ClientGameEventSystem(events));
 
     public IEntities Entities { get; }
 

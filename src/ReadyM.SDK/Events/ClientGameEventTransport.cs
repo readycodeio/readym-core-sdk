@@ -1,112 +1,79 @@
 using Friflo.Engine.ECS;
 using LiteNetLib;
 using LiteNetLib.Utils;
-using Microsoft.Extensions.Logging;
-using ReadyM.Api.DI;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
-using ReadyM.Api.Multiplayer.ECS;
-using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Extensions;
-using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Api.Multiplayer.Protocol;
-using ReadyM.Api.Multiplayer.Serialization;
-using ReadyM.SDK.Attributes;
+using ReadyM.Api.Multiplayer.Protocol.Enums;
 
 namespace ReadyM.SDK.Events;
 
-/// <summary>
-/// Receives one event from the server and runs every mod's Apply and Observe, or their Rejected, on the ECS thread.
-/// The relay delivers it on the network thread.
-/// </summary>
-internal sealed class ClientNetworkedEventCoordinator<T>(
-    INetworkedEventContract<T> contract,
-    IEnumerable<IGameEventHandlers<T>> handlers,
+internal sealed class ClientGameEventTransport(
+    GameEventRegistry registry,
     IRpcClient relay,
     INetworkedEventEntityReader entities,
     PredictedRaiseRegistry predictedRaises,
-    IInternedStringIndex internedStrings,
-    INetworkedEntityManager networkedEntities,
-    ILogger logger,
-    PendingActionScheduler<CommandBufferSynced> ecsScheduler,
-    GameEventQueue queue)
-    : GameEventCoordinatorBase<T>(handlers), IHostedService, IClientGameEventCoordinator<T>
-    where T : struct, INetworkedEvent
+    PendingActionScheduler<CommandBufferSynced> ecsScheduler) : IGameEventTransport
 {
-    private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);
+    // The code includes the offset assigned by the RPC host. Removal also needs the same delegate instance.
+    private readonly Dictionary<RelayMessageCode, Action<ServerEventHeader, NetDataReader>> _subscriptions = [];
 
-    // Kept, because the relay removes a handler by delegate identity
-    private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;
-    private Action<T>? _enqueueSend;
-    private Action<(T Event, EventContext Context)>? _enqueueReceived;
+    public void OnScopeStart() => registry.Subscribe(this);
 
-    public INetworkedEventRaise Raise(T gameEvent, double now)
+    public void Subscribe<T>(NetworkedGameEventAccess<T> access) where T : struct, INetworkedEvent
     {
-        _enqueueSend ??= queue.Bind<T>(Send);
-        _enqueueSend(gameEvent);
-        return predictedRaises.StartRaise(gameEvent.Code, now);
-    }
+        var code = access.Contract.Code;
+        _subscriptions.Add(code, Receive);
+        relay.AddServerRpcMessageHandler(code, _subscriptions[code], takesOwnership: true);
 
-    private void Send(T gameEvent)
-    {
-        var message = RelayMessage.ToServer(gameEvent.Code, DeliveryMethod.ReliableOrdered);
-        gameEvent.WriteNetwork(message.Writer, in _context);
-        relay.SendMessage(message);
-    }
-
-    public void OnScopeStart()
-    {
-        _onMessageReceived = OnMessageReceived;
-        relay.AddServerRpcMessageHandler(contract.Code, _onMessageReceived, takesOwnership: true);
+        // Reading an entity looks it up in the world. Transfer reader ownership to the ECS thread too.
+        void Receive(ServerEventHeader header, NetDataReader reader)
+            => ecsScheduler.Schedule(static (_, state, message) =>
+            {
+                try
+                {
+                    state.Transport.Read(state.Access, message);
+                }
+                finally
+                {
+                    message.Release();
+                }
+            }, (Transport: this, Access: access), reader);
     }
 
     public void Dispose()
     {
-        if (_onMessageReceived is { } handler)
-            relay.RemoveServerRpcMessageHandler(contract.Code, handler);
+        foreach (var subscription in _subscriptions)
+            relay.RemoveServerRpcMessageHandler(subscription.Key, subscription.Value);
 
-        _onMessageReceived = null;
+        _subscriptions.Clear();
     }
 
-    // Read on the ECS thread too, since reading an event's entity members looks them up in the world. The reader goes
-    // there with the event, and is released there.
-    private void OnMessageReceived(ServerEventHeader header, NetDataReader reader)
-        => ecsScheduler.Schedule(static (_, self, reader0) =>
-        {
-            try
-            {
-                self.Receive(reader0);
-            }
-            finally
-            {
-                reader0.Release();
-            }
-        }, this, reader);
-
-    private void Receive(NetDataReader reader)
+    private void Read<T>(NetworkedGameEventAccess<T> access, NetDataReader reader) where T : struct, INetworkedEvent
     {
-        if (!NetworkedEventHeader.TryRead(reader, out var eventHeader)
-            || !contract.TryRead(entities, reader, in _context, out var networkEvent))
+        var contract = access.Contract;
+        if (!NetworkedEventHeader.TryRead(reader, out var header)
+            || !contract.TryRead(entities, reader, in access.Serialization, out var gameEvent))
             return;
 
-        var cancellation = eventHeader.Refused
-            ? EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in _context))
+        var cancellation = header.Refused
+            ? EventCancellation.Cancelled(reader.GetString(), contract.ReadReason(reader, in access.Serialization))
             : new EventCancellation();
-        var context = new EventContext(eventHeader.Origin, eventHeader.Origin == relay.PlayerId, cancellation, DimensionId.Invalid);
-        _enqueueReceived ??= queue.Bind<(T, EventContext)>(Dispatch);
-        _enqueueReceived((networkEvent, context));
+        access.Enqueue(gameEvent, new EventContext(header.Origin, header.Origin == relay.PlayerId, cancellation, DimensionId.Invalid));
     }
 
-    private void Dispatch((T Event, EventContext Context) item)
+    public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext? context) where T : struct, INetworkedEvent
     {
-        if (!item.Context.IsCancelled)
+        if (context is { IsCancelled: true })
         {
-            ApplyAndObserve(ref item.Event, item.Context);
+            predictedRaises.RollBackRefused(access.Contract.Code);
             return;
         }
 
-        predictedRaises.RollBackRefused(contract.Code);
-        RunStage(Stage.Rejected, ref item.Event, item.Context);
+        var message = RelayMessage.ToServer(access.Contract.Code, DeliveryMethod.ReliableOrdered);
+        gameEvent.WriteNetwork(message.Writer, in access.Serialization);
+        relay.SendMessage(message);
     }
 }

@@ -9,6 +9,7 @@ using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ConflictResolution;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Systems;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Relay.Server.Sdk.Ecs.Systems;
 using ReadyM.SDK.Attributes;
 using ReadyM.SDK.Client;
@@ -113,6 +114,41 @@ public sealed class LocalGameEventTests
     }
 
     [Fact]
+    public void Each_world_can_enqueue_before_constructing_its_handlers_or_starting_services()
+    {
+        using var relay = new FakeRelay();
+        relay.RegisterShapes(typeof(FakeRelay).Assembly);
+        using var first = World();
+        using var second = World();
+
+        first.Resolve<IGameEvents>().Raise(new LocalBellEvent { Count = 2 });
+        second.Resolve<IGameEvents>().Raise(new LocalBellEvent { Count = 5 });
+        var a = first.Resolve<Bells>();
+        var b = second.Resolve<Bells>();
+        Assert.Empty(a.Heard);
+        Assert.Empty(b.Heard);
+
+        first.Resolve<ModTickSystems>().Tick(0.1f, 0.1f);
+        Assert.Equal(["Check 2", $"Ring 4 from {PlayerId.Server.RawValue}", "Done 4", "Echo 4"], a.Heard);
+        Assert.Empty(b.Heard);
+        second.Resolve<ModTickSystems>().Tick(0.1f, 0.1f);
+        Assert.Equal(["Check 5", $"Ring 10 from {PlayerId.Server.RawValue}", "Done 10", "Echo 10"], b.Heard);
+
+        Container World()
+        {
+            var services = Create();
+            services.RegisterSingleton<IEntityApi>(relay.CreateEntityApi());
+            ServerSdk.Register(services);
+            services.RegisterSingleton<Bells>();
+            services.RegisterSingleton<INetworkTime, Clock>();
+            services.RegisterSingleton<IChangeTrackingStore, StubChangeTracking>();
+            services.RegisterSingleton<ModTickSystems>();
+            ServerSdk.RegisterModDeclarations(services, [typeof(LocalBellEvent).Assembly], new FailOnErrorLogger());
+            return services;
+        }
+    }
+
+    [Fact]
     public void One_server_tick_runs_the_mod_then_its_events_as_author_after_duplicate_scans()
     {
         using var relay = new FakeRelay();
@@ -187,26 +223,48 @@ public sealed class LocalGameEventTests
     public void A_nested_drain_waits_and_an_exception_leaves_the_following_events_in_order()
     {
         var log = new LevelLogger();
-        var queue = new GameEventQueue(log);
-        var heard = new List<string>();
-        var echo = queue.Bind<EchoEvent>(item => heard.Add($"Echo {item.Count}"));
-        var bell = queue.Bind<LocalBellEvent>(item =>
-        {
-            echo(new EchoEvent { Count = item.Count });
-            queue.Drain();
-            heard.Add("Bell");
-            throw new InvalidOperationException("Broken bell");
-        });
+        var queue = new GameEventQueue(log, RpcSide.Client);
+        var registry = new GameEventRegistry(queue, [new LocalGameEventRegistration<EchoEvent>(), new LocalGameEventRegistration<LocalBellEvent>()]);
+        var listener = new BrokenBells(registry);
+        var coordinator = new GameEventCoordinator(queue,
+            [new GameEventHandlerSet<EchoEvent>([listener]), new GameEventHandlerSet<LocalBellEvent>([listener])], []);
+        listener.Coordinator = coordinator;
 
-        bell(new LocalBellEvent { Count = 3 });
-        echo(new EchoEvent { Count = 4 });
-        queue.Drain();
-        Assert.Equal(["Bell", "Echo 4", "Echo 3"], heard);
+        var context = new EventContext(PlayerId.Invalid, true, new EventCancellation(), DimensionId.Invalid);
+        registry.Access<LocalBellEvent>().Enqueue(new LocalBellEvent { Count = 3 }, context);
+        var echo = registry.Access<EchoEvent>();
+        echo.Enqueue(new EchoEvent { Count = 4 }, context);
+        coordinator.Drain();
+        Assert.Equal(["Bell", "Echo 4", "Echo 3"], listener.Heard);
         Assert.Equal(LogLevel.Error, Assert.Single(log.Entries).Level);
 
-        echo(new EchoEvent { Count = 5 });
-        queue.Drain();
-        Assert.Equal(["Bell", "Echo 4", "Echo 3", "Echo 5"], heard);
+        echo.Enqueue(new EchoEvent { Count = 5 }, context);
+        coordinator.Drain();
+        Assert.Equal(["Bell", "Echo 4", "Echo 3", "Echo 5"], listener.Heard);
+    }
+
+    private sealed class BrokenBells(GameEventRegistry registry) : IGameEventHandlers<LocalBellEvent>, IGameEventHandlers<EchoEvent>
+    {
+        public string Mod => "Broken bells";
+        public IReadOnlyList<string> After => [];
+        public List<string> Heard { get; } = [];
+        public GameEventCoordinator Coordinator { private get; set; } = null!;
+
+        public void Run(Stage stage, ref LocalBellEvent gameEvent, EventContext context)
+        {
+            if (stage != Stage.Apply)
+                return;
+            registry.Access<EchoEvent>().Enqueue(new EchoEvent { Count = gameEvent.Count }, context);
+            Coordinator.Drain();
+            Heard.Add("Bell");
+            throw new InvalidOperationException("Broken bell");
+        }
+
+        public void Run(Stage stage, ref EchoEvent gameEvent, EventContext context)
+        {
+            if (stage == Stage.Observe)
+                Heard.Add($"Echo {gameEvent.Count}");
+        }
     }
 
     [Fact]

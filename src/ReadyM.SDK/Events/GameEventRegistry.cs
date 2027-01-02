@@ -1,40 +1,60 @@
+using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
+using ReadyM.Api.Multiplayer.ECS.Managers;
+using ReadyM.Api.Multiplayer.Interning;
+using ReadyM.Api.Multiplayer.Serialization;
 
 namespace ReadyM.SDK.Events;
 
-/// <summary>One coordinator per event type, shared by every mod on this host.</summary>
-internal interface IGameEventCoordinator
+internal interface IGameEventRegistration
 {
-    Type EventType { get; }
+    GameEventAccess Register(GameEventQueue queue);
 }
 
-internal interface IClientGameEventCoordinator<T> : IGameEventCoordinator where T : struct, IGameEvent
+internal sealed class LocalGameEventRegistration<T> : IGameEventRegistration where T : struct, IGameEvent
 {
-    INetworkedEventRaise Raise(T gameEvent, double now);
+    public GameEventAccess Register(GameEventQueue queue) => new GameEventAccess<T>(queue);
 }
 
-/// <summary>
-/// Handlers can inject IGameEvents, so building the raiser must not construct any coordinators.
-/// The host binds the complete table once before starting mod services.
-/// </summary>
-internal sealed class GameEventRoutes
+internal sealed class NetworkedGameEventRegistration<T>(
+    INetworkedEventContract<T> contract, IInternedStringIndex strings, INetworkedEntityManager entities, ILogger logger)
+    : IGameEventRegistration where T : struct, INetworkedEvent
 {
-    private IReadOnlyDictionary<Type, IGameEventCoordinator>? _routes;
-
-    public void Bind(IEnumerable<IGameEventCoordinator> coordinators)
-        => _routes ??= coordinators.ToDictionary(coordinator => coordinator.EventType);
-
-    public IGameEventCoordinator For<T>() where T : struct, IGameEvent
-        => _routes is null
-            ? throw new InvalidOperationException($"Cannot raise {typeof(T).Name} before game events start.")
-            : _routes.TryGetValue(typeof(T), out var coordinator)
-                ? coordinator
-                : throw new InvalidOperationException($"{typeof(T).Name} is not a game event any walked assembly declares.");
+    public GameEventAccess Register(GameEventQueue queue)
+        => new NetworkedGameEventAccess<T>(queue, contract, new NetworkSerializationContext(strings, entities, logger, typeof(T).Name));
 }
 
-internal sealed class GameEventStartup(GameEventRoutes routes, IEnumerable<IGameEventCoordinator> coordinators) : IHostedService
+/// <summary>Handlers can inject IGameEvents because building the queue and declarations constructs no handlers.</summary>
+internal sealed class GameEventRegistry
 {
-    public void OnScopeStart() => routes.Bind(coordinators);
+    private readonly Dictionary<Type, GameEventAccess> _entries = [];
 
-    public void Dispose() { }
+    public GameEventRegistry(GameEventQueue queue, IEnumerable<IGameEventRegistration> registrations)
+    {
+        foreach (var registration in registrations)
+        {
+            var entry = registration.Register(queue);
+            if (_entries.ContainsKey(entry.EventType))
+                throw new InvalidOperationException($"Game event {entry.EventType.FullName} is already registered.");
+
+            _entries.Add(entry.EventType, entry);
+        }
+    }
+
+    public GameEventAccess<T> Access<T>() where T : struct, IGameEvent
+        => _entries.TryGetValue(typeof(T), out var entry)
+            ? (GameEventAccess<T>)entry
+            : throw new InvalidOperationException($"{typeof(T).Name} is not a game event any walked assembly declares.");
+
+    public void Subscribe(IGameEventTransport transport)
+    {
+        foreach (var entry in _entries.Values)
+            entry.Subscribe(transport);
+    }
+}
+
+internal interface IGameEventTransport : IHostedService
+{
+    void Subscribe<T>(NetworkedGameEventAccess<T> access) where T : struct, INetworkedEvent;
+    void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext? context) where T : struct, INetworkedEvent;
 }

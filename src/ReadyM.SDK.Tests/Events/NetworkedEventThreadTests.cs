@@ -1,7 +1,7 @@
 using Friflo.Engine.ECS;
 using LiteNetLib.Utils;
 using ReadyM.Api.Multiplayer.ECS;
-using ReadyM.Api.DI;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
 using ReadyM.Api.Helpers;
@@ -33,15 +33,16 @@ public class NetworkedEventThreadTests : IDisposable
 
     private readonly FakeRpcClient _relay = new();
 
-    private readonly TestContainer _server = new();
-
     // Answers the entity api's lookups for the thread that built it
     private readonly FakeRelay _host = new();
 
     private readonly RpcApi _rpc = new FakeRpcRelay().CreateRpcApi();
 
     private readonly List<string> _ran = [];
-    private readonly GameEventQueue _events = new(new FailOnErrorLogger());
+    private readonly GameEventCoordinator _serverEvents;
+    private readonly GameEventCoordinator _clientEvents;
+    private readonly ClientGameEvents _client;
+    private readonly ServerGameEvents _server;
 
     public NetworkedEventThreadTests()
     {
@@ -54,48 +55,31 @@ public class NetworkedEventThreadTests : IDisposable
         var api = _host.CreateEntityApi();
         var scopes = new ServerEventScopes(api);
 
-        _server.Init();
-        _server.RegisterSingleton<IEntityApi>(api);
-        _server.RegisterSingleton(new ServerNetworkedEventCoordinator<PingEvent>(
-            new PingEventContract(),
-            [new Handlers(_ran)],
-            _rpc,
-            new NetworkedEventEntityReader(api, new FailOnErrorLogger()),
-            new ServerNetworkedEventPolicy(scopes),
-            scopes,
-            new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()),
-            new StubInternedStrings(),
-            new FakeNetworkedEntities(),
-            new FailOnErrorLogger(), _events));
+        var logger = new FailOnErrorLogger();
+        var reader = new NetworkedEventEntityReader(api, logger);
+        var registration = new NetworkedGameEventRegistration<PingEvent>(new PingEventContract(), new StubInternedStrings(),
+            new FakeNetworkedEntities(), logger);
+        var serverQueue = new GameEventQueue(logger, RpcSide.Server);
+        var serverRegistry = new GameEventRegistry(serverQueue, [registration]);
+        _server = new ServerGameEvents(serverRegistry, api, scopes);
+        _serverEvents = new GameEventCoordinator(serverQueue, [new GameEventHandlerSet<PingEvent>([new Handlers(_ran)])],
+            [new ServerGameEventTransport(serverRegistry, _rpc, reader, new ServerNetworkedEventPolicy(scopes), scopes,
+                new ServerNetworkedEventSender(_rpc, new ServerEntities(api), new FakePlayers()))]);
+
+        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger);
+        var clientQueue = new GameEventQueue(logger, RpcSide.Client);
+        var clientRegistry = new GameEventRegistry(clientQueue, [registration]);
+        _client = new ClientGameEvents(clientRegistry, _archetypes, _relay, predictions);
+        _clientEvents = new GameEventCoordinator(clientQueue, [new GameEventHandlerSet<PingEvent>([])],
+            [new ClientGameEventTransport(clientRegistry, _relay, reader, predictions, new PendingActionUpdater<CommandBufferSynced>(null!, logger))]);
     }
 
     public void Dispose()
     {
-        _server.Dispose();
         _rpc.Dispose();
         _host.Dispose();
         _archetypes.Dispose();
     }
-
-    private IGameEvents Client()
-    {
-        var logger = new FailOnErrorLogger();
-        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger);
-        var coordinator = new ClientNetworkedEventCoordinator<PingEvent>(
-            new PingEventContract(), [], _relay, new NetworkedEventEntityReader(_server.Resolve<IEntityApi>(), logger),
-            predictions, new StubInternedStrings(), new FakeNetworkedEntities(), logger, new PendingActionUpdater<CommandBufferSynced>(null!, logger), _events);
-        return new ClientGameEvents(Routes(coordinator), _archetypes);
-    }
-
-    private static GameEventRoutes Routes(params IGameEventCoordinator[] coordinators)
-    {
-        var routes = new GameEventRoutes();
-        routes.Bind(coordinators);
-        return routes;
-    }
-
-    private IServerGameEvents Server()
-        => new ServerGameEvents(Routes(_server.Resolve<ServerNetworkedEventCoordinator<PingEvent>>()), _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -122,17 +106,17 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_client_raise_on_the_ECS_thread_goes_to_the_server()
     {
-        Client().Raise(new PingEvent());
+        _client.Raise(new PingEvent());
 
         Assert.Equal(0, _relay.Sent);
-        _events.Drain();
+        _clientEvents.Drain();
         Assert.Equal(1, _relay.Sent);
     }
 
     [Fact]
     public void A_client_raise_off_the_ECS_thread_is_refused_and_nothing_is_sent()
     {
-        var thrown = Elsewhere(() => Client().Raise(new PingEvent()));
+        var thrown = Elsewhere(() => _client.Raise(new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Equal(0, _relay.Sent);
@@ -141,17 +125,17 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_on_the_ECS_thread_runs_the_event()
     {
-        Server().Raise(new PingEvent());
+        _server.Raise(new PingEvent());
 
         Assert.Empty(_ran);
-        _events.Drain();
+        _serverEvents.Drain();
         Assert.Equal(["Apply"], _ran);
     }
 
     [Fact]
     public void A_server_raise_off_the_ECS_thread_is_refused_and_nothing_runs()
     {
-        var thrown = Elsewhere(() => Server().Raise(new PingEvent()));
+        var thrown = Elsewhere(() => _server.Raise(new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Empty(_ran);
@@ -160,7 +144,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void Raising_as_another_player_off_the_ECS_thread_is_refused_the_same_way()
     {
-        var thrown = Elsewhere(() => Server().RaiseAs(new PlayerId(3), new PingEvent()));
+        var thrown = Elsewhere(() => _server.RaiseAs(new PlayerId(3), new PingEvent()));
 
         AssertRefused(thrown);
         Assert.Empty(_ran);
@@ -169,7 +153,9 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_of_an_event_no_assembly_declares_throws_naming_it()
     {
-        var events = new ServerGameEvents(Routes(), _server.Resolve<IEntityApi>());
+        var api = _host.CreateEntityApi();
+        var registry = new GameEventRegistry(new GameEventQueue(new FailOnErrorLogger(), RpcSide.Server), []);
+        var events = new ServerGameEvents(registry, api, new ServerEventScopes(api));
 
         var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new PingEvent()));
 
@@ -247,5 +233,4 @@ public class NetworkedEventThreadTests : IDisposable
         }
     }
 
-    private sealed class TestContainer : DependencyContainerBase;
 }

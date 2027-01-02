@@ -69,8 +69,6 @@ public class FormerNamesTests
         container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
         container.RegisterModDeclarations([typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
         container.RegisterSingleton<ClientMod>();
-        container.StartHostedServices();
-
         var mod = container.Resolve<ClientMod>();
         var predicted = 0;
         mod.Chime(() => predicted++, () => { });
@@ -78,7 +76,10 @@ public class FormerNamesTests
 
         Assert.Equal(1, predicted);
         Assert.Equal(0, relay.Sent);
-        container.Resolve<GameEventQueue>().Drain();
+        Assert.Equal(0, relay.Subscriptions);
+        container.StartHostedServices();
+        Assert.True(relay.Subscriptions > 0);
+        container.Resolve<GameEventCoordinator>().Drain();
         Assert.Equal(2, relay.Sent);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);
         Assert.Same(container.Resolve<IClientGameEvents>(), mod.Client);
@@ -107,7 +108,7 @@ public class FormerNamesTests
         var mod = container.Resolve<ServerMod>();
         mod.Chime();
         Assert.Empty(chimes.Heard);
-        container.Resolve<GameEventQueue>().Drain();
+        container.Resolve<GameEventCoordinator>().Drain();
 
         Assert.Equal([(1, PlayerId.Server), (2, new PlayerId(5)), (3, PlayerId.Server)], chimes.Heard);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);

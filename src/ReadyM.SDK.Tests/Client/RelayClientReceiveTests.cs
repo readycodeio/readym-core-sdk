@@ -331,11 +331,14 @@ public class RelayClientReceiveTests : IDisposable
     public void An_event_runs_on_the_ecs_thread_and_its_message_is_given_back_once()
     {
         var handlers = new HitEventHandlers();
-        var events = new GameEventQueue(_ecsErrors);
-        using var coordinator = new ClientNetworkedEventCoordinator<HitEvent>(
-            new HitEventContract(_serverRpc), [handlers], _client, null!, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()),
-            new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors, _ecs, events);
-        coordinator.OnScopeStart();
+        var queue = new GameEventQueue(_ecsErrors, RpcSide.Client);
+        var registry = new GameEventRegistry(queue, [new NetworkedGameEventRegistration<HitEvent>(
+            new HitEventContract(_serverRpc), new StubInternedStrings(), new FakeNetworkedEntities(), _clientErrors)]);
+        var logger = new FailOnErrorLogger();
+        using var transport = new ClientGameEventTransport(registry, _client, null!,
+            new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger), _ecs);
+        var events = new GameEventCoordinator(queue, [new GameEventHandlerSet<HitEvent>([handlers])], [transport]);
+        transport.OnScopeStart();
 
         AssertGivenBackOnce(() =>
         {
@@ -718,7 +721,7 @@ public class RelayClientReceiveTests : IDisposable
         => Assert.True(SpinWait.SpinUntil(arrived, Timeout), "The messages did not arrive");
 
     // Not SpinUntil, which may be left while a condition that ticks is still to be checked once more
-    private void TickUntil(Func<bool> done, GameEventQueue? events = null)
+    private void TickUntil(Func<bool> done, GameEventCoordinator? events = null)
     {
         var waited = Stopwatch.StartNew();
         while (!done() && waited.ElapsedMilliseconds < Timeout)

@@ -28,14 +28,14 @@ internal static class DependencyInjectionExtensions
     public static void StartEntityLifecycle(this IDependencyContainer container)
         => container.Resolve<ClientEntityLifecycle>().Start();
 
-    /// <summary>Registers the game events the assemblies declare, with their coordinators.</summary>
+    /// <summary>Registers the game events the assemblies declare, and this side's handlers.</summary>
     // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(this IDependencyContainer container, IEnumerable<Assembly> assemblies, ILogger logger)
     {
         var networkedEvents = new NetworkedEventRegistry(logger);
         networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll(container, RpcSide.Client, new ClientNetworkedEventCoordinatorRegistration());
+        networkedEvents.RegisterAll<ClientGameEventTransport>(container, RpcSide.Client);
     }
 
     /// <summary>The SDK's own declarations on the client, as ServerSdk.Register makes them on the managed mod side.</summary>
@@ -56,10 +56,10 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<PredictionDeltaHooks>();
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
-        container.RegisterSingleton<GameEventQueue>();
+        container.RegisterSingleton<GameEventQueue>(services => new GameEventQueue(services.Resolve<ILogger>(), RpcSide.Client));
         container.RegisterSingleton<ClientGameEventSystem>();
-        container.RegisterSingleton<GameEventRoutes>();
-        container.RegisterSingleton<GameEventStartup>();
+        container.RegisterSingleton<GameEventRegistry>();
+        container.RegisterSingleton<GameEventCoordinator>();
         container.RegisterSingleton<ClientGameEvents>();
         container.RegisterMapping<IGameEvents, ClientGameEvents>();
         container.RegisterMapping<IClientGameEvents, ClientGameEvents>();

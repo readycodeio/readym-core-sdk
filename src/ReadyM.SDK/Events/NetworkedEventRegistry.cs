@@ -15,33 +15,19 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
         ("ReadyM.SDK.Generated.NetworkedEventHandlerDeclarations", "DeclareAll"),
     ];
 
-    private readonly Dictionary<Type, ContractEntry> _contracts = [];
-
-    private readonly Dictionary<Type, HandlersEntry> _handlers = [];
+    private readonly Dictionary<Type, Declaration> _contracts = [];
+    private readonly Dictionary<Type, HandlerDeclaration> _handlers = [];
 
     public void DeclareLocal<T>() where T : struct, IGameEvent
-        => _contracts[typeof(T)] = new ContractEntry
-        {
-            Event = typeof(T),
-            RegisterCoordinator = static (container, registration) => registration.RegisterLocal<T>(container),
-        };
+        => _contracts[typeof(T)] = new LocalDeclaration<T>();
 
     public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent
-        => _contracts[typeof(T)] = new ContractEntry
-        {
-            Event = typeof(T),
-            RegisterCoordinator = (container, registration) => registration.Register(container, contract),
-        };
+        => _contracts[typeof(T)] = new NetworkedDeclaration<T>(contract);
 
     public void AddHandlers<THandlers, T>(RpcSide side)
         where THandlers : class, IGameEventHandlers<T>
         where T : struct, IGameEvent
-        => _handlers[typeof(THandlers)] = new HandlersEntry
-        {
-            Side = side,
-            Event = typeof(T),
-            Register = container => container.RegisterSingleton<IGameEventHandlers<T>, THandlers>(),
-        };
+        => _handlers[typeof(THandlers)] = new HandlerDeclaration<THandlers, T>(side);
 
     /// <summary>Runs the generated declarations of every assembly that has any. Declaring twice is harmless.</summary>
     public void DeclareGenerated(IEnumerable<Assembly> assemblies)
@@ -60,19 +46,24 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
         }
     }
 
-    /// <summary>
-    /// Registers this side's handlers, and a coordinator for every declared event, handled on this side or not.
-    /// </summary>
-    public void RegisterAll(IDependencyContainer container, RpcSide side, INetworkedEventCoordinatorRegistration registration)
+    public void RegisterAll<TTransport>(IDependencyContainer container, RpcSide side)
+        where TTransport : class, IGameEventTransport
     {
         var handlers = _handlers.Values.Where(entry => entry.Side == side).ToList();
-
         foreach (var entry in handlers)
             entry.Register(container);
 
-        // An event declared in an assembly loaded into two contexts gets one coordinator, not one per copy
+        // A mod's Common assembly can be loaded in several contexts.
+        var replicated = false;
         foreach (var copies in _contracts.Values.GroupBy(entry => Identity(entry.Event)))
-            CopyHandledHere(copies, handlers).RegisterCoordinator(container, registration);
+        {
+            var declaration = CopyHandledHere(copies, handlers);
+            declaration.Register(container);
+            replicated |= declaration.Replicated;
+        }
+
+        if (replicated)
+            container.RegisterSingleton<IGameEventTransport, TTransport>();
     }
 
     private bool DeclareGenerated(Assembly assembly)
@@ -93,10 +84,10 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
     }
 
     /// <summary>
-    /// The copy of an event whose type this side's handlers name, so the coordinator and its handlers agree on
+    /// The copy of an event whose type this side's handlers name, so the registry and its handlers agree on
     /// the type. Any copy will do for an event no handler here names.
     /// </summary>
-    private static ContractEntry CopyHandledHere(IEnumerable<ContractEntry> copies, List<HandlersEntry> handlers)
+    private static Declaration CopyHandledHere(IEnumerable<Declaration> copies, List<HandlerDeclaration> handlers)
     {
         var all = copies.ToList();
 
@@ -110,16 +101,45 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
     /// <summary>The same for every copy of one event: its name, and the name of the assembly that declared it.</summary>
     private static string Identity(Type declared) => declared.FullName + ", " + declared.Assembly.GetName().Name;
 
-    private struct ContractEntry
+    private abstract class Declaration(Type type, bool replicated)
     {
-        public Type Event;
-        public Action<IDependencyContainer, INetworkedEventCoordinatorRegistration> RegisterCoordinator;
+        public Type Event => type;
+        public bool Replicated => replicated;
+        public abstract void Register(IDependencyContainer container);
     }
 
-    private struct HandlersEntry
+    private sealed class LocalDeclaration<T>() : Declaration(typeof(T), false) where T : struct, IGameEvent
     {
-        public RpcSide Side;
-        public Type Event;
-        public Action<IDependencyContainer> Register;
+        public override void Register(IDependencyContainer container)
+        {
+            container.RegisterSingleton<IGameEventRegistration, LocalGameEventRegistration<T>>();
+            container.RegisterSingleton<IGameEventHandlerSet, GameEventHandlerSet<T>>();
+        }
+    }
+
+    private sealed class NetworkedDeclaration<T>(INetworkedEventContract<T> contract) : Declaration(typeof(T), true)
+        where T : struct, INetworkedEvent
+    {
+        public override void Register(IDependencyContainer container)
+        {
+            container.RegisterSingleton(contract);
+            container.RegisterSingleton<IGameEventRegistration, NetworkedGameEventRegistration<T>>();
+            container.RegisterSingleton<IGameEventHandlerSet, GameEventHandlerSet<T>>();
+        }
+    }
+
+    private abstract class HandlerDeclaration(Type type, RpcSide side)
+    {
+        public Type Event => type;
+        public RpcSide Side => side;
+        public abstract void Register(IDependencyContainer container);
+    }
+
+    private sealed class HandlerDeclaration<THandlers, T>(RpcSide side) : HandlerDeclaration(typeof(T), side)
+        where THandlers : class, IGameEventHandlers<T>
+        where T : struct, IGameEvent
+    {
+        public override void Register(IDependencyContainer container)
+            => container.RegisterSingleton<IGameEventHandlers<T>, THandlers>();
     }
 }

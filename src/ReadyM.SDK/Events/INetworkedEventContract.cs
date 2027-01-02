@@ -11,7 +11,8 @@ namespace ReadyM.SDK.Events;
 /// <summary>What the Common project generates beside an event struct.</summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface INetworkedEventContract<T> where T : struct, INetworkedEvent
+// RaiseIn<T> checks the optional contract on any game event. Only INetworkedEvent declarations supply one.
+public interface INetworkedEventContract<T> where T : struct, IGameEvent
 {
     /// <summary>This event's code on the wire.</summary>
     RelayMessageCode Code { get; }
