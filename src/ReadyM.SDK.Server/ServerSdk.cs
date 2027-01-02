@@ -32,7 +32,6 @@ internal static class ServerSdk
         // Ticks the updating services, before any mod's system
         services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
 
-        // Starts the services, as the scan's first hosted service, and stops them
         services.RegisterSingleton<ServiceStarter>();
         services.RegisterMapping<IHostedService, ServiceStarter>();
 
@@ -48,6 +47,9 @@ internal static class ServerSdk
         }
 
         // The game event services
+        services.RegisterSingleton<SDK.Events.GameEventQueue>(resolver => new SDK.Events.GameEventQueue(resolver.Resolve<ILogger>(), RpcSide.Server));
+        services.RegisterSingleton<SDK.Events.GameEventRegistry>();
+        services.RegisterSingleton<SDK.Events.GameEventCoordinator>();
         services.RegisterSingleton<SDK.Events.INetworkedEventEntityReader, SDK.Events.NetworkedEventEntityReader>();
         services.RegisterSingleton<Events.ServerEventScopes>();
         services.RegisterSingleton<Events.ServerNetworkedEventPolicy>();
@@ -61,16 +63,16 @@ internal static class ServerSdk
 #pragma warning restore CS0618
     }
 
-    /// <summary>
-    /// The networked events and handlers the walked assemblies declare, the ones the client collects from: one
-    /// coordinator per event, and this side's handlers.
-    /// </summary>
+    /// <summary>Registers the walked assemblies' events and server handlers after collecting mod systems.</summary>
     // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(IDependencyContainer services, IEnumerable<Assembly> assemblies, ILogger logger)
     {
-        var networkedEvents = new SDK.Events.NetworkedEventRegistry(logger);
-        networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll(services, RpcSide.Server, new Events.ServerNetworkedEventCoordinatorRegistration());
+        var declarations = new SDK.Events.GameEventDeclarations(logger);
+        declarations.DeclareGenerated(assemblies);
+        declarations.RegisterAll<Events.ServerGameEventTransport>(services, RpcSide.Server);
+
+        // After the mod entries have registered their systems, still inside server authoring.
+        services.RegisterSingleton<ModSystemBase, ServerGameEventSystem>();
     }
 }

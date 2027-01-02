@@ -6,9 +6,19 @@ using ReadyM.SDK.Server.Entities;
 
 namespace ReadyM.SDK.Server.Events;
 
-/// <summary>Finds the areas and cells a game event names, or that its subject is in.</summary>
+/// <summary>Tracks player connections and finds the areas and cells a server event names or belongs to.</summary>
 internal sealed class ServerEventScopes(IEntityApi api)
 {
+    // A reconnect can keep both the player id and the player entity. Only the connection changes.
+    private readonly Dictionary<PlayerId, long> _connections = [];
+    private long _nextConnection;
+
+    public void PlayerConnected(PlayerId player) => _connections[player] = ++_nextConnection;
+
+    public void PlayerDisconnected(PlayerId player) => _connections.Remove(player);
+
+    public long ConnectionOf(PlayerId player) => _connections.GetValueOrDefault(player);
+
     public bool TryFindArea(FullAreaId id, out Area area) => TryFind(id, out area);
 
     public bool TryFindCell(FullCellId id, out Cell cell) => TryFind(id, out cell);

@@ -1,37 +1,40 @@
-using LiteNetLib;
-using Microsoft.Extensions.Logging;
-using ReadyM.Api.ECS.Worlds;
+using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
-using ReadyM.Api.Multiplayer.ECS.Managers;
-using ReadyM.Api.Multiplayer.Interning;
-using ReadyM.Api.Multiplayer.Serialization;
+using ReadyM.Api.ECS.Worlds;
 using ReadyM.SDK.Events;
 
 namespace ReadyM.SDK.Client.Events;
 
-/// <summary>Sends raised events to the server, which runs their stages and answers.</summary>
-internal sealed class ClientGameEvents(
-    IRpcClient relay, PredictedRaiseRegistry predictedRaises, ArchetypeRegistry archetypes, IInternedStringIndex internedStrings,
-    INetworkedEntityManager entities, ILogger logger)
+/// <summary>Raises an event locally or sends it to the server according to its declaration.</summary>
+internal sealed class ClientGameEvents(GameEventRegistry registry, ArchetypeRegistry archetypes, IRpcClient relay, PredictedRaiseRegistry predictions)
 #pragma warning disable CS0618 // A mod may still ask for them by the former names
-    : IClientGameEvents, IClientNetworkedEvents
+    : IClientGameEvents, IClientNetworkedEvents, INetworkedEventRaise
 #pragma warning restore CS0618
 {
     /// <summary>Set from the client's update, so a prediction can time out while nothing answers it.</summary>
     public double Now { get; set; }
 
-    public INetworkedEventRaise Raise<T>(T networkEvent) where T : struct, INetworkedEvent
+    public INetworkedEventRaise Raise<T>(T gameEvent) where T : struct, IGameEvent
     {
         if (!archetypes.IsOnOwnThread)
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        var message = RelayMessage.ToServer(networkEvent.Code, DeliveryMethod.ReliableOrdered);
-        networkEvent.WriteNetwork(
-            message.Writer, new NetworkSerializationContext(internedStrings, entities, logger, typeof(T).Name));
-        relay.SendMessage(message);
+        var access = registry.Access<T>();
+        if (access.Contract is { } contract)
+        {
+            access.EnqueueSend(gameEvent, relay);
+            return predictions.StartRaise(contract.Code, Now);
+        }
 
-        return predictedRaises.StartRaise(networkEvent.Code, Now);
+        access.Enqueue(gameEvent, new EventContext(relay.PlayerId ?? PlayerId.Invalid, true, new EventCancellation(), DimensionId.Invalid));
+        return this;
     }
 
-    void IGameEvents.Raise<T>(T networkEvent) => Raise(networkEvent);
+    INetworkedEventRaise INetworkedEventRaise.Predicting(Action prediction)
+        => throw new InvalidOperationException("Local events cannot be predicted.");
+
+    INetworkedEventRaise INetworkedEventRaise.Rollback(Action rollback)
+        => throw new InvalidOperationException("Local events cannot be rolled back.");
+
+    void IGameEvents.Raise<T>(T gameEvent) => Raise(gameEvent);
 }

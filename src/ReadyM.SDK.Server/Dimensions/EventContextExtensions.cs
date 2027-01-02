@@ -9,8 +9,8 @@ public static class EventContextExtensions
     extension(in EventContext context)
     {
         /// <summary>
-        /// The dimension the event is in: where its origin is, or its subject's for an event the server raised. Pass it
-        /// to lookups that should see it.
+        /// The event's dimension. A local event uses <see cref="DimensionId.Main"/> unless raised with RaiseIn.
+        /// A replicated event uses the sender's dimension or the one the server resolved for it.
         /// </summary>
         public DimensionId Dimension => context.EventDimension;
     }

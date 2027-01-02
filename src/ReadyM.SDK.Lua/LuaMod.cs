@@ -119,7 +119,7 @@ public sealed class LuaMod : IDisposable
     }
 
     /// <summary>
-    /// Called by the mod's built entry when it registers: handlers for every networked event there is, empty until the
+    /// Called by the mod's built entry when it registers: handlers for every game event there is, empty until the
     /// script adds to them.
     /// </summary>
     /// <typeparam name="TMod">That entry, a type no other mod has.</typeparam>
@@ -430,14 +430,17 @@ public sealed class LuaMod : IDisposable
             throw new ArgumentException("Expected a handler function");
     }
 
-    private Action On(object networkEvent, object stage, object function, LuaTable? options)
+    private Action On(object gameEvent, object stage, object function, LuaTable? options)
     {
         Started(_services);
-        var type = LuaReading.TypeOf(networkEvent, "On");
+        var type = LuaReading.TypeOf(gameEvent, "On");
         if (!_handlers.TryGetValue(type, out var handlers))
-            throw new ArgumentException($"{type.Name} is no networked event");
+            throw new ArgumentException($"{type.Name} is not a game event");
         if (LuaBindings.Unwrap(stage) is not Stage whenToRun || !Enum.IsDefined(whenToRun))
             throw new ArgumentException("On takes a Stage value");
+        if (_client && (whenToRun is Stage.Validate or Stage.Filter
+            || whenToRun == Stage.Rejected && !type.IsAssignableTo(typeof(INetworkedEvent))))
+            throw new ArgumentException($"Stage.{whenToRun} only runs on the server for {type.Name}");
         CheckFunction(function);
         if (options?["After"] is not (null or string))
             throw new ArgumentException("After takes a mod id");

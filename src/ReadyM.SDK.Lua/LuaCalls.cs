@@ -18,10 +18,10 @@ internal static class LuaGenerics
         => Casts.GetValue(type, static to => Bind<Func<EntityHandle, object?>>(nameof(AsShape), to))(handle);
 
     /// <summary>The mod's handlers for one event, in the container.</summary>
-    public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type networkEvent, LuaMod mod)
-        => Bind<Func<IDependencyRegistrar, LuaMod, ILuaEventHandlers>>(nameof(RegisterEventHandlers), networkEvent, typeof(TMod))(services, mod);
+    public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type gameEvent, LuaMod mod)
+        => Bind<Func<IDependencyRegistrar, LuaMod, ILuaEventHandlers>>(nameof(RegisterEventHandlers), gameEvent, typeof(TMod))(services, mod);
 
-    private static ILuaEventHandlers RegisterEventHandlers<T, TMod>(IDependencyRegistrar services, LuaMod mod) where T : struct, INetworkedEvent
+    private static ILuaEventHandlers RegisterEventHandlers<T, TMod>(IDependencyRegistrar services, LuaMod mod) where T : struct, IGameEvent
     {
         var handlers = new LuaEventHandlers<T, TMod>(mod);
         services.RegisterSingleton<IGameEventHandlers<T>, LuaEventHandlers<T, TMod>>(handlers);

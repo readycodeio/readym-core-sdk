@@ -1160,7 +1160,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     {
         var server = Generated(RunServer());
 
-        Assert.Contains("Refused(in networkEvent, ", server);
+        Assert.Contains("Refused(in gameEvent, ", server);
         Assert.Contains("global::Other.Common.HitReject", server);
     }
 
@@ -1232,6 +1232,22 @@ public class NetworkedEventTests(ITestOutputHelper output)
         => Assert.Contains("Other.Scoreboard", Generated(RunClient()));
 
     // -- which machine runs what ----------------------------------------------------------------------
+
+    [Fact]
+    public void A_local_event_can_never_be_rejected_on_the_client()
+        => AssertClientError("NEVT020", """
+            using ReadyM.SDK.Attributes;
+            using ReadyM.SDK.Events;
+            namespace Other.Client;
+            [GameEvent(Replication.None)]
+            public partial struct LocalEvent;
+            [Service]
+            public partial class Eager
+            {
+                [EventHandler(Stage.Rejected)]
+                public void Refused(in LocalEvent e, EventContext ctx) { }
+            }
+            """);
 
     [Fact]
     public void A_validate_handler_in_a_client_project_is_an_error()
@@ -1454,7 +1470,7 @@ public class NetworkedEventTests(ITestOutputHelper output)
     {
         var server = Generated(RunServer());
 
-        Assert.Contains($"public void Run({Attributes}.Stage stage, ref global::Other.Common.HitEvent networkEvent,", server);
+        Assert.Contains($"public void Run({Attributes}.Stage stage, ref global::Other.Common.HitEvent gameEvent,", server);
         Assert.Contains($"case {Attributes}.Stage.Validate:", server);
         Assert.Contains($"case {Attributes}.Stage.Rejected:", server);
     }
@@ -1546,9 +1562,9 @@ public class NetworkedEventTests(ITestOutputHelper output)
                 public void Ring(PlayerId player)
                 {
                     events.Raise(new GongEvent { Hour = 1 });
-                    _passedOn.Raise(networkEvent: new GongEvent { Hour = 2 });
-                    server.RaiseAs(player, networkEvent: new ShoutEvent { Volume = 1 });
-                    server.RaiseIn(DimensionId.Main, networkEvent: new GongEvent { Hour = 3 });
+                    _passedOn.Raise(gameEvent: new GongEvent { Hour = 2 });
+                    server.RaiseAs(player, gameEvent: new ShoutEvent { Volume = 1 });
+                    server.RaiseIn(DimensionId.Main, gameEvent: new GongEvent { Hour = 3 });
                 }
                 [EventHandler(Stage.Validate)]
                 public void Check(in HitEvent e, EventContext ctx) => ctx.Cancel(HitReject.OutOfRange);
@@ -1569,8 +1585,8 @@ public class NetworkedEventTests(ITestOutputHelper output)
                 public void Shout()
                 {
                     events.Raise(new ShoutEvent { Volume = 1 });
-                    _passedOn.Raise(networkEvent: new ShoutEvent { Volume = 2 });
-                    _last = client.Raise(networkEvent: new ShoutEvent { Volume = 3 }).Predicting(() => { }).Rollback(() => { });
+                    _passedOn.Raise(gameEvent: new ShoutEvent { Volume = 2 });
+                    _last = client.Raise(gameEvent: new ShoutEvent { Volume = 3 }).Predicting(() => { }).Rollback(() => { });
                 }
                 [EventHandler(Stage.Rejected)]
                 public void Refused(in HitEvent e, HitReject reason, EventContext ctx) => _last = null;

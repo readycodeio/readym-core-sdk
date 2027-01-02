@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Relay.Server.Sdk.Interop;
 using ReadyM.SDK.Attributes;
@@ -134,13 +135,19 @@ public sealed class ThrowingModServerTests : IDisposable
         var api = _world.CreateEntityApi();
         using var rpc = _rpc.CreateRpcApi();
         var scopes = new ServerEventScopes(api);
+        scopes.PlayerConnected(Somebody);
         var listener = new ShoutListener();
 
-        new ServerNetworkedEventCoordinator<ShoutEvent>(
-            new ShoutEventContract(), [new ShoutEventHandlers(new ShoutBreaker(), listener, _log)], rpc,
-            new NetworkedEventEntityReader(api, new FailOnErrorLogger()), new ServerNetworkedEventPolicy(scopes), scopes,
-            new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()), new StubInternedStrings(),
-            new FakeNetworkedEntities(), new FailOnErrorLogger()).Raise(new ShoutEvent { ThrowsAt = throwsAt }, Somebody);
+        var logger = new FailOnErrorLogger();
+        var queue = new GameEventQueue(logger, RpcSide.Server);
+        var registry = new GameEventRegistry(queue, [new NetworkedGameEventRegistration<ShoutEvent>(
+            new ShoutEventContract(), new StubInternedStrings(), new FakeNetworkedEntities(), logger)]);
+        using var transport = new ServerGameEventTransport(registry, rpc, new NetworkedEventEntityReader(api, logger),
+            new ServerNetworkedEventPolicy(scopes), scopes, new ServerNetworkedEventSender(rpc, new ServerEntities(api), new FakePlayers()));
+        var handlers = new ShoutEventHandlers(new ShoutBreaker(), listener, _log);
+        var events = new GameEventCoordinator(queue, [new GameEventHandlerSet<ShoutEvent>([handlers])], [transport]);
+        new ServerGameEvents(registry, api, scopes).RaiseAs(Somebody, new ShoutEvent { ThrowsAt = throwsAt });
+        events.Drain();
 
         return listener;
     }

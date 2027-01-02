@@ -15,7 +15,9 @@ using ReadyM.SDK.Archetypes;
 using ReadyM.SDK.Client;
 using ReadyM.SDK.Client.Entities;
 using ReadyM.SDK.Client.Mapping;
+using ReadyM.SDK.Client.Systems;
 using ReadyM.SDK.Entities;
+using ReadyM.SDK.Events;
 using ReadyM.SDK.TestHarness;
 using ReadyM.SDK.Tests.Client;
 
@@ -68,6 +70,10 @@ internal sealed class SharedWorld : IDisposable
     }
 
     public LevelLogger Log { get; } = new();
+
+    public ArchetypeRegistry Archetypes => _archetypes;
+
+    public void AddEvents(GameEventCoordinator events) => _frames.Add(new ClientGameEventSystem(events));
 
     public IEntities Entities { get; }
 

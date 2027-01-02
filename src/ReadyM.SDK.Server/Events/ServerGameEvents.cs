@@ -5,42 +5,54 @@ using ReadyM.SDK.Server.Entities;
 
 namespace ReadyM.SDK.Server.Events;
 
-/// <summary>
-/// Raises events from server code, running their stages here and now, through each event's coordinator, all handed in,
-/// so it holds no container to look one up in (every coordinator is a hosted service, already built by then).
-/// </summary>
-internal sealed class ServerGameEvents(IEnumerable<IServerNetworkedEventCoordinator> coordinators, IEntityApi entityApi)
+/// <summary>Checks server raises synchronously and queues them in the resolved dimension.</summary>
+internal sealed class ServerGameEvents(GameEventRegistry registry, IEntityApi entityApi, ServerEventScopes scopes)
 #pragma warning disable CS0618 // A mod may still ask for them by the former names
     : IServerGameEvents, IServerNetworkedEvents
 #pragma warning restore CS0618
 {
-    // Each event's coordinator by its event type, built once at construction, as EntityHandlerRegistry builds its tables
-    private readonly Dictionary<Type, IServerNetworkedEventCoordinator> _coordinators = coordinators.ToDictionary(coordinator => coordinator.EventType);
+    public void Raise<T>(T gameEvent) where T : struct, IGameEvent
+        => RaiseAs(PlayerId.Server, gameEvent);
 
-    public void Raise<T>(T networkEvent) where T : struct, INetworkedEvent
-        => RaiseAs(PlayerId.Server, networkEvent);
+    public void RaiseAs<T>(PlayerId origin, T gameEvent) where T : struct, IGameEvent
+        => Enqueue(gameEvent, origin, null);
 
-    public void RaiseAs<T>(PlayerId origin, T networkEvent) where T : struct, INetworkedEvent
+    public void RaiseIn<T>(DimensionId dimension, T gameEvent) where T : struct, IGameEvent
+        => Enqueue(gameEvent, PlayerId.Server, dimension);
+
+    private void Enqueue<T>(T gameEvent, PlayerId origin, DimensionId? dimension) where T : struct, IGameEvent
     {
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        Coordinator<T>().Raise(networkEvent, origin);
+        var access = registry.Access<T>();
+        var resolved = dimension ?? DimensionId.Main;
+        if (access.Contract is { } contract)
+        {
+            var subject = contract.Subject(in gameEvent) is { } entity ? scopes.DimensionOf(entity) : (DimensionId?)null;
+            if (dimension is { } requested)
+            {
+                if (subject.HasValue && subject.Value != requested)
+                    throw new ArgumentException(
+                        $"{typeof(T).Name} was raised in {requested}, but its subject is in {subject}.", nameof(dimension));
+
+                if (contract.TryArea(in gameEvent, out var area) && area.Dimension != requested
+                    || contract.TryCell(in gameEvent, out var cell) && cell.Dimension != requested)
+                    throw new ArgumentException(
+                        $"{typeof(T).Name} was raised in {requested}, but names a place in another dimension.", nameof(dimension));
+            }
+            else
+            {
+                resolved = subject ?? (contract.TryArea(in gameEvent, out var area) ? area.Dimension
+                    : contract.TryCell(in gameEvent, out var cell) ? cell.Dimension : DimensionId.Main);
+            }
+        }
+
+        access.Enqueue(gameEvent, new EventContext(origin, false, new EventCancellation(), resolved)
+        {
+            OriginConnection = origin == PlayerId.Server || access.Contract is null ? 0 : scopes.ConnectionOf(origin),
+        });
     }
-
-    public void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, INetworkedEvent
-    {
-        if (!IsOnWorldThread())
-            throw new EventRaisedOffEcsThreadException(typeof(T));
-
-        Coordinator<T>().RaiseIn(networkEvent, PlayerId.Server, dimension);
-    }
-
-    // The event's coordinator; an event no walked assembly declares throws, naming it
-    private ServerNetworkedEventCoordinator<T> Coordinator<T>() where T : struct, INetworkedEvent
-        => _coordinators.TryGetValue(typeof(T), out var coordinator)
-            ? (ServerNetworkedEventCoordinator<T>)coordinator
-            : throw new InvalidOperationException($"{typeof(T).Name} is not a networked event any walked assembly declares.");
 
     private bool IsOnWorldThread()
         => entityApi is ModServerEntityApi server

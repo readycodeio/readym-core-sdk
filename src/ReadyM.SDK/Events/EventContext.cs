@@ -15,10 +15,13 @@ public readonly struct EventContext
     }
 
     /// <summary>
-    /// On the server, the dimension the event is in: where its origin is, or its subject's for an event the server
-    /// raised. The server SDK exposes it; a client is in one dimension, never sees it and passes Invalid.
+    /// A local server event uses the main dimension unless RaiseIn specified another. A replicated event
+    /// uses the sender's dimension or the one the server resolved for it. Clients pass Invalid.
     /// </summary>
     internal DimensionId EventDimension { get; }
+
+    /// <summary>The server's connection at receipt or RaiseAs, for a possible refusal. Zero means no connection.</summary>
+    internal long OriginConnection { get; init; }
 
     /// <summary>Who raised it: a player, or <see cref="PlayerId.Server"/>.</summary>
     public PlayerId Origin { get; }
@@ -42,11 +45,11 @@ public readonly struct EventContext
     internal EventCancellation Cancellation { get; }
 
     /// <summary>
-    /// Cancels the event, with a reason of the type its declaration named. Every later stage is skipped and the
-    /// reason reaches the origin.
+    /// Cancels the event with a reason of the type its declaration named. Rejected runs instead of Apply and Observe.
+    /// For a replicated event the reason reaches the origin.
     /// </summary>
     public void Cancel<TReason>(TReason reason) => Cancellation.Cancel(reason);
 
-    /// <summary>Cancels the event without a reason. Every later stage is skipped.</summary>
+    /// <summary>Cancels the event without a reason. Rejected runs instead of Apply and Observe.</summary>
     public void Cancel() => Cancellation.Cancel(null);
 }

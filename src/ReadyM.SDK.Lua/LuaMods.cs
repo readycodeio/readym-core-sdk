@@ -122,14 +122,14 @@ public sealed class LuaMods : IDisposable
             mod.Bind(shape);
     }
 
-    /// <summary>Every networked event of the SDK's and of the mods', once all of them are loaded.</summary>
+    /// <summary>Every game event of the SDK's and of the mods', once all of them are loaded.</summary>
     internal IEnumerable<Type> GameEvents()
     {
-        var sdk = typeof(INetworkedEvent).Assembly;
+        var sdk = typeof(IGameEvent).Assembly;
         return _assemblies
             .Where(assembly => assembly == sdk || assembly.GetReferencedAssemblies().Any(reference => reference.Name == sdk.GetName().Name))
             .SelectMany(AllTypes)
-            .Where(type => type is { IsValueType: true, IsGenericTypeDefinition: false } && type.IsAssignableTo(typeof(INetworkedEvent)));
+            .Where(type => type is { IsValueType: true, IsGenericTypeDefinition: false } && type.IsAssignableTo(typeof(IGameEvent)));
     }
 
     private static IEnumerable<Type> AllTypes(Assembly assembly)

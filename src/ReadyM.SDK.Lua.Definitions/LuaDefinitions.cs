@@ -84,7 +84,7 @@ internal sealed class LuaDefinitions
 
         _output.AppendLine("---@class __ReadyMGameHandlers");
         foreach (var (name, type) in sdk.Types)
-            if (type.TypeKind == TypeKind.Struct && type.AllInterfaces.Any(i => i.Name == "INetworkedEvent"))
+            if (type.TypeKind == TypeKind.Struct && type.AllInterfaces.Any(i => i.Name == "IGameEvent"))
                 Field($"[{Token(name)}]", $"fun(stage:Stage, handler:fun(event:{name}, context:EventContext), options?:__ReadyMEventOptions):fun()");
         _output.AppendLine();
 

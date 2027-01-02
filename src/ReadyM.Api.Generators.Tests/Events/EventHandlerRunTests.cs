@@ -13,6 +13,8 @@ public sealed class EventHandlerRunTests(ITestOutputHelper output)
         public partial struct RungEvent { public partial int Times { get; set; } }
         [GameEvent(Replication.Anyone, Scope = EventScope.Server, Reject = typeof(Why))]
         public partial struct TornEvent { public partial int Times { get; set; } }
+        [GameEvent(Replication.None)]
+        public partial struct LocalEvent { public partial int Times { get; set; } }
         """;
 
     private const string Usings = """
@@ -46,7 +48,7 @@ public sealed class EventHandlerRunTests(ITestOutputHelper output)
             }
 
             public static EventCancellation Stage<T>(IGameEventHandlers<T> handlers, Stage stage, ref T raised, string throws = "", EventCancellation? cancellation = null, bool raising = false)
-                where T : struct, INetworkedEvent
+                where T : struct, IGameEvent
             {
                 cancellation ??= new EventCancellation();
                 Throws = throws;
@@ -61,10 +63,29 @@ public sealed class EventHandlerRunTests(ITestOutputHelper output)
         internal sealed class Registry : INetworkedEventRegistry
         {
             public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent { }
-            public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, INetworkedEvent
+            public void DeclareLocal<T>() where T : struct, IGameEvent { }
+            public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, IGameEvent
                 => Runner.Said.Add($"{typeof(THandlers).Name} for {typeof(T).Name} on {side}");
         }
         """;
+
+    [Fact]
+    public void Local_rejections_need_no_wire_reason()
+    {
+        var said = Run(ModSide.Server, """
+            [Service] public sealed partial class Bell
+            {
+                [EventHandler(Stage.Rejected)] public void Quiet(in LocalEvent e) => Runner.Ran("Quiet");
+                [EventHandler(Stage.Rejected)] public void Tell(in LocalEvent e, EventContext context) => Runner.Ran($"By {context.CancelledBy}");
+            }
+            """, """
+                var bell = new ReadyM.SDK.Tests.Generated.LocalEventHandlers(new Bell(), log);
+                var raised = new LocalEvent();
+                Runner.Stage(bell, Stage.Rejected, ref raised, cancellation: EventCancellation.Cancelled("rules", null));
+            """);
+
+        Assert.Equal(["LocalEventHandlers for LocalEvent on Server", "LocalEvent Rejected", "  Quiet", "  By rules", "  cancelled: no reason"], said);
+    }
 
     [Fact]
     public void Every_handler_of_a_server_mod_runs_in_its_stage()

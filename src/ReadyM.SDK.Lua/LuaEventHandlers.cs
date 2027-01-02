@@ -12,7 +12,7 @@ internal interface ILuaEventHandlers
 
 /// <summary>One handler group per event and mod. A running stage keeps its original snapshot.</summary>
 internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : IGameEventHandlers<T>, ILuaEventHandlers, IChangingEventOrder
-    where T : struct, INetworkedEvent
+    where T : struct, IGameEvent
 {
     private sealed class Registration(object function, string? after, bool skipOnRaisingClient)
     {
@@ -65,7 +65,7 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : IGameEventHandlers
             Reorder();
     }
 
-    public void Run(Stage stage, ref T networkEvent, EventContext context)
+    public void Run(Stage stage, ref T gameEvent, EventContext context)
     {
         foreach (var row in _stages[(int)stage])
         {
@@ -75,12 +75,12 @@ internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : IGameEventHandlers
             {
                 if (stage == Stage.Filter)
                 {
-                    using var view = new LuaEventView<T>(mod.Bindings, networkEvent);
+                    using var view = new LuaEventView<T>(mod.Bindings, gameEvent);
                     if (!mod.InvokeHandler(row.Function, view, Neo.IronLua.LuaArgument.ByValue(context).Value))
                         return;
-                    networkEvent = view.Result;
+                    gameEvent = view.Result;
                 }
-                else if (!mod.InvokeHandler(row.Function, Neo.IronLua.LuaArgument.ByValue(networkEvent).Value,
+                else if (!mod.InvokeHandler(row.Function, Neo.IronLua.LuaArgument.ByValue(gameEvent).Value,
                     Neo.IronLua.LuaArgument.ByValue(context).Value))
                     return;
             }

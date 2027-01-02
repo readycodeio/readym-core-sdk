@@ -3,6 +3,13 @@ namespace ReadyM.SDK.Events;
 /// <summary>Allows raising game events.</summary>
 public interface IGameEvents
 {
-    /// <summary>Raises the event. The origin is this client, or the server.</summary>
-    void Raise<T>(T networkEvent) where T : struct, INetworkedEvent;
+    /// <summary>
+    /// Queues a copy on the ECS thread. An event declared with <c>Replication.None</c> stays on
+    /// this host. Only the server runs Validate and Filter. Both sides run Apply and Observe on acceptance.
+    /// </summary>
+    /// <remarks>
+    /// Handlers and sends run after client receive or after server mod updates. A handler's own raises
+    /// join the tail of the same queue, after events already waiting, and run in the same pass.
+    /// </remarks>
+    void Raise<T>(T gameEvent) where T : struct, IGameEvent;
 }

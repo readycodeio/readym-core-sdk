@@ -4,6 +4,10 @@ using ReadyM.SDK.Events;
 namespace ReadyM.SDK.Server.Events;
 
 /// <summary>Allows raising game events from the server, as a player or in a dimension too.</summary>
+/// <remarks>
+/// Local events use <see cref="DimensionId.Main"/> for both Raise and RaiseAs.
+/// Use RaiseIn to supply another dimension. Handlers and sends run after server mod updates.
+/// </remarks>
 public interface IServerGameEvents : IGameEvents
 {
     /// <summary>
@@ -14,13 +18,13 @@ public interface IServerGameEvents : IGameEvents
     /// Useful for implementing server-side bots or AI that act on behalf of a player,
     /// or for a server-side mod that wants to raise an event as though it came from a player.
     /// </remarks>
-    void RaiseAs<T>(PlayerId origin, T networkEvent) where T : struct, INetworkedEvent;
+    void RaiseAs<T>(PlayerId origin, T gameEvent) where T : struct, IGameEvent;
 
     /// <summary>
     /// Raises it from the server in <paramref name="dimension"/>, for an event with no subject, which
     /// <see cref="IGameEvents.Raise{T}"/> puts in the main dimension. An area or cell the event names by id is
     /// that dimension's.
     /// </summary>
-    /// <exception cref="System.ArgumentException">The event's subject is in another dimension.</exception>
-    void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, INetworkedEvent;
+    /// <exception cref="System.ArgumentException">A replicated event names a subject or place in another dimension.</exception>
+    void RaiseIn<T>(DimensionId dimension, T gameEvent) where T : struct, IGameEvent;
 }

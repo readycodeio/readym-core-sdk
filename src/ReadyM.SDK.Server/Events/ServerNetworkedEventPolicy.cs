@@ -8,6 +8,7 @@ namespace ReadyM.SDK.Server.Events;
 /// <summary>Decides whether a player may raise an event, before any handler runs.</summary>
 internal sealed class ServerNetworkedEventPolicy(ServerEventScopes scopes)
 {
+    /// <param name="replication">The event's declared rule for who may raise it.</param>
     /// <param name="subject">The entity the event marks <c>[Subject]</c>, or null.</param>
     /// <param name="area">The area the event marks <c>[Area]</c>, or null.</param>
     /// <param name="cell">The cell the event marks <c>[Cell]</c>, or null.</param>

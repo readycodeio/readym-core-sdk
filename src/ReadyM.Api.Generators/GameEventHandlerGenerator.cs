@@ -109,7 +109,7 @@ namespace {mod}.Generated;
             Report(context, location, "NEVT010", "Only a filter may change an event",
                 $"'{name}' takes the event by ref at Stage.{handler.Stage}. Only Stage.Filter may change it; the rest take it by in.");
 
-        if (handler.Stage == Stage.Rejected)
+        if (handler.Stage == Stage.Rejected && (!handler.IsLocal || handler.ReasonType is not null))
         {
             if (handler.RejectType is null)
                 Report(context, location, "NEVT012", "Nothing to reject with",
@@ -123,9 +123,9 @@ namespace {mod}.Generated;
             Report(context, location, "NEVT013", "Nothing to skip",
                 $"'{name}' sets SkipOnRaisingClient at Stage.{handler.Stage}. Only an Apply has an effect the raising client already had, so only an Apply can be skipped.");
 
-        if (!onServer && handler.Stage is Stage.Validate or Stage.Filter)
+        if (!onServer && (handler.Stage is Stage.Validate or Stage.Filter || handler.IsLocal && handler.Stage == Stage.Rejected))
             Report(context, location, "NEVT020", "Stage cannot run here",
-                $"'{name}' handles Stage.{handler.Stage}, which always runs on the server, in a client project where it would never fire.");
+                $"'{name}' handles Stage.{handler.Stage} for '{handler.Event.Name}', which only runs on the server for this event.");
     }
 
     private static void EmitHandlers(
@@ -156,7 +156,7 @@ namespace {mod}.Generated;
     public global::System.Collections.Generic.IReadOnlyList<string> After { get; }
         = [{{string.Join(", ", after)}}];
 
-    public void Run({{StageEnum}} stage, ref {{type}} networkEvent, {{EventsNamespace}}.EventContext context)
+    public void Run({{StageEnum}} stage, ref {{type}} gameEvent, {{EventsNamespace}}.EventContext context)
     {
         switch (stage)
         {
@@ -266,7 +266,7 @@ namespace {mod}.Generated;
 namespace ReadyM.SDK.Generated;
 
 /// <exclude/>
-/// <summary>Declares this mod's networked event handlers.</summary>
+/// <summary>Declares this mod's game event handlers.</summary>
 [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
 public static class NetworkedEventHandlerDeclarations
 {
@@ -296,7 +296,7 @@ public static class NetworkedEventHandlerDeclarations
 
     private static string Arguments(Handler handler, int index)
     {
-        var self = handler.TakesEventByRef ? "ref networkEvent" : "in networkEvent";
+        var self = handler.TakesEventByRef ? "ref gameEvent" : "in gameEvent";
 
         if (handler.Stage == Stage.Rejected && handler.ReasonType is not null)
             self += $", reason{index}";
@@ -304,8 +304,9 @@ public static class NetworkedEventHandlerDeclarations
         return handler.TakesContext ? $"{self}, context" : self;
     }
 
+    // A service named GameEvent or Context must not share a name with Run's parameters.
     private static string FieldName(ISymbol owner, List<ISymbol?> owners)
-        => char.ToLowerInvariant(owner.Name[0]) + owner.Name.Substring(1) + Apart(owner, owners);
+        => $"handler{owners.FindIndex(other => SymbolEqualityComparer.Default.Equals(other, owner))}{owner.Name}";
 
     private static string NameOf(ISymbol declared, List<IGrouping<ISymbol?, Handler>> byEvent)
         => declared.Name + Apart(declared, [.. byEvent.Select(group => group.Key)]);
@@ -356,6 +357,8 @@ public static class NetworkedEventHandlerDeclarations
 
         public INamedTypeSymbol? RejectType { get; private set; }
 
+        public bool IsLocal { get; private set; }
+
         public INamedTypeSymbol? ReasonType { get; private set; }
 
         public bool TakesEventByRef { get; private set; }
@@ -376,7 +379,7 @@ public static class NetworkedEventHandlerDeclarations
                 ? (Stage)System.Convert.ToInt32(attribute.ConstructorArguments[0].Value)
                 : Stage.Observe;
 
-            var reason = method.Parameters.Length > 1
+            var reason = method.Parameters.Length > 1 && method.Parameters[1].Type.Name != "EventContext"
                 ? method.Parameters[1].Type as INamedTypeSymbol
                 : null;
 
@@ -386,6 +389,8 @@ public static class NetworkedEventHandlerDeclarations
                 SkipOnRaisingClient = NamedArgument(attribute, "SkipOnRaisingClient") is true,
                 After = NamedArgument(attribute, "After") as string,
                 Event = declared,
+                IsLocal = declaration.ConstructorArguments.Length == 1
+                    && AttributeUtils.EnumMemberName(declaration.ConstructorArguments[0]) == "None",
                 RejectType = declaration.NamedArguments
                     .FirstOrDefault(n => n.Key == "Reject").Value.Value as INamedTypeSymbol,
                 ReasonType = stage == Stage.Rejected ? reason : null,

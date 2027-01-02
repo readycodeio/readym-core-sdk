@@ -3,8 +3,10 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
+using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Managers;
 using ReadyM.Api.Multiplayer.Interning;
 using ReadyM.Relay.Server.Sdk.Players;
@@ -45,7 +47,7 @@ public class FormerNamesTests
         public void Chime()
         {
             Shared.Raise(new ChimeEvent { Hour = 1 });
-            server.RaiseAs(new PlayerId(5), networkEvent: new ChimeEvent { Hour = 2 });
+            server.RaiseAs(new PlayerId(5), gameEvent: new ChimeEvent { Hour = 2 });
             server.RaiseIn(DimensionId.Main, new ChimeEvent { Hour = 3 });
         }
     }
@@ -61,7 +63,17 @@ public class FormerNamesTests
         container.RegisterSingleton<IRpcClient>(relay);
         container.RegisterSingleton(archetypes);
         container.RegisterSdk();
+        using var host = new FakeRelay();
+        host.RegisterShapes(typeof(FakeRelay).Assembly);
+        container.RegisterSingleton<INetworkedEventEntityReader>(new NetworkedEventEntityReader(host.CreateEntityApi(), new FailOnErrorLogger()), replace: true);
+        container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
+        container.RegisterModDeclarations([typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
         container.RegisterSingleton<ClientMod>();
+        var entry = container.Resolve<GameEventRegistry>().Access<ChimeEvent>();
+        Assert.NotNull(entry.Contract);
+        Assert.Equal(0, relay.Subscriptions);
+        container.StartHostedServices();
+        Assert.True(relay.Subscriptions > 0);
 
         var mod = container.Resolve<ClientMod>();
         var predicted = 0;
@@ -69,6 +81,8 @@ public class FormerNamesTests
         mod.Shared.Raise(new ChimeEvent { Hour = 4 });
 
         Assert.Equal(1, predicted);
+        Assert.Equal(0, relay.Sent);
+        container.Resolve<GameEventCoordinator>().Drain();
         Assert.Equal(2, relay.Sent);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);
         Assert.Same(container.Resolve<IClientGameEvents>(), mod.Client);
@@ -89,11 +103,15 @@ public class FormerNamesTests
         container.RegisterSingleton<IPlayers>(new FakePlayers());
         ServerSdk.Register(container);
         ServerSdk.RegisterModDeclarations(container, [typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
+        ServerSdk.RegisterModDeclarations(container, [typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
         container.RegisterSingleton<IGameEventHandlers<ChimeEvent>>(chimes);
         container.RegisterSingleton<ServerMod>();
+        container.StartHostedServices();
 
         var mod = container.Resolve<ServerMod>();
         mod.Chime();
+        Assert.Empty(chimes.Heard);
+        container.Resolve<GameEventCoordinator>().Drain();
 
         Assert.Equal([(1, PlayerId.Server), (2, new PlayerId(5)), (3, PlayerId.Server)], chimes.Heard);
         Assert.Same(container.Resolve<IGameEvents>(), mod.Shared);
@@ -120,10 +138,10 @@ public class FormerNamesTests
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref ChimeEvent networkEvent, EventContext context)
+        public void Run(Stage stage, ref ChimeEvent gameEvent, EventContext context)
         {
             if (stage == Stage.Apply)
-                Heard.Add((networkEvent.Hour, context.Origin));
+                Heard.Add((gameEvent.Hour, context.Origin));
         }
     }
 

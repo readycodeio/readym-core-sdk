@@ -17,7 +17,7 @@ namespace ReadyM.SDK.Tests.Events;
 public class NetworkedEventOrderingTests
 {
     private static List<string> Sorted(params (string Mod, string[] After)[] mods)
-        => GameEventCoordinatorBase<TickEvent>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
+        => GameEventHandlerSet<TickEvent>.SortByAfter([.. mods.Select(m => new Handlers(m.Mod, m.After))])
             .Select(handlers => handlers.Mod)
             .ToList();
 
