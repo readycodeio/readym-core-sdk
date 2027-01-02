@@ -8,6 +8,8 @@ using ReadyM.Api.Helpers;
 using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS.Components;
+using ReadyM.Api.Multiplayer.ECS.Values;
 using ReadyM.Api.Multiplayer.Protocol;
 using ReadyM.Api.Multiplayer.Protocol.Enums;
 using ReadyM.Api.Multiplayer.Serialization;
@@ -139,6 +141,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     // No shape is created here, so the harness's own assembly, which declares none, is enough
     public NetworkedEventCoordinatorTests()
     {
+        _world.RegisterIndexed<MetadataComponent, NetworkId>();
         _world.RegisterShapes(typeof(FakeRelay).Assembly);
         _ecs.SetThread(Thread.CurrentThread);
     }
@@ -233,7 +236,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var late = new Handlers("Late", _ran) { Refuses = (stage, null) };
 
         var thrown = Assert.Throws<InvalidOperationException>(
-            () => OnServer(late).Dispatch(default, PlayerId.Server, checkPolicy: false, DimensionId.Main));
+            () => OnServer(late).Dispatch(default, PlayerId.Server, allowed: true, DimensionId.Main));
 
         Assert.Contains($"Stage.{stage}", thrown.Message);
         Assert.Contains("Validate", thrown.Message);
@@ -247,7 +250,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
         var late = new Handlers("Late", _ran) { Refuses = (Stage.Rejected, null) };
 
         var thrown = Assert.Throws<InvalidOperationException>(
-            () => OnServer(refuser, late).Dispatch(default, PlayerId.Server, checkPolicy: false, DimensionId.Main));
+            () => OnServer(refuser, late).Dispatch(default, PlayerId.Server, allowed: true, DimensionId.Main));
 
         Assert.Contains("Stage.Rejected", thrown.Message);
     }
@@ -431,8 +434,43 @@ public class NetworkedEventCoordinatorTests : IDisposable
 
     // -- the policy ------------------------------------------------------------------------------------
 
+    private void ReceiveFromPlayer(params Handlers[] mods)
+    {
+        var server = OnServer(Replication.ServerAuthoritative, mods);
+        server.OnScopeStart();
+        var body = new NetDataWriter();
+        body.Put(0);
+        _rpc.Deliver(Wire, Somebody, body, DimensionId.Main);
+        _events.Drain();
+    }
+
     [Fact]
-    public void A_message_is_copied_before_return_and_checked_with_its_sender_and_dimension_later()
+    public void The_owner_at_receipt_can_raise_and_the_future_owner_cannot()
+    {
+        var entity = _world.Create(typeof(MetadataComponent));
+        _world.Set(entity, new MetadataComponent { Owner = Somebody });
+        var subject = new EntityHandle(entity, _world.CreateEntityApi());
+        var mod = new Handlers("A", _ran);
+        var server = OnServer(new Contract(EventScope.Server, Replication.OwnershipBased, subject), mod);
+        server.OnScopeStart();
+        var body = new NetDataWriter();
+        body.Put(1);
+        _rpc.Deliver(Wire, Somebody, body, DimensionId.Main);
+        body.Reset();
+        body.Put(2);
+        _rpc.Deliver(Wire, Me, body, DimensionId.Main);
+
+        _world.Set(entity, new MetadataComponent { Owner = Me });
+        Assert.Empty(_ran);
+        Assert.Empty(_rpc.Sent);
+        _events.Drain();
+        Assert.Equal(["A:Validate:1", "A:Filter:1", "A:Apply:1", "A:Observe:1", "A:Rejected:2"], _ran);
+        Assert.Equal("policy", mod.Rejection.CancelledBy);
+        Assert.Equal(Me, Assert.Single(_rpc.Sent).Player);
+    }
+
+    [Fact]
+    public void A_message_is_copied_before_return_and_dispatched_with_its_sender_and_dimension_later()
     {
         var mod = new Handlers("A", _ran);
         var server = OnServer(Replication.ServerAuthoritative, mod);
@@ -458,8 +496,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_client_that_may_not_raise_it_gets_no_stage_but_rejected()
     {
-        OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran), new Handlers("B", _ran))
-            .Dispatch(default, Somebody, checkPolicy: true, DimensionId.Main);
+        ReceiveFromPlayer(new Handlers("A", _ran), new Handlers("B", _ran));
 
         Assert.Equal(["A:Rejected:0", "B:Rejected:0"], _ran);
     }
@@ -570,7 +607,7 @@ public class NetworkedEventCoordinatorTests : IDisposable
     [Fact]
     public void A_refusal_is_sent_to_the_origin()
     {
-        OnServer(Replication.ServerAuthoritative, new Handlers("A", _ran)).Dispatch(default, Somebody, checkPolicy: true, DimensionId.Main);
+        ReceiveFromPlayer(new Handlers("A", _ran));
 
         Assert.Equal([Somebody], _rpc.Sent.Select(sent => sent.Player));
     }

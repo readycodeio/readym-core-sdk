@@ -1234,6 +1234,22 @@ public class NetworkedEventTests(ITestOutputHelper output)
     // -- which machine runs what ----------------------------------------------------------------------
 
     [Fact]
+    public void A_local_event_can_never_be_rejected_on_the_client()
+        => AssertClientError("NEVT020", """
+            using ReadyM.SDK.Attributes;
+            using ReadyM.SDK.Events;
+            namespace Other.Client;
+            [GameEvent(Replication.None)]
+            public partial struct LocalEvent;
+            [Service]
+            public partial class Eager
+            {
+                [EventHandler(Stage.Rejected)]
+                public void Refused(in LocalEvent e, EventContext ctx) { }
+            }
+            """);
+
+    [Fact]
     public void A_validate_handler_in_a_client_project_is_an_error()
         => AssertClientError("NEVT020", """
             using ReadyM.SDK.Attributes;

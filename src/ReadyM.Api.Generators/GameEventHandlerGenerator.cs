@@ -123,9 +123,9 @@ namespace {mod}.Generated;
             Report(context, location, "NEVT013", "Nothing to skip",
                 $"'{name}' sets SkipOnRaisingClient at Stage.{handler.Stage}. Only an Apply has an effect the raising client already had, so only an Apply can be skipped.");
 
-        if (!onServer && handler.Stage is Stage.Validate or Stage.Filter)
+        if (!onServer && (handler.Stage is Stage.Validate or Stage.Filter || handler.IsLocal && handler.Stage == Stage.Rejected))
             Report(context, location, "NEVT020", "Stage cannot run here",
-                $"'{name}' handles Stage.{handler.Stage}, which always runs on the server, in a client project where it would never fire.");
+                $"'{name}' handles Stage.{handler.Stage} for '{handler.Event.Name}', which only runs on the server for this event.");
     }
 
     private static void EmitHandlers(

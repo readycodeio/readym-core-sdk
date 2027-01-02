@@ -39,7 +39,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;
-    private Action<(T Event, PlayerId Origin, bool CheckPolicy, DimensionId Dimension)>? _enqueue;
+    private Action<(T Event, PlayerId Origin, bool Allowed, DimensionId Dimension)>? _enqueue;
 
     public void OnScopeStart()
     {
@@ -60,7 +60,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     /// subject's dimension, else in the dimension of the place it names, else in the main one.
     /// </summary>
     public void Raise(T networkEvent, PlayerId origin)
-        => Enqueue(networkEvent, origin, checkPolicy: false, DimensionOf(in networkEvent));
+        => Enqueue(networkEvent, origin, allowed: true, DimensionOf(in networkEvent));
 
     /// <summary>
     /// Raises the event from server code as <paramref name="origin"/> in <paramref name="dimension"/>. The policy is
@@ -82,21 +82,31 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
                 $"{typeof(T).Name} was raised in {dimension}, but names a place in another dimension.", nameof(dimension));
         }
 
-        Enqueue(networkEvent, origin, checkPolicy: false, dimension);
+        Enqueue(networkEvent, origin, allowed: true, dimension);
     }
 
     // The dimension is the sender's current one, as the relay passes it
     private void OnMessageReceived(ServerEventHeader header, DimensionId dimension, NetDataReader reader)
     {
-        if (contract.TryRead(entities, reader, in _context, out var networkEvent))
-            Enqueue(networkEvent, header.Sender, checkPolicy: true, dimension);
+        if (!contract.TryRead(entities, reader, in _context, out var networkEvent))
+            return;
+
+        // Later messages in this pass can transfer ownership or change the master client.
+        var allowed = policy.Allows(
+            contract.Replication,
+            contract.Subject(in networkEvent),
+            contract.TryArea(in networkEvent, out var area) ? area : null,
+            contract.TryCell(in networkEvent, out var cell) ? cell : null,
+            header.Sender,
+            dimension);
+        Enqueue(networkEvent, header.Sender, allowed, dimension);
     }
 
-    private void Enqueue(T networkEvent, PlayerId origin, bool checkPolicy, DimensionId dimension)
+    private void Enqueue(T networkEvent, PlayerId origin, bool allowed, DimensionId dimension)
     {
-        _enqueue ??= queue.Bind<(T Event, PlayerId Origin, bool CheckPolicy, DimensionId Dimension)>(
-            item => Dispatch(item.Event, item.Origin, item.CheckPolicy, item.Dimension));
-        _enqueue((networkEvent, origin, checkPolicy, dimension));
+        _enqueue ??= queue.Bind<(T Event, PlayerId Origin, bool Allowed, DimensionId Dimension)>(
+            item => Dispatch(item.Event, item.Origin, item.Allowed, item.Dimension));
+        _enqueue((networkEvent, origin, allowed, dimension));
     }
 
     private DimensionId DimensionOf(in T networkEvent)
@@ -111,16 +121,10 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
         return DimensionId.Main;
     }
 
-    /// <param name="dimension">Where the origin is; names the area or cell the event names by id.</param>
-    internal void Dispatch(T networkEvent, PlayerId origin, bool checkPolicy, DimensionId dimension)
+    /// <summary>Runs a queued event with the policy decision and dimension established at receipt or raise.</summary>
+    internal void Dispatch(T networkEvent, PlayerId origin, bool allowed, DimensionId dimension)
     {
-        if (checkPolicy && !policy.Allows(
-                contract.Replication,
-                contract.Subject(in networkEvent),
-                contract.TryArea(in networkEvent, out var area) ? area : null,
-                contract.TryCell(in networkEvent, out var cell) ? cell : null,
-                origin,
-                dimension))
+        if (!allowed)
         {
             Refuse(ref networkEvent, new EventContext(origin, false, EventCancellation.Cancelled(PolicyCancellerName, null), dimension));
             return;
