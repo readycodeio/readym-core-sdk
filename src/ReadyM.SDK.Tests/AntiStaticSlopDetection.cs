@@ -71,7 +71,7 @@ public class AntiStaticSlopDetection
             // schema. Remove this exception when the schema owns its component lookup.
             "Resolved" => owner == typeof(ClientComponents) && type == typeof(ConcurrentDictionary<ComponentSet, ComponentTypes>),
             "<Global>k__BackingField" => owner == typeof(EventAudience) && type == owner,
-            "GeneratedDeclarations" => owner == typeof(NetworkedEventRegistry) && type == typeof((string, string)[]),
+            "GeneratedDeclarations" => owner == typeof(GameEventDeclarations) && type == typeof((string, string)[]),
             // Fixed native entry points. Remove these alongside the thread-local collectors above.
             "Collect" or "CollectChunk" => owner == typeof(ModServerEntityApi) && type == typeof(ChunkCallback),
             "CollectEntities" => owner == typeof(ModServerEntityApi) && type == typeof(EntityListCallback),

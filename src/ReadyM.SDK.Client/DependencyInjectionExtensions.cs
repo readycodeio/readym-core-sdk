@@ -33,9 +33,9 @@ internal static class DependencyInjectionExtensions
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(this IDependencyContainer container, IEnumerable<Assembly> assemblies, ILogger logger)
     {
-        var networkedEvents = new NetworkedEventRegistry(logger);
-        networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll<ClientGameEventTransport>(container, RpcSide.Client);
+        var declarations = new GameEventDeclarations(logger);
+        declarations.DeclareGenerated(assemblies);
+        declarations.RegisterAll<ClientGameEventTransport>(container, RpcSide.Client);
     }
 
     /// <summary>The SDK's own declarations on the client, as ServerSdk.Register makes them on the managed mod side.</summary>

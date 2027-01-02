@@ -6,7 +6,7 @@ using ReadyM.Api.Multiplayer.RPC;
 namespace ReadyM.SDK.Events;
 
 /// <summary>The game events and handlers the loaded assemblies declare.</summary>
-internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRegistry
+internal sealed class GameEventDeclarations(ILogger logger) : INetworkedEventRegistry
 {
     /// <summary>The generated classes, and their static methods, that declare an assembly's events and handlers.</summary>
     private static readonly (string Type, string Method)[] GeneratedDeclarations =

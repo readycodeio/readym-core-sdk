@@ -68,9 +68,9 @@ internal static class ServerSdk
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(IDependencyContainer services, IEnumerable<Assembly> assemblies, ILogger logger)
     {
-        var networkedEvents = new SDK.Events.NetworkedEventRegistry(logger);
-        networkedEvents.DeclareGenerated(assemblies);
-        networkedEvents.RegisterAll<Events.ServerGameEventTransport>(services, RpcSide.Server);
+        var declarations = new SDK.Events.GameEventDeclarations(logger);
+        declarations.DeclareGenerated(assemblies);
+        declarations.RegisterAll<Events.ServerGameEventTransport>(services, RpcSide.Server);
 
         // After the mod entries have registered their systems, still inside server authoring.
         services.RegisterSingleton<ModSystemBase, ServerGameEventSystem>();

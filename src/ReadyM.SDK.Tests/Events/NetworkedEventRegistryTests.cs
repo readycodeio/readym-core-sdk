@@ -30,7 +30,7 @@ public class NetworkedEventRegistryTests
 {
     private readonly List<string> _ran = [];
 
-    private readonly NetworkedEventRegistry _registry = new(new FailOnErrorLogger());
+    private readonly GameEventDeclarations _declarations = new(new FailOnErrorLogger());
 
     private struct KnockEvent : INetworkedEvent
     {
@@ -152,15 +152,15 @@ public class NetworkedEventRegistryTests
 
         for (var i = 0; i < declarations; i++)
         {
-            _registry.Declare<KnockEvent>(new Contract());
-            _registry.AddHandlers<Owner, KnockEvent>(RpcSide.Server);
-            _registry.AddHandlers<Rules, KnockEvent>(RpcSide.Server);
+            _declarations.Declare<KnockEvent>(new Contract());
+            _declarations.AddHandlers<Owner, KnockEvent>(RpcSide.Server);
+            _declarations.AddHandlers<Rules, KnockEvent>(RpcSide.Server);
         }
 
         if (side == RpcSide.Server)
-            _registry.RegisterAll<ServerGameEventTransport>(container, side);
+            _declarations.RegisterAll<ServerGameEventTransport>(container, side);
         else
-            _registry.RegisterAll<ClientGameEventTransport>(container, side);
+            _declarations.RegisterAll<ClientGameEventTransport>(container, side);
 
         return container;
     }
