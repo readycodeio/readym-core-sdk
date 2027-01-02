@@ -966,7 +966,9 @@ public static class NetworkedEventDeclarations
             var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             if (declared.IsLocal)
             {
-                sb.AppendLine($"        registry.DeclareLocal<{type}>();");
+                sb.AppendLine($"""
+        registry.DeclareLocal<{type}>();
+""");
                 continue;
             }
 

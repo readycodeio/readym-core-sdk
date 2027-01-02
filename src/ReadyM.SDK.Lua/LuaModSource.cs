@@ -44,12 +44,18 @@ internal static class LuaModSource
                 throw new InvalidOperationException($"{declared.GetType().Name} has no C# form");
             var reject = e.Reject is { } reason ? $", Reject = typeof({Name(ns, reason)})" : "";
             var scope = e.Scope is { } target ? $", Scope = EventScope.{target}" : "";
-            source.AppendLine($"[GameEvent(Replication.{e.Replication}{scope}{reject})]");
-            source.AppendLine($"public partial struct {declared.Name}");
-            source.AppendLine("{");
+            source.AppendLine($$"""
+[GameEvent(Replication.{{e.Replication}}{{scope}}{{reject}})]
+public partial struct {{declared.Name}}
+{
+""");
             foreach (var member in e.Fields)
-                source.AppendLine($"    {(member.Role is null ? "" : $"[{member.Role}] ")}public partial {Name(ns, member.Type)} {member.Name} {{ get; set; }}");
-            source.AppendLine("}");
+                source.AppendLine($$"""
+    {{(member.Role is null ? "" : $"[{member.Role}] ")}}public partial {{Name(ns, member.Type)}} {{member.Name}} { get; set; }
+""");
+            source.AppendLine("""
+}
+""");
         }
 
         return source.ToString();

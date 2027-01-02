@@ -3,8 +3,8 @@ namespace ReadyM.SDK.Events;
 /// <summary>A game event was raised on a thread other than the ECS thread.</summary>
 public sealed class EventRaisedOffEcsThreadException : InvalidOperationException
 {
-    internal EventRaisedOffEcsThreadException(Type networkEvent)
-        : base($"{networkEvent.Name} was raised on thread {CurrentThread()}, which is not the ECS thread. Schedule "
+    internal EventRaisedOffEcsThreadException(Type gameEvent)
+        : base($"{gameEvent.Name} was raised on thread {CurrentThread()}, which is not the ECS thread. Schedule "
                + "the raise onto the ECS thread first.")
     {
     }

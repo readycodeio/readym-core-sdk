@@ -47,7 +47,7 @@ public class FormerNamesTests
         public void Chime()
         {
             Shared.Raise(new ChimeEvent { Hour = 1 });
-            server.RaiseAs(new PlayerId(5), networkEvent: new ChimeEvent { Hour = 2 });
+            server.RaiseAs(new PlayerId(5), gameEvent: new ChimeEvent { Hour = 2 });
             server.RaiseIn(DimensionId.Main, new ChimeEvent { Hour = 3 });
         }
     }
@@ -134,10 +134,10 @@ public class FormerNamesTests
 
         public IReadOnlyList<string> After => [];
 
-        public void Run(Stage stage, ref ChimeEvent networkEvent, EventContext context)
+        public void Run(Stage stage, ref ChimeEvent gameEvent, EventContext context)
         {
             if (stage == Stage.Apply)
-                Heard.Add((networkEvent.Hour, context.Origin));
+                Heard.Add((gameEvent.Hour, context.Origin));
         }
     }
 

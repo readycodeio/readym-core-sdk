@@ -12,13 +12,13 @@ internal sealed class ClientGameEvents(GameEventRoutes routes, ArchetypeRegistry
     /// <summary>Set from the client's update, so a prediction can time out while nothing answers it.</summary>
     public double Now { get; set; }
 
-    public INetworkedEventRaise Raise<T>(T networkEvent) where T : struct, IGameEvent
+    public INetworkedEventRaise Raise<T>(T gameEvent) where T : struct, IGameEvent
     {
         if (!archetypes.IsOnOwnThread)
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        return ((IClientGameEventCoordinator<T>)routes.For<T>()).Raise(networkEvent, Now);
+        return ((IClientGameEventCoordinator<T>)routes.For<T>()).Raise(gameEvent, Now);
     }
 
-    void IGameEvents.Raise<T>(T networkEvent) => Raise(networkEvent);
+    void IGameEvents.Raise<T>(T gameEvent) => Raise(gameEvent);
 }

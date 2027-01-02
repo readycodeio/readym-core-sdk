@@ -430,10 +430,10 @@ public sealed class LuaMod : IDisposable
             throw new ArgumentException("Expected a handler function");
     }
 
-    private Action On(object networkEvent, object stage, object function, LuaTable? options)
+    private Action On(object gameEvent, object stage, object function, LuaTable? options)
     {
         Started(_services);
-        var type = LuaReading.TypeOf(networkEvent, "On");
+        var type = LuaReading.TypeOf(gameEvent, "On");
         if (!_handlers.TryGetValue(type, out var handlers))
             throw new ArgumentException($"{type.Name} is no networked event");
         if (LuaBindings.Unwrap(stage) is not Stage whenToRun || !Enum.IsDefined(whenToRun))

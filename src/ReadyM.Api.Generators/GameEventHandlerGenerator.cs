@@ -156,7 +156,7 @@ namespace {mod}.Generated;
     public global::System.Collections.Generic.IReadOnlyList<string> After { get; }
         = [{{string.Join(", ", after)}}];
 
-    public void Run({{StageEnum}} stage, ref {{type}} networkEvent, {{EventsNamespace}}.EventContext context)
+    public void Run({{StageEnum}} stage, ref {{type}} gameEvent, {{EventsNamespace}}.EventContext context)
     {
         switch (stage)
         {
@@ -296,7 +296,7 @@ public static class NetworkedEventHandlerDeclarations
 
     private static string Arguments(Handler handler, int index)
     {
-        var self = handler.TakesEventByRef ? "ref networkEvent" : "in networkEvent";
+        var self = handler.TakesEventByRef ? "ref gameEvent" : "in gameEvent";
 
         if (handler.Stage == Stage.Rejected && handler.ReasonType is not null)
             self += $", reason{index}";

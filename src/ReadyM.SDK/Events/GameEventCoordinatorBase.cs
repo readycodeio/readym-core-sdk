@@ -41,7 +41,7 @@ internal abstract class GameEventCoordinatorBase<T> : IGameEventCoordinator
     /// Runs one stage across every mod. Validate and Filter stop at the first cancellation, and do not start at
     /// all on an event that is already cancelled.
     /// </summary>
-    protected void RunStage(Stage stage, ref T networkEvent, EventContext context)
+    protected void RunStage(Stage stage, ref T gameEvent, EventContext context)
     {
         var cancellable = CanCancel(stage);
 
@@ -55,7 +55,7 @@ internal abstract class GameEventCoordinatorBase<T> : IGameEventCoordinator
             foreach (var mod in _handlers)
             {
                 context.Cancellation.SetCurrentMod(mod.Mod);
-                mod.Run(stage, ref networkEvent, context);
+                mod.Run(stage, ref gameEvent, context);
 
                 if (cancellable && context.IsCancelled)
                     return;

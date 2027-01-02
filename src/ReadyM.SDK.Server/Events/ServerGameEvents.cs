@@ -11,23 +11,23 @@ internal sealed class ServerGameEvents(GameEventRoutes routes, IEntityApi entity
     : IServerGameEvents, IServerNetworkedEvents
 #pragma warning restore CS0618
 {
-    public void Raise<T>(T networkEvent) where T : struct, IGameEvent
-        => RaiseAs(PlayerId.Server, networkEvent);
+    public void Raise<T>(T gameEvent) where T : struct, IGameEvent
+        => RaiseAs(PlayerId.Server, gameEvent);
 
-    public void RaiseAs<T>(PlayerId origin, T networkEvent) where T : struct, IGameEvent
+    public void RaiseAs<T>(PlayerId origin, T gameEvent) where T : struct, IGameEvent
     {
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        Coordinator<T>().Raise(networkEvent, origin);
+        Coordinator<T>().Raise(gameEvent, origin);
     }
 
-    public void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, IGameEvent
+    public void RaiseIn<T>(DimensionId dimension, T gameEvent) where T : struct, IGameEvent
     {
         if (!IsOnWorldThread())
             throw new EventRaisedOffEcsThreadException(typeof(T));
 
-        Coordinator<T>().RaiseIn(networkEvent, PlayerId.Server, dimension);
+        Coordinator<T>().RaiseIn(gameEvent, PlayerId.Server, dimension);
     }
 
     private IServerGameEventCoordinator<T> Coordinator<T>() where T : struct, IGameEvent

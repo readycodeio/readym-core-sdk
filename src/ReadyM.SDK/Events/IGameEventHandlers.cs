@@ -15,5 +15,5 @@ public interface IGameEventHandlers<T> where T : struct, IGameEvent
     IReadOnlyList<string> After { get; }
 
     /// <summary>Runs this mod's handlers for one stage, in the order the mod declared them.</summary>
-    void Run(Stage stage, ref T networkEvent, EventContext context);
+    void Run(Stage stage, ref T gameEvent, EventContext context);
 }
