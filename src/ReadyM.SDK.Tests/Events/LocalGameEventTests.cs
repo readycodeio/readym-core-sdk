@@ -114,12 +114,18 @@ public sealed class LocalGameEventTests
     }
 
     [Fact]
-    public void Each_world_can_enqueue_before_constructing_its_handlers_or_starting_services()
+    public void Each_world_has_its_own_complete_registry_before_handlers_start()
     {
         using var relay = new FakeRelay();
         relay.RegisterShapes(typeof(FakeRelay).Assembly);
         using var first = World();
         using var second = World();
+
+        var access = first.Resolve<GameEventRegistry>().Access<LocalBellEvent>();
+        Assert.Null(access.Contract);
+        Assert.NotSame(access, second.Resolve<GameEventRegistry>().Access<LocalBellEvent>());
+        first.StartHostedServices();
+        second.StartHostedServices();
 
         first.Resolve<IGameEvents>().Raise(new LocalBellEvent { Count = 2 });
         second.Resolve<IGameEvents>().Raise(new LocalBellEvent { Count = 5 });

@@ -134,7 +134,9 @@ public class NetworkedEventRegistryTests
         relay.RegisterShapes(typeof(FakeRelay).Assembly);
         var api = relay.CreateEntityApi();
         // The container owns it, so disposing the container disposes it
-        var rpc = new FakeRpcRelay().CreateRpcApi();
+        var transport = new FakeRpcRelay();
+        container.RegisterSingleton(transport);
+        var rpc = transport.CreateRpcApi();
         container.RegisterSingleton<IEntityApi>(api);
         container.RegisterSingleton(rpc);
         container.RegisterSingleton<IRpcClient>(new FakeRpcClient());
@@ -194,6 +196,7 @@ public class NetworkedEventRegistryTests
     {
         using var container = OnServer();
 
+        container.StartHostedServices();
         container.Resolve<GameEventRegistry>().Access<KnockEvent>().Enqueue(default,
             new EventContext(PlayerId.Server, false, new EventCancellation(), DimensionId.Main));
         container.Resolve<GameEventCoordinator>().Drain();
@@ -201,15 +204,22 @@ public class NetworkedEventRegistryTests
         Assert.Equal(["Owner", "Rules"], _ran);
     }
 
-    /// <summary>Starting it is what makes it listen, so a host that starts its services must be able to.</summary>
     [Fact]
-    public void A_coordinator_starts_with_the_containers_other_services()
+    public void The_server_transport_listens_only_during_its_hosted_lifetime()
     {
         using var container = OnServer();
+        var relay = container.Resolve<FakeRpcRelay>();
+        var contract = container.Resolve<GameEventRegistry>().Access<KnockEvent>().Contract!;
+        void Deliver() => relay.Deliver(contract.Code, new PlayerId(3), new NetDataWriter(), DimensionId.Main);
 
+        Assert.Throws<KeyNotFoundException>(Deliver);
         container.StartHostedServices();
+        Deliver();
+        container.Resolve<GameEventCoordinator>().Drain();
+        Assert.Equal(["Owner", "Rules"], _ran);
 
-        Assert.NotNull(container.Resolve<GameEventCoordinator>());
+        container.Resolve<IGameEventTransport>().Dispose();
+        Assert.Throws<KeyNotFoundException>(Deliver);
     }
 
     /// <summary>An assembly loaded into two contexts declares its events twice.</summary>
@@ -219,6 +229,7 @@ public class NetworkedEventRegistryTests
         using var container = Registered(
             RpcSide.Server, declarations: 2);
 
+        container.StartHostedServices();
         container.Resolve<GameEventRegistry>().Access<KnockEvent>().Enqueue(default,
             new EventContext(PlayerId.Server, false, new EventCancellation(), DimensionId.Main));
         container.Resolve<GameEventCoordinator>().Drain();
