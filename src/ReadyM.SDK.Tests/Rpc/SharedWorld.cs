@@ -71,6 +71,8 @@ internal sealed class SharedWorld : IDisposable
 
     public LevelLogger Log { get; } = new();
 
+    public ArchetypeRegistry Archetypes => _archetypes;
+
     public void AddEvents(GameEventCoordinator events) => _frames.Add(new ClientGameEventSystem(events));
 
     public IEntities Entities { get; }

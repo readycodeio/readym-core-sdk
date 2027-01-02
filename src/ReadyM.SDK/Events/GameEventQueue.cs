@@ -1,4 +1,6 @@
+using LiteNetLib;
 using Microsoft.Extensions.Logging;
+using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
 
@@ -52,13 +54,13 @@ internal abstract class GameEventAccess
 /// <summary>Each queued value has one reference to this access in the world's arrival order.</summary>
 internal class GameEventAccess<T>(GameEventQueue queue) : GameEventAccess where T : struct, IGameEvent
 {
-    private readonly Queue<(T Event, EventContext? Context)> _values = new();
+    private readonly Queue<(T Event, EventContext Context)> _values = new();
+    protected GameEventQueue Queue => queue;
 
     internal override Type EventType => typeof(T);
     public virtual INetworkedEventContract<T>? Contract => null;
 
-    // An outgoing client message has no handler context until the server answers.
-    public void Enqueue(T gameEvent, EventContext? context)
+    public void Enqueue(T gameEvent, EventContext context)
     {
         _values.Enqueue((gameEvent, context));
         queue.Enqueue(this);
@@ -70,7 +72,10 @@ internal class GameEventAccess<T>(GameEventQueue queue) : GameEventAccess where 
         coordinator.Dispatch(this, item.Event, item.Context);
     }
 
-    internal virtual void Publish(IGameEventTransport? transport, T gameEvent, EventContext? context) { }
+    internal virtual void EnqueueSend(T gameEvent, IRpcClient relay)
+        => throw new InvalidOperationException("Local events cannot be sent.");
+
+    internal virtual void Publish(IGameEventTransport? transport, T gameEvent, EventContext context) { }
 }
 
 internal sealed class NetworkedGameEventAccess<T>(
@@ -79,10 +84,32 @@ internal sealed class NetworkedGameEventAccess<T>(
 {
     public override INetworkedEventContract<T> Contract => contract;
     public readonly NetworkSerializationContext Serialization = serialization;
+    private readonly Outgoing _outgoing = new();
+
+    // Validate and capture the payload before prediction can change the world. Only the send waits.
+    internal override void EnqueueSend(T gameEvent, IRpcClient relay)
+    {
+        var message = RelayMessage.ToServer(Contract.Code, DeliveryMethod.ReliableOrdered);
+        gameEvent.WriteNetwork(message.Writer, in Serialization);
+        _outgoing.Messages.Enqueue((relay, message));
+        Queue.Enqueue(_outgoing);
+    }
+
+    private sealed class Outgoing : GameEventAccess
+    {
+        public readonly Queue<(IRpcClient Relay, RelayMessage Message)> Messages = new();
+        internal override Type EventType => typeof(T);
+
+        internal override void DispatchNext(GameEventCoordinator coordinator)
+        {
+            var item = Messages.Dequeue();
+            item.Relay.SendMessage(item.Message);
+        }
+    }
 
     internal override void Subscribe(IGameEventTransport transport) => transport.Subscribe(this);
 
-    internal override void Publish(IGameEventTransport? transport, T gameEvent, EventContext? context)
+    internal override void Publish(IGameEventTransport? transport, T gameEvent, EventContext context)
         => (transport ?? throw new InvalidOperationException($"Missing transport for {typeof(T).Name}."))
             .Publish(this, gameEvent, context);
 }

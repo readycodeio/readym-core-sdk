@@ -12,14 +12,8 @@ internal sealed class GameEventCoordinator(
 
     public void Drain() => queue.Drain(this);
 
-    internal void Dispatch<T>(GameEventAccess<T> access, T gameEvent, EventContext? delivery) where T : struct, IGameEvent
+    internal void Dispatch<T>(GameEventAccess<T> access, T gameEvent, EventContext context) where T : struct, IGameEvent
     {
-        if (delivery is not { } context)
-        {
-            access.Publish(_transport, gameEvent, null);
-            return;
-        }
-
         var handlers = (GameEventHandlerSet<T>)_handlers[typeof(T)];
         if (queue.Side == RpcSide.Server)
         {

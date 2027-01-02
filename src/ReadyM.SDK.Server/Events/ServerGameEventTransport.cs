@@ -54,9 +54,8 @@ internal sealed class ServerGameEventTransport(
         access.Enqueue(gameEvent, new EventContext(header.Sender, false, cancellation, dimension));
     }
 
-    public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext? context) where T : struct, INetworkedEvent
+    public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext delivery) where T : struct, INetworkedEvent
     {
-        var delivery = context ?? throw new InvalidOperationException("Server events require an origin and dimension.");
         var contract = access.Contract;
         if (delivery.IsCancelled)
         {

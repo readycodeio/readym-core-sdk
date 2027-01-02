@@ -1,5 +1,4 @@
 using Friflo.Engine.ECS;
-using LiteNetLib;
 using LiteNetLib.Utils;
 using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
@@ -64,16 +63,9 @@ internal sealed class ClientGameEventTransport(
         access.Enqueue(gameEvent, new EventContext(header.Origin, header.Origin == relay.PlayerId, cancellation, DimensionId.Invalid));
     }
 
-    public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext? context) where T : struct, INetworkedEvent
+    public void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext context) where T : struct, INetworkedEvent
     {
-        if (context is { IsCancelled: true })
-        {
+        if (context.IsCancelled)
             predictedRaises.RollBackRefused(access.Contract.Code);
-            return;
-        }
-
-        var message = RelayMessage.ToServer(access.Contract.Code, DeliveryMethod.ReliableOrdered);
-        gameEvent.WriteNetwork(message.Writer, in access.Serialization);
-        relay.SendMessage(message);
     }
 }

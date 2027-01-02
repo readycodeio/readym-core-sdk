@@ -119,6 +119,7 @@ public class NetworkedEventThreadTests : IDisposable
         var thrown = Elsewhere(() => _client.Raise(new PingEvent()));
 
         AssertRefused(thrown);
+        _clientEvents.Drain();
         Assert.Equal(0, _relay.Sent);
     }
 
@@ -138,6 +139,7 @@ public class NetworkedEventThreadTests : IDisposable
         var thrown = Elsewhere(() => _server.Raise(new PingEvent()));
 
         AssertRefused(thrown);
+        _serverEvents.Drain();
         Assert.Empty(_ran);
     }
 
@@ -147,6 +149,7 @@ public class NetworkedEventThreadTests : IDisposable
         var thrown = Elsewhere(() => _server.RaiseAs(new PlayerId(3), new PingEvent()));
 
         AssertRefused(thrown);
+        _serverEvents.Drain();
         Assert.Empty(_ran);
     }
 

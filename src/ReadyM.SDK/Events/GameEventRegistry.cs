@@ -56,5 +56,5 @@ internal sealed class GameEventRegistry
 internal interface IGameEventTransport : IHostedService
 {
     void Subscribe<T>(NetworkedGameEventAccess<T> access) where T : struct, INetworkedEvent;
-    void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext? context) where T : struct, INetworkedEvent;
+    void Publish<T>(NetworkedGameEventAccess<T> access, T gameEvent, EventContext context) where T : struct, INetworkedEvent;
 }

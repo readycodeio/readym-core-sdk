@@ -1,8 +1,13 @@
+using LiteNetLib;
 using LiteNetLib.Utils;
 using ReadyM.Api.Idents;
+using ReadyM.Api.Multiplayer.Client;
+using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.Multiplayer.ECS.Components;
 using ReadyM.Api.Multiplayer.ECS.Values;
+using ReadyM.Api.Multiplayer.RPC;
 using ReadyM.Api.Multiplayer.Serialization;
+using ReadyM.SDK.Client.Events;
 using ReadyM.SDK.Entities;
 using ReadyM.SDK.Events;
 using ReadyM.SDK.TestHarness;
@@ -20,6 +25,52 @@ public sealed class EventDataTests : IDisposable
     private readonly NetworkSerializationContext _context;
     private readonly Courier _from;
     private readonly Courier _to;
+
+    private ClientGameEvents Client(FakeRpcClient relay)
+    {
+        var logger = new FailOnErrorLogger();
+        var queue = new GameEventQueue(logger, RpcSide.Client);
+        var registration = new NetworkedGameEventRegistration<HandoverEvent>(
+            _contract, new StubInternedStrings(), _world.Networked, logger);
+        var registry = new GameEventRegistry(queue, [registration]);
+        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger);
+        var transport = new ClientGameEventTransport(registry, relay, _entities, predictions, _world.Ecs);
+        _world.AddEvents(new GameEventCoordinator(queue, [], [transport]));
+        return new ClientGameEvents(registry, _world.Archetypes, relay, predictions);
+    }
+
+    [Fact]
+    public void A_client_raise_missing_a_required_entity_fails_before_prediction()
+    {
+        var relay = new FakeRpcClient();
+        var client = Client(relay);
+        var predicted = false;
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            client.Raise(new HandoverEvent()).Predicting(() => predicted = true));
+
+        Assert.Contains("'From' is a Courier with no live networked entity", error.Message);
+        Assert.False(predicted);
+        _world.Tick();
+        Assert.Empty(relay.Messages);
+    }
+
+    [Fact]
+    public void A_client_sends_the_entity_it_raised_even_if_prediction_deletes_it()
+    {
+        var relay = new FakeRpcClient();
+        var client = Client(relay);
+        var handover = new HandoverEvent { From = _from, Count = 5 };
+        var expected = RelayMessage.ToServer(_contract.Code, DeliveryMethod.ReliableOrdered);
+        handover.WriteNetwork(expected.Writer, in _context);
+
+        client.Raise(handover).Predicting(() => _world.Entities.Delete(_from));
+
+        Assert.False(_from.IsValid);
+        Assert.Empty(relay.Messages);
+        _world.Tick();
+        Assert.Equal(expected.Writer.CopyData(), Assert.Single(relay.Messages).Writer.CopyData());
+    }
 
     public EventDataTests()
     {

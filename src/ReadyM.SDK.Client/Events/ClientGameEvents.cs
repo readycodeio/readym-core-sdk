@@ -22,7 +22,7 @@ internal sealed class ClientGameEvents(GameEventRegistry registry, ArchetypeRegi
         var access = registry.Access<T>();
         if (access.Contract is { } contract)
         {
-            access.Enqueue(gameEvent, null);
+            access.EnqueueSend(gameEvent, relay);
             return predictions.StartRaise(contract.Code, Now);
         }
 
