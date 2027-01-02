@@ -86,6 +86,28 @@ public sealed class LocalGameEventTests
         Assert.Contains("[GameEvent(Replication.None)]", LuaModSource.Types("Messages", [bell]));
     }
 
+    [Theory]
+    [InlineData("LocalBellEvent", "Rejected", "Stage.Rejected only runs on the server for LocalBellEvent")]
+    [InlineData("LocalBellEvent", "Filter", "Stage.Filter only runs on the server for LocalBellEvent")]
+    [InlineData("ShoutEvent", "Validate", "Stage.Validate only runs on the server for ShoutEvent")]
+    [InlineData("Stage", "Observe", "Stage is not a game event")]
+    public void Lua_reports_unavailable_client_handlers(string type, string stage, string message)
+    {
+        using var services = Create();
+        using var mods = new LuaMods();
+        mods.Include([typeof(LocalBellEvent).Assembly, typeof(ExternalMod.ShoutEvent).Assembly]);
+        var types = new LuaTypes([typeof(LocalBellEvent).Assembly, typeof(ExternalMod.ShoutEvent).Assembly, typeof(Stage).Assembly]);
+        using var lua = new LuaMod("Listen", AppContext.BaseDirectory, types, new FailOnErrorLogger(), client: true, mods: mods);
+        lua.Register<Listener>(services);
+        lua.Start(services, "client");
+
+        lua.RunForTests("gameEvents.On[ShoutEvent](Stage.Rejected, function() end)");
+        lua.RunForTests("gameEvents.On[LocalBellEvent](Stage.Observe, function() end)");
+        var error = Assert.Throws<ArgumentException>(() =>
+            lua.RunForTests($"gameEvents.On[{type}](Stage.{stage}, function() end)"));
+        Assert.Equal(message, error.Message);
+    }
+
     private sealed class Container : DependencyContainerBase;
 
     private static Container Create()
