@@ -46,12 +46,12 @@ public sealed class LuaEnum : LuaDeclared
 /// <summary>A game event.</summary>
 public sealed class LuaEvent : LuaDeclared
 {
-    internal LuaEvent(string name, EventScope scope, Replication replication, IReadOnlyList<LuaMember> members) : base(name)
+    internal LuaEvent(string name, EventScope? scope, Replication replication, IReadOnlyList<LuaMember> members) : base(name)
         => (Scope, Replication, Fields) = (scope, replication, members);
 
     internal object? Reject { get; init; }
 
-    internal EventScope Scope { get; }
+    internal EventScope? Scope { get; }
 
     internal Replication Replication { get; }
 
@@ -112,9 +112,11 @@ internal static class LuaReading
         if (roles.Keys.FirstOrDefault(role => members.All(member => member.Name != role)) is { } unknown)
             throw new ArgumentException($"event {name}: {unknown} is not one of its fields");
 
-        return new LuaEvent(name, Named<EventScope>(options["Scope"], $"event {name}: scope"),
-            options["Policy"] is { } policy ? LegacyReplication(name, policy)
-                : Named<Replication>(options["Replication"], $"event {name}: replication"), members)
+        var replication = options["Policy"] is { } policy ? LegacyReplication(name, policy)
+            : Named<Replication>(options["Replication"], $"event {name}: replication");
+        EventScope? scope = replication == Replication.None && options["Scope"] is null
+            ? null : Named<EventScope>(options["Scope"], $"event {name}: scope");
+        return new LuaEvent(name, scope, replication, members)
         {
             Reject = options["Reject"] switch
             {

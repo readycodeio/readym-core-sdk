@@ -14,7 +14,7 @@ public interface IServerGameEvents : IGameEvents
     /// Useful for implementing server-side bots or AI that act on behalf of a player,
     /// or for a server-side mod that wants to raise an event as though it came from a player.
     /// </remarks>
-    void RaiseAs<T>(PlayerId origin, T networkEvent) where T : struct, INetworkedEvent;
+    void RaiseAs<T>(PlayerId origin, T networkEvent) where T : struct, IGameEvent;
 
     /// <summary>
     /// Raises it from the server in <paramref name="dimension"/>, for an event with no subject, which
@@ -22,5 +22,5 @@ public interface IServerGameEvents : IGameEvents
     /// that dimension's.
     /// </summary>
     /// <exception cref="System.ArgumentException">The event's subject is in another dimension.</exception>
-    void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, INetworkedEvent;
+    void RaiseIn<T>(DimensionId dimension, T networkEvent) where T : struct, IGameEvent;
 }

@@ -12,7 +12,7 @@ internal interface ILuaEventHandlers
 
 /// <summary>One handler group per event and mod. A running stage keeps its original snapshot.</summary>
 internal sealed class LuaEventHandlers<T, TMod>(LuaMod mod) : IGameEventHandlers<T>, ILuaEventHandlers, IChangingEventOrder
-    where T : struct, INetworkedEvent
+    where T : struct, IGameEvent
 {
     private sealed class Registration(object function, string? after, bool skipOnRaisingClient)
     {

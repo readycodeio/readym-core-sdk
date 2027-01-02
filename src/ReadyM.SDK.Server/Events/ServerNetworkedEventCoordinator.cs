@@ -27,7 +27,7 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
     IInternedStringIndex internedStrings,
     INetworkedEntityManager networkedEntities,
     ILogger logger)
-    : GameEventCoordinatorBase<T>(handlers), IHostedService, IServerNetworkedEventCoordinator
+    : GameEventCoordinatorBase<T>(handlers), IHostedService, IServerGameEventCoordinator<T>
     where T : struct, INetworkedEvent
 {
     /// <summary>What <see cref="EventContext.CancelledBy"/> says when the policy refused the event.</summary>
@@ -37,8 +37,6 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, DimensionId, NetDataReader>? _onMessageReceived;
-
-    public Type EventType => typeof(T);
 
     public void OnScopeStart()
     {
@@ -119,17 +117,13 @@ internal sealed class ServerNetworkedEventCoordinator<T>(
         }
 
         var context = new EventContext(origin, false, new EventCancellation(), dimension);
-        RunStage(Stage.Validate, ref networkEvent, context);
-        RunStage(Stage.Filter, ref networkEvent, context);
-
-        if (context.IsCancelled)
+        if (!AcceptOnServer(ref networkEvent, context))
         {
             Refuse(ref networkEvent, context);
             return;
         }
 
-        RunStage(Stage.Apply, ref networkEvent, context);
-        RunStage(Stage.Observe, ref networkEvent, context);
+        ApplyAndObserve(ref networkEvent, context);
 
         if (TryResolveAudience(in networkEvent, out var audience))
             sender.SendAccepted(contract.Code, audience, origin, Serialize(in networkEvent));

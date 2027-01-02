@@ -300,8 +300,9 @@ public class NativeEventTests(ITestOutputHelper output)
 
         AssertBuilds(result);
         Assert.Equal(["Who", "Bell", "Times"], TypeOf(result, "RungEventData").GetMembers().OfType<IFieldSymbol>().Select(f => f.Name));
-        Assert.Empty(TypeOf(result, "RungEvent").Interfaces);
-        foreach (var name in new[] { "Other.Common.RungEventContract", "Other.Common.NetworkedEventManifest", "ReadyM.SDK.Generated.NetworkedEventDeclarations" })
+        Assert.Equal("IGameEvent", Assert.Single(TypeOf(result, "RungEvent").Interfaces).Name);
+        Assert.NotNull(result.OutputCompilation.GetTypeByMetadataName("ReadyM.SDK.Generated.NetworkedEventDeclarations"));
+        foreach (var name in new[] { "Other.Common.RungEventContract", "Other.Common.NetworkedEventManifest" })
             Assert.Null(result.OutputCompilation.GetTypeByMetadataName(name));
     }
 

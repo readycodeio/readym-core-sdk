@@ -32,8 +32,10 @@ public sealed class DefinitionTests : IDisposable
         var sdk = Build("Game", """
             public enum Replication { OwnershipBased }
             [System.Obsolete] public enum Policy { SubjectOwner }
-            public interface INetworkedEvent {}
-            public interface IGameEvents { void Raise<T>(T change) where T : struct, INetworkedEvent; }
+            public interface IGameEvent {}
+            public interface INetworkedEvent : IGameEvent {}
+            public interface IGameEvents { void Raise<T>(T change) where T : struct, IGameEvent; }
+            public struct FlashEvent : IGameEvent {}
             public partial struct HealthChangedEvent : INetworkedEvent {
                 public partial float Amount { get; set; }
             }
@@ -51,6 +53,7 @@ public sealed class DefinitionTests : IDisposable
         Assert.Contains("---@field Raise fun(self:GameEvents, change:any)", result);
         Assert.Contains("---@class HealthChangedEvent\n---@field Amount number", result);
         Assert.Contains("---@field [__ReadyMType_HealthChangedEvent] fun(stage:Stage, handler:fun(event:HealthChangedEvent, context:EventContext), options?:__ReadyMEventOptions):fun()", result);
+        Assert.Contains("---@field [__ReadyMType_FlashEvent] fun(stage:Stage, handler:fun(event:FlashEvent, context:EventContext), options?:__ReadyMEventOptions):fun()", result);
         Assert.Contains("---@type __ReadyMGameEvents\ngameEvents = {}", result);
     }
 

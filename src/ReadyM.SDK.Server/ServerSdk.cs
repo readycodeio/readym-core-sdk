@@ -32,7 +32,9 @@ internal static class ServerSdk
         // Ticks the updating services, before any mod's system
         services.RegisterSingleton<ModSystemBase, ModSystemUpdates>();
 
-        // Starts the services, as the scan's first hosted service, and stops them
+        // A mod's Start can raise an event, so bind every coordinator before starting the services.
+        services.RegisterSingleton<SDK.Events.GameEventRoutes>();
+        services.RegisterSingleton<SDK.Events.GameEventStartup>();
         services.RegisterSingleton<ServiceStarter>();
         services.RegisterMapping<IHostedService, ServiceStarter>();
 
@@ -62,7 +64,7 @@ internal static class ServerSdk
     }
 
     /// <summary>
-    /// The networked events and handlers the walked assemblies declare, the ones the client collects from: one
+    /// The game events and handlers the walked assemblies declare, the ones the client collects from: one
     /// coordinator per event, and this side's handlers.
     /// </summary>
     // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's

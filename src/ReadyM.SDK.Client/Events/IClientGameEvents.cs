@@ -6,6 +6,9 @@ namespace ReadyM.SDK.Client.Events;
 public interface IClientGameEvents : IGameEvents
 {
     /// <summary>Raises the event. The origin is this client.</summary>
-    /// <returns>A handle to provide prediction and rollback logic with while the client waits for the answer.</returns>
-    new INetworkedEventRaise Raise<T>(T networkEvent) where T : struct, INetworkedEvent;
+    /// <returns>
+    /// A handle for prediction and rollback while waiting for the server. A local event has no reply or timeout.
+    /// Calling <c>Predicting</c> or <c>Rollback</c> on its handle throws <see cref="InvalidOperationException"/>.
+    /// </returns>
+    new INetworkedEventRaise Raise<T>(T networkEvent) where T : struct, IGameEvent;
 }

@@ -21,7 +21,7 @@ internal static class LuaGenerics
     public static ILuaEventHandlers RegisterHandlers<TMod>(IDependencyRegistrar services, Type networkEvent, LuaMod mod)
         => Bind<Func<IDependencyRegistrar, LuaMod, ILuaEventHandlers>>(nameof(RegisterEventHandlers), networkEvent, typeof(TMod))(services, mod);
 
-    private static ILuaEventHandlers RegisterEventHandlers<T, TMod>(IDependencyRegistrar services, LuaMod mod) where T : struct, INetworkedEvent
+    private static ILuaEventHandlers RegisterEventHandlers<T, TMod>(IDependencyRegistrar services, LuaMod mod) where T : struct, IGameEvent
     {
         var handlers = new LuaEventHandlers<T, TMod>(mod);
         services.RegisterSingleton<IGameEventHandlers<T>, LuaEventHandlers<T, TMod>>(handlers);

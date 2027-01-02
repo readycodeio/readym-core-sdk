@@ -4,6 +4,7 @@ using ReadyM.Api.Multiplayer.ECS;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
+using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.Protocol;
@@ -76,11 +77,24 @@ public class NetworkedEventThreadTests : IDisposable
     }
 
     private IGameEvents Client()
-        => new ClientGameEvents(_relay, new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), new FailOnErrorLogger()), new FailOnErrorLogger()), _archetypes,
-            new StubInternedStrings(), new FakeNetworkedEntities(), new FailOnErrorLogger());
+    {
+        var logger = new FailOnErrorLogger();
+        var predictions = new PredictedRaiseRegistry(new GuessedValueRegistry(new PredictionDeltaHooks(), logger), logger);
+        var coordinator = new ClientNetworkedEventCoordinator<PingEvent>(
+            new PingEventContract(), [], _relay, new NetworkedEventEntityReader(_server.Resolve<IEntityApi>(), logger),
+            predictions, new StubInternedStrings(), new FakeNetworkedEntities(), logger, new PendingActionUpdater<CommandBufferSynced>(null!, logger));
+        return new ClientGameEvents(Routes(coordinator), _archetypes);
+    }
+
+    private static GameEventRoutes Routes(params IGameEventCoordinator[] coordinators)
+    {
+        var routes = new GameEventRoutes();
+        routes.Bind(coordinators);
+        return routes;
+    }
 
     private IServerGameEvents Server()
-        => new ServerGameEvents([_server.Resolve<ServerNetworkedEventCoordinator<PingEvent>>()], _server.Resolve<IEntityApi>());
+        => new ServerGameEvents(Routes(_server.Resolve<ServerNetworkedEventCoordinator<PingEvent>>()), _server.Resolve<IEntityApi>());
 
     /// <summary>Runs the call on a thread of its own and hands back what it threw, as a callback from the game would.</summary>
     private static Exception? Elsewhere(Action raise)
@@ -150,7 +164,7 @@ public class NetworkedEventThreadTests : IDisposable
     [Fact]
     public void A_server_raise_of_an_event_no_assembly_declares_throws_naming_it()
     {
-        var events = new ServerGameEvents([], _server.Resolve<IEntityApi>());
+        var events = new ServerGameEvents(Routes(), _server.Resolve<IEntityApi>());
 
         var thrown = Assert.Throws<InvalidOperationException>(() => events.Raise(new PingEvent()));
 

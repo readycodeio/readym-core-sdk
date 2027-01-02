@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
 using ReadyM.Api.ECS.Registry;
 using ReadyM.Api.ECS.Worlds;
+using ReadyM.Api.Helpers;
 using ReadyM.Api.Idents;
 using ReadyM.Api.Multiplayer.Client;
 using ReadyM.Api.Multiplayer.ECS.Managers;
@@ -61,7 +62,13 @@ public class FormerNamesTests
         container.RegisterSingleton<IRpcClient>(relay);
         container.RegisterSingleton(archetypes);
         container.RegisterSdk();
+        using var host = new FakeRelay();
+        host.RegisterShapes(typeof(FakeRelay).Assembly);
+        container.RegisterSingleton<INetworkedEventEntityReader>(new NetworkedEventEntityReader(host.CreateEntityApi(), new FailOnErrorLogger()), replace: true);
+        container.RegisterSingleton<PendingActionScheduler<CommandBufferSynced>>(new PendingActionUpdater<CommandBufferSynced>(null!, new FailOnErrorLogger()));
+        container.RegisterModDeclarations([typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
         container.RegisterSingleton<ClientMod>();
+        container.StartHostedServices();
 
         var mod = container.Resolve<ClientMod>();
         var predicted = 0;
@@ -89,8 +96,10 @@ public class FormerNamesTests
         container.RegisterSingleton<IPlayers>(new FakePlayers());
         ServerSdk.Register(container);
         ServerSdk.RegisterModDeclarations(container, [typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
+        ServerSdk.RegisterModDeclarations(container, [typeof(ChimeEvent).Assembly], new FailOnErrorLogger());
         container.RegisterSingleton<IGameEventHandlers<ChimeEvent>>(chimes);
         container.RegisterSingleton<ServerMod>();
+        container.StartHostedServices();
 
         var mod = container.Resolve<ServerMod>();
         mod.Chime();

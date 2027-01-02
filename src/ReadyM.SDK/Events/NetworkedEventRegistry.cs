@@ -5,7 +5,7 @@ using ReadyM.Api.Multiplayer.RPC;
 
 namespace ReadyM.SDK.Events;
 
-/// <summary>The networked event contracts and handlers the loaded assemblies declare.</summary>
+/// <summary>The game events and handlers the loaded assemblies declare.</summary>
 internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRegistry
 {
     /// <summary>The generated classes, and their static methods, that declare an assembly's events and handlers.</summary>
@@ -19,6 +19,13 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
 
     private readonly Dictionary<Type, HandlersEntry> _handlers = [];
 
+    public void DeclareLocal<T>() where T : struct, IGameEvent
+        => _contracts[typeof(T)] = new ContractEntry
+        {
+            Event = typeof(T),
+            RegisterCoordinator = static (container, registration) => registration.RegisterLocal<T>(container),
+        };
+
     public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent
         => _contracts[typeof(T)] = new ContractEntry
         {
@@ -28,7 +35,7 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
 
     public void AddHandlers<THandlers, T>(RpcSide side)
         where THandlers : class, IGameEventHandlers<T>
-        where T : struct, INetworkedEvent
+        where T : struct, IGameEvent
         => _handlers[typeof(THandlers)] = new HandlersEntry
         {
             Side = side,
@@ -44,11 +51,11 @@ internal sealed class NetworkedEventRegistry(ILogger logger) : INetworkedEventRe
             try
             {
                 if (DeclareGenerated(assembly))
-                    logger.LogDebug("Declared networked events from {Assembly}", assembly.GetName().Name);
+                    logger.LogDebug("Declared game events from {Assembly}", assembly.GetName().Name);
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Failed to declare networked events from {Assembly}", assembly.GetName().Name);
+                logger.LogError(ex, "Failed to declare game events from {Assembly}", assembly.GetName().Name);
             }
         }
     }

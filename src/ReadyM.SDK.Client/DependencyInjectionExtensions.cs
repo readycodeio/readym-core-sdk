@@ -28,7 +28,7 @@ internal static class DependencyInjectionExtensions
     public static void StartEntityLifecycle(this IDependencyContainer container)
         => container.Resolve<ClientEntityLifecycle>().Start();
 
-    /// <summary>Registers the networked events the assemblies declare, with their coordinators.</summary>
+    /// <summary>Registers the game events the assemblies declare, with their coordinators.</summary>
     // FixMe(2026-12-14-twins-mod-scan): the scan finds each assembly's generated helpers by well-known name. Each mod's
     // entry class scans for itself instead, its own assemblies by default and customizable by the mod.
     public static void RegisterModDeclarations(this IDependencyContainer container, IEnumerable<Assembly> assemblies, ILogger logger)
@@ -56,6 +56,8 @@ internal static class DependencyInjectionExtensions
         container.RegisterSingleton<PredictionDeltaHooks>();
         container.RegisterSingleton<GuessedValueRegistry>();
         container.RegisterSingleton<PredictedRaiseRegistry>();
+        container.RegisterSingleton<GameEventRoutes>();
+        container.RegisterSingleton<GameEventStartup>();
         container.RegisterSingleton<ClientGameEvents>();
         container.RegisterMapping<IGameEvents, ClientGameEvents>();
         container.RegisterMapping<IClientGameEvents, ClientGameEvents>();

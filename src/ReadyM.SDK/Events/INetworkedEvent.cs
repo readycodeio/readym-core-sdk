@@ -6,11 +6,11 @@ using ReadyM.Api.Multiplayer.Serialization;
 namespace ReadyM.SDK.Events;
 
 /// <summary>
-/// Added to a struct marked <see cref="Attributes.GameEventAttribute"/> by the source generator.
+/// Added to a replicated <see cref="Attributes.GameEventAttribute"/> struct by the source generator.
 /// </summary>
 /// <exclude />
 [EditorBrowsable(EditorBrowsableState.Never)]
-public interface INetworkedEvent
+public interface INetworkedEvent : IGameEvent
 {
     [EditorBrowsable(EditorBrowsableState.Never)]
     RelayMessageCode Code { get; }

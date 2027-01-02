@@ -1,4 +1,5 @@
 using Friflo.Engine.ECS;
+using LiteNetLib;
 using LiteNetLib.Utils;
 using Microsoft.Extensions.Logging;
 using ReadyM.Api.DI;
@@ -28,13 +29,21 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
     INetworkedEntityManager networkedEntities,
     ILogger logger,
     PendingActionScheduler<CommandBufferSynced> ecsScheduler)
-    : GameEventCoordinatorBase<T>(handlers), IHostedService
+    : GameEventCoordinatorBase<T>(handlers), IHostedService, IClientGameEventCoordinator<T>
     where T : struct, INetworkedEvent
 {
     private readonly NetworkSerializationContext _context = new(internedStrings, networkedEntities, logger, typeof(T).Name);
 
     // Kept, because the relay removes a handler by delegate identity
     private Action<ServerEventHeader, NetDataReader>? _onMessageReceived;
+
+    public INetworkedEventRaise Raise(T gameEvent, double now)
+    {
+        var message = RelayMessage.ToServer(gameEvent.Code, DeliveryMethod.ReliableOrdered);
+        gameEvent.WriteNetwork(message.Writer, in _context);
+        relay.SendMessage(message);
+        return predictedRaises.StartRaise(gameEvent.Code, now);
+    }
 
     public void OnScopeStart()
     {
@@ -78,8 +87,7 @@ internal sealed class ClientNetworkedEventCoordinator<T>(
         }
 
         var context = new EventContext(eventHeader.Origin, eventHeader.Origin == relay.PlayerId, new EventCancellation(), DimensionId.Invalid);
-        RunStage(Stage.Apply, ref networkEvent, context);
-        RunStage(Stage.Observe, ref networkEvent, context);
+        ApplyAndObserve(ref networkEvent, context);
     }
 
     private void OnRefusalReceived(ref T networkEvent, NetDataReader reader, PlayerId origin)

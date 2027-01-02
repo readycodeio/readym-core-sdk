@@ -46,7 +46,7 @@ public sealed class EventHandlerRunTests(ITestOutputHelper output)
             }
 
             public static EventCancellation Stage<T>(IGameEventHandlers<T> handlers, Stage stage, ref T raised, string throws = "", EventCancellation? cancellation = null, bool raising = false)
-                where T : struct, INetworkedEvent
+                where T : struct, IGameEvent
             {
                 cancellation ??= new EventCancellation();
                 Throws = throws;
@@ -61,7 +61,8 @@ public sealed class EventHandlerRunTests(ITestOutputHelper output)
         internal sealed class Registry : INetworkedEventRegistry
         {
             public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent { }
-            public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, INetworkedEvent
+            public void DeclareLocal<T>() where T : struct, IGameEvent { }
+            public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, IGameEvent
                 => Runner.Said.Add($"{typeof(THandlers).Name} for {typeof(T).Name} on {side}");
         }
         """;

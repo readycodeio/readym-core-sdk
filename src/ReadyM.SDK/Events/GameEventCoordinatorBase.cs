@@ -9,10 +9,12 @@ internal interface IChangingEventOrder
 }
 
 /// <summary>Runs every mod's handlers for one event, one stage at a time.</summary>
-internal abstract class GameEventCoordinatorBase<T>
-    where T : struct, INetworkedEvent
+internal abstract class GameEventCoordinatorBase<T> : IGameEventCoordinator
+    where T : struct, IGameEvent
 {
     private IReadOnlyList<IGameEventHandlers<T>> _handlers;
+
+    public Type EventType => typeof(T);
 
     protected GameEventCoordinatorBase(IEnumerable<IGameEventHandlers<T>> handlers)
     {
@@ -20,6 +22,19 @@ internal abstract class GameEventCoordinatorBase<T>
         _handlers = SortByAfter(registered);
         foreach (var changing in registered.OfType<IChangingEventOrder>())
             changing.OrderChanged += () => _handlers = SortByAfter(registered);
+    }
+
+    protected bool AcceptOnServer(ref T gameEvent, EventContext context)
+    {
+        RunStage(Stage.Validate, ref gameEvent, context);
+        RunStage(Stage.Filter, ref gameEvent, context);
+        return !context.IsCancelled;
+    }
+
+    protected void ApplyAndObserve(ref T gameEvent, EventContext context)
+    {
+        RunStage(Stage.Apply, ref gameEvent, context);
+        RunStage(Stage.Observe, ref gameEvent, context);
     }
 
     /// <summary>
@@ -59,7 +74,7 @@ internal abstract class GameEventCoordinatorBase<T>
         Stage.Apply => false,
         Stage.Observe => false,
         Stage.Rejected => false,
-        _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "Unhandled networked event stage."),
+        _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "Unhandled game event stage."),
     };
 
     /// <summary>

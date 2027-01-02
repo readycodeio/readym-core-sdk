@@ -266,7 +266,7 @@ namespace {mod}.Generated;
 namespace ReadyM.SDK.Generated;
 
 /// <exclude/>
-/// <summary>Declares this mod's networked event handlers.</summary>
+/// <summary>Declares this mod's game event handlers.</summary>
 [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
 public static class NetworkedEventHandlerDeclarations
 {

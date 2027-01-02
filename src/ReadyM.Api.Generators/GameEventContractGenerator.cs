@@ -20,6 +20,7 @@ internal class GameEventContractGenerator : IIncrementalGenerator
 {
     private const string ManifestClassName = "NetworkedEventManifest";
     private const string NetworkedEventInterface = "global::ReadyM.SDK.Events.INetworkedEvent";
+    private const string GameEventInterface = "global::ReadyM.SDK.Events.IGameEvent";
     private const string GameEventAttribute = "ReadyM.SDK.Attributes.GameEventAttribute";
     private const string NetworkedEventAttribute = "ReadyM.SDK.Attributes.NetworkedEventAttribute";
     private const string ExplicitDataAttribute = "ReadyM.SDK.Attributes.ExplicitGameEventDataAttribute";
@@ -131,16 +132,12 @@ internal class GameEventContractGenerator : IIncrementalGenerator
         foreach (var (declared, dataFits) in checkedEvents)
             EmitEvent(context, declared, $"global::{manifestNamespace}.{ManifestClassName}", sendable.Contains(declared), dataFits);
 
-        if (sendable.Count == 0)
-            return;
+        if (sendable.Count != 0)
+            EmitManifest(context, manifestNamespace!, sendable[0].Symbol.ContainingAssembly.Name, sendable);
 
-        EmitManifest(
-            context,
-            manifestNamespace!,
-            sendable[0].Symbol.ContainingAssembly.Name,
-            sendable);
-
-        EmitDeclarations(context, sendable);
+        var registered = checkedEvents.Select(e => e.Declared).Where(e => e.IsLocal || sendable.Contains(e)).ToList();
+        if (registered.Count != 0)
+            EmitDeclarations(context, registered);
     }
 
     /// <returns>Whether every member has its place in the data: false when the event names data that cannot hold one.</returns>
@@ -590,7 +587,7 @@ namespace {{ns}};
         EmitData(sb, declared);
 
         sb.AppendLine($$"""
-partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
+partial struct {{name}} : {{(sendable ? NetworkedEventInterface : GameEventInterface)}}
 {
 """);
 
@@ -956,7 +953,7 @@ partial struct {{name}}{{(sendable ? $" : {NetworkedEventInterface}" : "")}}
 namespace ReadyM.SDK.Generated;
 
 /// <exclude/>
-/// <summary>Declares this assembly's networked events.</summary>
+/// <summary>Declares this assembly's game events.</summary>
 [{{EditorBrowsable}}]
 public static class NetworkedEventDeclarations
 {
@@ -967,6 +964,12 @@ public static class NetworkedEventDeclarations
         foreach (var declared in events)
         {
             var type = declared.Symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (declared.IsLocal)
+            {
+                sb.AppendLine($"        registry.DeclareLocal<{type}>();");
+                continue;
+            }
+
             var contract = $"global::{declared.Symbol.ContainingNamespace.ToDisplayString()}.{declared.Symbol.Name}Contract";
 
             sb.AppendLine($"""

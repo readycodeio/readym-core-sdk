@@ -76,6 +76,9 @@ public sealed class EventRunTests(ITestOutputHelper output)
 
         [GameEvent(Replication.Anyone, Scope = EventScope.Global)]
         public partial struct BellEvent;
+
+        [GameEvent(Replication.None)]
+        public partial struct ClickEvent;
         """;
 
     private const string Test = """
@@ -161,10 +164,13 @@ public sealed class EventRunTests(ITestOutputHelper output)
             {
                 public readonly List<string> Declared = new();
 
+                public void DeclareLocal<T>() where T : struct, IGameEvent
+                    => Declared.Add($"{typeof(T).Name} local");
+
                 public void Declare<T>(INetworkedEventContract<T> contract) where T : struct, INetworkedEvent
                     => Declared.Add($"{typeof(T).Name} {contract.Code - ReadyM.Api.Multiplayer.Protocol.Enums.RelayMessageCode.MinAnyCustomEvent} {contract.Code == default(T).Code}");
 
-                public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, INetworkedEvent { }
+                public void AddHandlers<THandlers, T>(RpcSide side) where THandlers : class, IGameEventHandlers<T> where T : struct, IGameEvent { }
             }
         }
         """;
@@ -203,6 +209,7 @@ public sealed class EventRunTests(ITestOutputHelper output)
             "refused with nothing, 0 left",
             "AlarmEvent 0 True",
             "BellEvent 1 True",
+            "ClickEvent local",
             "EverythingEvent 2 True",
             "StepEvent 3 True",
             "WhisperEvent 4 True",
@@ -347,7 +354,7 @@ public sealed class EventRunTests(ITestOutputHelper output)
             namespace ReadyM.SDK.Generated;
 
             /// <exclude/>
-            /// <summary>Declares this assembly's networked events.</summary>
+            /// <summary>Declares this assembly's game events.</summary>
             [global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
             public static class NetworkedEventDeclarations
             {

@@ -43,7 +43,8 @@ internal static class LuaModSource
             if (declared is not LuaEvent e)
                 throw new InvalidOperationException($"{declared.GetType().Name} has no C# form");
             var reject = e.Reject is { } reason ? $", Reject = typeof({Name(ns, reason)})" : "";
-            source.AppendLine($"[GameEvent(Replication.{e.Replication}, Scope = EventScope.{e.Scope}{reject})]");
+            var scope = e.Scope is { } target ? $", Scope = EventScope.{target}" : "";
+            source.AppendLine($"[GameEvent(Replication.{e.Replication}{scope}{reject})]");
             source.AppendLine($"public partial struct {declared.Name}");
             source.AppendLine("{");
             foreach (var member in e.Fields)
